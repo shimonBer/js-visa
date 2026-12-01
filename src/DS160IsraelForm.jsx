@@ -2843,10 +2843,6 @@ export default function DS160IsraelForm({
     if (downloadAlways || !result.started) downloadAutofillFile(source)
   }
 
-  async function handleLocalAutofill() {
-    await startAutofillFromTranslation(translateUi.text)
-  }
-
   async function handleGrokBotFill() {
     const source = String(translateUi.text || '').trim()
     if (!source || grokFillBusy) return
@@ -2862,11 +2858,11 @@ export default function DS160IsraelForm({
     })
     setGrokFillBusy(false)
     if (result.started) {
-      setGrokFillNote('Grok Bot is filling and submitting CEAC. Reopen this form later to download the confirmation and the full application.')
+      setGrokFillNote('Grok ממלא את הטופס ברקע. אחרי ההגשה, הקבצים יופיעו כאן.')
       return
     }
     setGrokFillFailed(true)
-    setGrokFillNote(result.error || 'Grok Bot did not start the run.')
+    setGrokFillNote(result.error || 'המילוי לא התחיל.')
   }
 
   const packedAddressGroups = {
@@ -6377,35 +6373,21 @@ export default function DS160IsraelForm({
                 {translateUi.reused ? (
                   <p className="text-xs text-gray-500">Saved translation — the form has not changed.</p>
                 ) : null}
+                {grokFillNote ? (
+                  <p className={`text-xs mt-1 ${grokFillFailed ? 'text-red-700' : 'text-emerald-700'}`} dir="rtl">{grokFillNote}</p>
+                ) : null}
               </div>
-              <div className="flex gap-2 flex-wrap">
-                {translateUi.text ? (
-                  <button
-                    type="button"
-                    title="Starts fill-ds160 on this computer when that window is open. Otherwise downloads the file."
-                    className="text-sm px-3 py-1.5 rounded-md border border-amber-500 text-amber-700 hover:bg-amber-50 flex items-center gap-1.5"
-                    onClick={handleLocalAutofill}
-                  >
-                    <span className="text-xs font-semibold uppercase tracking-wide bg-amber-100 text-amber-600 border border-amber-400 rounded px-1 py-0.5 leading-none">Experimental</span>
-                    Auto-fill DS-160
-                  </button>
-                ) : null}
-                {localFillNote ? (
-                  <span className="text-xs text-emerald-700 self-center">{localFillNote}</span>
-                ) : null}
+              <div className="flex gap-2 flex-wrap items-center" dir="rtl">
                 {translateUi.text ? (
                   <button
                     type="button"
                     disabled={grokFillBusy}
-                    title="Sends this translation to Grok Bot. After CEAC is submitted, the PDFs show on this form."
+                    title="ימולא על ידי Grok מאחורי הקלעים"
                     className="text-sm px-3 py-1.5 rounded-md border border-violet-600 text-violet-700 hover:bg-violet-50 disabled:opacity-50"
                     onClick={() => { void handleGrokBotFill() }}
                   >
-                    {grokFillBusy ? 'Starting…' : 'Fill with Grok Bot'}
+                    {grokFillBusy ? 'מתחיל…' : 'מלא טופס אוטומטית'}
                   </button>
-                ) : null}
-                {grokFillNote ? (
-                  <span className={`text-xs self-center ${grokFillFailed ? 'text-red-700' : 'text-emerald-700'}`}>{grokFillNote}</span>
                 ) : null}
                 {translateUi.text ? (
                   <button
@@ -6473,31 +6455,19 @@ export default function DS160IsraelForm({
                       }
                     }}
                   >
-                    {downloadingPdf ? 'Generating…' : 'Download PDF'}
+                    {downloadingPdf ? 'מוריד…' : 'הורד pdf'}
                   </button>
                 ) : null}
                 <button
                   type="button"
-                  className="text-sm px-3 py-1.5 rounded-md border border-gray-300 hover:bg-gray-50"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(translateUi.text)
-                    } catch {
-                      /* ignore */
-                    }
-                  }}
-                >
-                  Copy
-                </button>
-                <button
-                  type="button"
-                  className="text-sm px-3 py-1.5 rounded-md bg-gray-900 text-white hover:bg-gray-800"
+                  aria-label="סגור"
+                  className="text-sm px-2 py-1.5 rounded-md text-gray-500 hover:bg-gray-100"
                   onClick={() => {
                     resetMondayUi()
                     setTranslateUi((s) => ({ ...s, open: false }))
                   }}
                 >
-                  Close
+                  ×
                 </button>
               </div>
             </div>
