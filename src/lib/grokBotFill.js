@@ -15,7 +15,7 @@ export async function startGrokBotFill({
     return { started: false, error: 'Missing translation' }
   }
   try {
-    const res = await fetchImpl('/api/grok-bot-fill', {
+    const res = await fetchImpl('/api/upload?grok=fill', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({ formId, reviewText, firstName, lastName }),

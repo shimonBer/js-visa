@@ -1,4 +1,5 @@
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { handleGrokFill, handleGrokResult } from '../lib/grokBotRoutes.js'
 import { isDs160SubmittedPdfFileName, siblingDs160SubmittedPdfFileName } from '../lib/ds160SubmittedPdfs.js'
 import { stampDs160FilledAt } from '../lib/formStatusIndex.js'
 
@@ -139,6 +140,11 @@ export default async function handler(req, res) {
     res.status(204).end()
     return
   }
+
+  const requestUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
+  const grokAction = requestUrl.searchParams.get('grok')
+  if (grokAction === 'fill') return handleGrokFill(req, res)
+  if (grokAction === 'result') return handleGrokResult(req, res, storeFormUpload)
 
   const accessKeyId = process.env.AWS_ACCESS_KEY_ID?.trim()
   const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY?.trim()
