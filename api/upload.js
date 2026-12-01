@@ -1,5 +1,5 @@
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
-import { handleGrokFill, handleGrokResult } from '../lib/grokBotRoutes.js'
+import { handleGrokFill, handleGrokPayload, handleGrokResult } from '../lib/grokBotRoutes.js'
 import { isDs160SubmittedPdfFileName, siblingDs160SubmittedPdfFileName } from '../lib/ds160SubmittedPdfs.js'
 import { stampDs160FilledAt } from '../lib/formStatusIndex.js'
 
@@ -143,7 +143,8 @@ export default async function handler(req, res) {
 
   const requestUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
   const grokAction = requestUrl.searchParams.get('grok')
-  if (grokAction === 'fill') return handleGrokFill(req, res)
+  if (grokAction === 'fill') return handleGrokFill(req, res, storeFormUpload)
+  if (grokAction === 'payload') return handleGrokPayload(req, res, readFormUpload)
   if (grokAction === 'result') return handleGrokResult(req, res, storeFormUpload)
 
   const accessKeyId = process.env.AWS_ACCESS_KEY_ID?.trim()
@@ -371,5 +372,45 @@ export async function storeFormUpload({ formId, fileName, contentType, body }) {
       requestId: e?.$metadata?.requestId,
     })
     return { ok: false, status: 500, error: 'S3 upload failed', code: 'UPLOAD_FAILED' }
+  }
+}
+
+/**
+ * Read one form file from S3.
+ * @param {{ formId: string, fileName: string }} input
+ */
+export async function readFormUpload({ formId, fileName }) {
+  const accessKeyId = process.env.AWS_ACCESS_KEY_ID?.trim()
+  const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY?.trim()
+  const sessionToken = process.env.AWS_SESSION_TOKEN?.trim()
+  const safeFormId = sanitizeFormId(formId)
+  const safeName = sanitizeFileName(fileName)
+  if (!accessKeyId || !secretAccessKey) {
+    return { ok: false, status: 503, error: 'S3 upload not configured' }
+  }
+  if (!safeFormId || !safeName) {
+    return { ok: false, status: 400, error: 'Missing or invalid form id / file name' }
+  }
+  const key = `${safeFormId}/${safeName}`
+  const client = makeS3Client(accessKeyId, secretAccessKey, sessionToken)
+  try {
+    const out = await client.send(new GetObjectCommand({ Bucket: resolveBucket(), Key: key }))
+    if (!out.Body) return { ok: false, status: 404, error: 'Not found' }
+    const chunks = []
+    let total = 0
+    for await (const chunk of out.Body) {
+      total += chunk.length
+      if (total > MAX_DOWNLOAD_BYTES) return { ok: false, status: 413, error: 'File too large' }
+      chunks.push(chunk)
+    }
+    return { ok: true, status: 200, body: Buffer.concat(chunks) }
+  } catch (err) {
+    const status = err?.$metadata?.httpStatusCode
+    const code = err?.name || err?.Code
+    if (status === 404 || code === 'NoSuchKey' || code === 'NotFound') {
+      return { ok: false, status: 404, error: 'Not found' }
+    }
+    console.error('[upload] GetObject failed', err?.message || err)
+    return { ok: false, status: 500, error: 'S3 download failed' }
   }
 }

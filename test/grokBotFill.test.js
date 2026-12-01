@@ -2,74 +2,92 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  buildGrokWebhookPayload,
+  buildGrokFillPackage,
   DS160_SECURITY_ANSWER,
   DS160_SECURITY_QUESTION,
   verifyGrokCallbackToken,
+  verifyGrokPayloadToken,
 } from '../lib/grokBotFill.js'
 
 const SECRET = 'webhook-key-not-in-the-body'
+const REVIEW = 'Surname: BITON\nGiven Name: Nira\nUNIQUE_REVIEW_MARKER'
 
-test('webhook payload carries the review, file names, and callback token', () => {
-  const built = buildGrokWebhookPayload({
+test('webhook post is a pointer and the stored document keeps the review', () => {
+  const built = buildGrokFillPackage({
     formId: 'form-1',
-    reviewText: 'Surname: BITON',
+    reviewText: REVIEW,
     firstName: 'Nira',
     lastName: 'Biton',
-    callbackUrl: 'https://js-visa.vercel.app/api/grok-bot-result',
+    publicOrigin: 'https://js-visa.vercel.app',
     secret: SECRET,
     now: 1_700_000_000_000,
   })
   assert.equal(built.ok, true)
-  assert.match(built.body.reviewText, /^# DS160_FORM_ID=form-1/)
-  assert.deepEqual(built.body.files.map((file) => file.fileName), [
+  assert.deepEqual(Object.keys(built.post).sort(), ['applicantName', 'formId', 'payloadToken', 'payloadUrl'])
+  assert.equal(built.post.formId, 'form-1')
+  assert.equal(built.post.applicantName, 'Nira Biton')
+  assert.equal(built.post.payloadUrl, 'https://js-visa.vercel.app/api/upload?grok=payload&formId=form-1')
+  assert.equal(JSON.stringify(built.post).includes('UNIQUE_REVIEW_MARKER'), false)
+  assert.equal(JSON.stringify(built.post).includes(DS160_SECURITY_ANSWER), false)
+  assert.equal(JSON.stringify(built.post).includes(SECRET), false)
+
+  assert.match(built.stored.reviewText, /^# DS160_FORM_ID=form-1/)
+  assert.equal(built.stored.reviewText.includes('UNIQUE_REVIEW_MARKER'), true)
+  assert.deepEqual(built.stored.files, [
     'nira_biton_ds160-confirmation.pdf',
     'nira_biton_ds160-application.pdf',
   ])
-  assert.equal(built.body.callbackUrl, 'https://js-visa.vercel.app/api/grok-bot-result')
-  assert.equal(typeof built.body.callbackToken, 'string')
-  assert.deepEqual(built.body.securityQuestion, {
+  assert.equal(built.stored.callbackUrl, 'https://js-visa.vercel.app/api/upload?grok=result')
+  assert.deepEqual(built.stored.securityQuestion, {
     select: DS160_SECURITY_QUESTION,
     answer: DS160_SECURITY_ANSWER,
   })
-  assert.equal(built.body.securityQuestion.select, 'WHAT WAS YOUR HOME PHONE NUMBER WHEN YOU WERE A CHILD?')
-  assert.equal(built.body.securityQuestion.answer, '049824393')
-  const packed = JSON.stringify(built.body)
-  assert.equal(packed.includes(SECRET), false)
-  assert.equal(packed.includes('ds160-autofill-agent-prompt'), false)
+  assert.equal(verifyGrokPayloadToken(built.post.payloadToken, {
+    secret: SECRET,
+    formId: 'form-1',
+    now: 1_700_000_000_000,
+  }).ok, true)
 })
 
-test('callback token is rejected for another form, an expired run, and a stray file', () => {
+test('payload and callback tokens are not interchangeable', () => {
   const now = 1_700_000_000_000
-  const built = buildGrokWebhookPayload({
+  const built = buildGrokFillPackage({
     formId: 'form-a',
     reviewText: 'Surname: A',
     firstName: 'Ann',
     lastName: 'Lee',
-    callbackUrl: 'https://example.test/api/grok-bot-result',
+    publicOrigin: 'https://example.test',
     secret: SECRET,
     now,
   })
-  const token = built.body.callbackToken
-  const fileName = built.body.files[0].fileName
-
-  assert.equal(verifyGrokCallbackToken(token, { secret: SECRET, formId: 'form-b', fileName, now }).ok, false)
+  const fileName = built.stored.files[0]
+  assert.equal(verifyGrokPayloadToken(built.post.payloadToken, { secret: SECRET, formId: 'form-b', now }).ok, false)
   assert.equal(
-    verifyGrokCallbackToken(token, { secret: SECRET, formId: 'form-a', fileName, now: now + 7 * 60 * 60 * 1000 }).ok,
+    verifyGrokPayloadToken(built.post.payloadToken, { secret: SECRET, formId: 'form-a', now: now + 7 * 60 * 60 * 1000 }).ok,
     false,
   )
   assert.equal(
-    verifyGrokCallbackToken(token, { secret: SECRET, formId: 'form-a', fileName: 'notes.txt', now }).ok,
+    verifyGrokCallbackToken(built.post.payloadToken, { secret: SECRET, formId: 'form-a', fileName, now }).ok,
     false,
   )
-  assert.equal(verifyGrokCallbackToken(token, { secret: SECRET, formId: 'form-a', fileName, now }).ok, true)
+  assert.equal(verifyGrokCallbackToken(built.stored.callbackToken, { secret: SECRET, formId: 'form-b', fileName, now }).ok, false)
+  assert.equal(
+    verifyGrokCallbackToken(built.stored.callbackToken, { secret: SECRET, formId: 'form-a', fileName, now: now + 7 * 60 * 60 * 1000 }).ok,
+    false,
+  )
+  assert.equal(
+    verifyGrokCallbackToken(built.stored.callbackToken, { secret: SECRET, formId: 'form-a', fileName: 'notes.txt', now }).ok,
+    false,
+  )
+  assert.equal(verifyGrokCallbackToken(built.stored.callbackToken, { secret: SECRET, formId: 'form-a', fileName, now }).ok, true)
+  assert.equal(verifyGrokPayloadToken(built.stored.callbackToken, { secret: SECRET, formId: 'form-a', now }).ok, false)
 })
 
 test('empty translation is rejected', () => {
-  const built = buildGrokWebhookPayload({
+  const built = buildGrokFillPackage({
     formId: 'form-1',
     reviewText: '   ',
-    callbackUrl: 'https://example.test/api/grok-bot-result',
+    publicOrigin: 'https://example.test',
     secret: SECRET,
   })
   assert.equal(built.ok, false)
