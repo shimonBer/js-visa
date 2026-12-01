@@ -4,6 +4,7 @@ import test from 'node:test'
 import { normalizeDs160SourceData } from '../api/translate-form.js'
 import { parseApplicantSource } from '../autofill/parse-applicant-source.js'
 import {
+  clearMissingZipForHotelStay,
   splitPackedUsStayInAnswerSheet,
   splitPackedUsStayInTranslatedText,
   splitUsStayAddress,
@@ -155,4 +156,47 @@ test('saved translation and form JSON are split before fill', () => {
   assert.equal(normalized.accommodationZip, '11691')
   assert.equal(normalized.accommodationStateNA, false)
   assert.equal(normalized.accommodationZipNA, false)
+})
+
+test('a Hotels stay leaves the ZIP as N/A instead of missing', () => {
+  const raw = [
+    '🟦 TRAVEL INFORMATION',
+    'Address Where You Will Stay in the U.S.:',
+    'Street Address (Line 1): Hotels',
+    'Street Address (Line 2): N/A',
+    'City: Los Angeles',
+    'State: CA',
+    'ZIP Code: ❗ MISSING',
+  ].join('\n')
+  const text = splitPackedUsStayInTranslatedText(raw)
+  assert.match(text, /Street Address \(Line 1\): Hotels/)
+  assert.match(text, /ZIP Code: N\/A/)
+  assert.doesNotMatch(text, /MISSING/)
+  assert.equal(
+    clearMissingZipForHotelStay('Street Address (Line 1): Hotels\nCity: Los Angeles\nState: CA\nZIP Code: MISSING'),
+    'Street Address (Line 1): Hotels\nCity: Los Angeles\nState: CA\nZIP Code: N/A',
+  )
+})
+
+test('a real stay address can still show a missing ZIP', () => {
+  const raw = [
+    'Address Where You Will Stay in the U.S.:',
+    'Street Address (Line 1): 10 Main St',
+    'City: Los Angeles',
+    'State: CA',
+    'ZIP Code: ❗ MISSING',
+  ].join('\n')
+  assert.match(splitPackedUsStayInTranslatedText(raw), /ZIP Code: ❗ MISSING/)
+})
+
+test('filling a Hotels stay uses 00000 when the translation marked the ZIP missing', () => {
+  const parsed = parseApplicantSource([
+    '🟦 TRAVEL INFORMATION',
+    'Street Address (Line 1): Hotels',
+    'Street Address (Line 2): N/A',
+    'City: Los Angeles',
+    'State: CA',
+    'ZIP Code: MISSING',
+  ].join('\n'))
+  assert.match(parsed.text, /ZIP Code: 00000/)
 })

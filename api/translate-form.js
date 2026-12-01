@@ -528,7 +528,9 @@ PERSONAL INFORMATION 2
   Street Address (Line 2): accommodationStreet2 (Optional — N/A if empty)
   City: accommodationCity (the city from the split when that field is empty)
   State: accommodationState (the state from the split when that field is empty)
-  ZIP Code: accommodationZip (the ZIP from the split when that field is empty)
+  ZIP Code: accommodationZip (the ZIP from the split when that field is empty).
+  When accommodationStreet1 is Hotels (no exact address, only a city), the ZIP
+  is unknown on purpose: output N/A. Never output ❗ MISSING for that ZIP.
 
 
 PERSON/ENTITY PAYING FOR TRIP
