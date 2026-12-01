@@ -264,29 +264,12 @@ export default async function handler(req, res) {
     return
   }
 
-  if (!accessKeyId || !secretAccessKey) {
-    console.error('[upload] S3_DISABLED — AWS_ACCESS_KEY_ID or AWS_SECRET_ACCESS_KEY not set')
-    res.status(503).json({
-      error: 'S3 upload not configured',
-      code: 'S3_DISABLED',
-    })
-    return
-  }
-
   const formId = sanitizeFormId(req.headers['x-form-id'])
   const fileName = sanitizeFileName(req.headers['x-file-name'])
   const contentType = sanitizeContentType(req.headers['content-type'])
 
   if (!formId || !fileName) {
     res.status(400).json({ error: 'Missing or invalid X-Form-Id / X-File-Name' })
-    return
-  }
-
-  const bucket = resolveBucket()
-  maybeLogAwsEnvSnapshot(bucket, resolveS3Region(), accessKeyId, secretAccessKey)
-  const key = `${formId}/${fileName}`
-  if (key.length > 900) {
-    res.status(400).json({ error: 'Key too long' })
     return
   }
 
@@ -299,18 +282,50 @@ export default async function handler(req, res) {
     return
   }
 
-  if (!body?.length) {
-    console.warn('[upload] empty body', { formId, fileName, contentType })
-    res.status(400).json({ error: 'Empty body' })
+  const stored = await storeFormUpload({ formId, fileName, contentType, body })
+  if (!stored.ok) {
+    res.status(stored.status).json({ error: stored.error, ...(stored.code ? { code: stored.code } : {}) })
     return
+  }
+  res.status(200).json({ key: stored.key, bucket: stored.bucket })
+}
+
+/**
+ * Put one form file in S3. When both DS-160 result PDFs exist, stamp the form filled.
+ * @param {{ formId: string, fileName: string, contentType?: string, body: Buffer }} input
+ */
+export async function storeFormUpload({ formId, fileName, contentType, body }) {
+  const accessKeyId = process.env.AWS_ACCESS_KEY_ID?.trim()
+  const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY?.trim()
+  const sessionToken = process.env.AWS_SESSION_TOKEN?.trim()
+  const safeFormId = sanitizeFormId(formId)
+  const safeName = sanitizeFileName(fileName)
+  const safeType = sanitizeContentType(contentType)
+
+  if (!accessKeyId || !secretAccessKey) {
+    console.error('[upload] S3_DISABLED — AWS_ACCESS_KEY_ID or AWS_SECRET_ACCESS_KEY not set')
+    return { ok: false, status: 503, error: 'S3 upload not configured', code: 'S3_DISABLED' }
+  }
+  if (!safeFormId || !safeName) {
+    return { ok: false, status: 400, error: 'Missing or invalid form id / file name' }
+  }
+  if (!body?.length) {
+    console.warn('[upload] empty body', { formId: safeFormId, fileName: safeName, contentType: safeType })
+    return { ok: false, status: 400, error: 'Empty body' }
+  }
+
+  const bucket = resolveBucket()
+  maybeLogAwsEnvSnapshot(bucket, resolveS3Region(), accessKeyId, secretAccessKey)
+  const key = `${safeFormId}/${safeName}`
+  if (key.length > 900) {
+    return { ok: false, status: 400, error: 'Key too long' }
   }
 
   const client = makeS3Client(accessKeyId, secretAccessKey, sessionToken)
-
   console.log('[upload] starting PutObject', {
     key,
     bucket,
-    contentType,
+    contentType: safeType,
     sizeBytes: body.length,
   })
 
@@ -320,16 +335,16 @@ export default async function handler(req, res) {
         Bucket: bucket,
         Key: key,
         Body: body,
-        ContentType: contentType,
+        ContentType: safeType,
       }),
     )
     console.log('[upload] PutObject success', { key, bucket, sizeBytes: body.length })
-    if (isDs160SubmittedPdfFileName(fileName)) {
+    if (isDs160SubmittedPdfFileName(safeName)) {
       try {
-        const sibling = siblingDs160SubmittedPdfFileName(fileName)
+        const sibling = siblingDs160SubmittedPdfFileName(safeName)
         if (sibling) {
-          await client.send(new HeadObjectCommand({ Bucket: bucket, Key: `${formId}/${sibling}` }))
-          await stampDs160FilledAt(formId)
+          await client.send(new HeadObjectCommand({ Bucket: bucket, Key: `${safeFormId}/${sibling}` }))
+          await stampDs160FilledAt(safeFormId)
         }
       } catch (err) {
         const status = err?.$metadata?.httpStatusCode
@@ -339,7 +354,7 @@ export default async function handler(req, res) {
         }
       }
     }
-    res.status(200).json({ key, bucket })
+    return { ok: true, status: 200, key, bucket }
   } catch (e) {
     console.error('[upload] PutObject failed', {
       key,
@@ -349,9 +364,6 @@ export default async function handler(req, res) {
       httpStatus: e?.$metadata?.httpStatusCode,
       requestId: e?.$metadata?.requestId,
     })
-    res.status(500).json({
-      error: 'S3 upload failed',
-      code: 'UPLOAD_FAILED',
-    })
+    return { ok: false, status: 500, error: 'S3 upload failed', code: 'UPLOAD_FAILED' }
   }
 }

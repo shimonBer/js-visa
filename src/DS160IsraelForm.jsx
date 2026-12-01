@@ -48,6 +48,7 @@ import OcrReviewDialog from './OcrReviewDialog.jsx'
 import { compareOcrPasses, runTwoPassOcr } from './lib/ocrReview.js'
 import { applicantFilePrefix, autofillDownloadFileName } from './lib/translatedFileName.js'
 import { startLocalAutofill } from './lib/localAutofill.js'
+import { startGrokBotFill } from './lib/grokBotFill.js'
 import { splitUsStayAddress } from '../lib/usStayAddress.js'
 import {
   downloadPdfBase64,
@@ -1502,6 +1503,9 @@ export default function DS160IsraelForm({
     pdfBase64: '',
   })
   const [localFillNote, setLocalFillNote] = useState('')
+  const [grokFillBusy, setGrokFillBusy] = useState(false)
+  const [grokFillNote, setGrokFillNote] = useState('')
+  const [grokFillFailed, setGrokFillFailed] = useState(false)
 
   /** Monday.com multi-step UI state (search → confirm → upload). */
   const [mondayUi, setMondayUi] = useState({
@@ -2841,6 +2845,28 @@ export default function DS160IsraelForm({
 
   async function handleLocalAutofill() {
     await startAutofillFromTranslation(translateUi.text)
+  }
+
+  async function handleGrokBotFill() {
+    const source = String(translateUi.text || '').trim()
+    if (!source || grokFillBusy) return
+    setGrokFillBusy(true)
+    setGrokFillNote('')
+    setGrokFillFailed(false)
+    const values = getValues()
+    const result = await startGrokBotFill({
+      formId: formUUIDRef.current || storageFormId,
+      reviewText: source,
+      firstName: values.firstNameEnglish || values.firstName,
+      lastName: values.lastNameEnglish || values.lastName,
+    })
+    setGrokFillBusy(false)
+    if (result.started) {
+      setGrokFillNote('Grok Bot is filling and submitting CEAC. Reopen this form later to download the confirmation and the full application.')
+      return
+    }
+    setGrokFillFailed(true)
+    setGrokFillNote(result.error || 'Grok Bot did not start the run.')
   }
 
   const packedAddressGroups = {
@@ -6366,6 +6392,20 @@ export default function DS160IsraelForm({
                 ) : null}
                 {localFillNote ? (
                   <span className="text-xs text-emerald-700 self-center">{localFillNote}</span>
+                ) : null}
+                {translateUi.text ? (
+                  <button
+                    type="button"
+                    disabled={grokFillBusy}
+                    title="Sends this translation to Grok Bot. After CEAC is submitted, the PDFs show on this form."
+                    className="text-sm px-3 py-1.5 rounded-md border border-violet-600 text-violet-700 hover:bg-violet-50 disabled:opacity-50"
+                    onClick={() => { void handleGrokBotFill() }}
+                  >
+                    {grokFillBusy ? 'Starting…' : 'Fill with Grok Bot'}
+                  </button>
+                ) : null}
+                {grokFillNote ? (
+                  <span className={`text-xs self-center ${grokFillFailed ? 'text-red-700' : 'text-emerald-700'}`}>{grokFillNote}</span>
                 ) : null}
                 {translateUi.text ? (
                   <button
