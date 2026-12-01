@@ -3,14 +3,11 @@
  *
  * POST ?action=login  (public)
  *   Body: { userId, password }
- *   → Validates against Supabase users table, returns { token, isAdmin }
+ *   → Validates against the staff users stored in Vercel Blob, returns { token, isAdmin }
  *
  * POST ?action=generate  (admin token required)
  *   Body: { pathname: string }
  *   → Adds a guestToken to the blob, updates the status index, returns { guestLink, guestToken }
- *
- * GET ?action=keepalive  (Vercel Cron / CRON_SECRET)
- *   → Pings Supabase so the free project is not paused
  *
  * GET ?token=<guestToken>  (public)
  *   → Returns { formContext: { name }, missingFields: [{field, label, type, options?}] }
@@ -21,30 +18,10 @@
  */
 import crypto from 'crypto'
 import { put, list, get } from '@vercel/blob'
-import { createClient } from '@supabase/supabase-js'
 import { verifyRequest } from '../lib/verifyToken.js'
+import { findStaffUser, verifyPassword } from '../lib/staffAuth.js'
 import { calculateCompleteness } from '../src/lib/formCompleteness.js'
 import { resolveCreatedAt } from '../lib/formTimestamps.js'
-
-// ── Auth helpers (formerly api/auth.js) ──────────────────────────────────────
-
-function supabase() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !key) throw new Error('Supabase env vars not configured')
-  return createClient(url, key, { auth: { persistSession: false } })
-}
-
-function verifyPassword(plaintext, stored) {
-  try {
-    const [iterStr, salt, expected] = stored.split(':')
-    const iterations = parseInt(iterStr, 10)
-    const actual = crypto.pbkdf2Sync(plaintext, salt, iterations, 64, 'sha512').toString('hex')
-    return crypto.timingSafeEqual(Buffer.from(actual, 'hex'), Buffer.from(expected, 'hex'))
-  } catch {
-    return false
-  }
-}
 
 function buildToken(userId, isAdmin) {
   const secret = process.env.JWT_SECRET
@@ -141,24 +118,6 @@ export default async function handler(req, res) {
   const guestToken = url.searchParams.get('token')
 
   try {
-    // ── GET keepalive (Vercel Cron: GET /api/guest-form with CRON_SECRET) ─
-    if (req.method === 'GET' || req.method === 'HEAD') {
-      const cronSecret = process.env.CRON_SECRET?.trim()
-      const cronAuthOk =
-        Boolean(cronSecret) && String(req.headers.authorization || '') === `Bearer ${cronSecret}`
-      if (action === 'keepalive' || cronAuthOk) {
-        if (cronSecret && !cronAuthOk) {
-          return res.status(401).json({ error: 'Unauthorized' })
-        }
-        const { error } = await supabase().from('users').select('user_id').limit(1)
-        if (error) {
-          console.error('[guest-form] keepalive', error.message)
-          return res.status(500).json({ error: 'Supabase ping failed' })
-        }
-        return res.status(200).json({ ok: true })
-      }
-    }
-
     const token = blobToken()
     if (!token) return res.status(503).json({ error: 'Blob not configured' })
 
@@ -169,16 +128,8 @@ export default async function handler(req, res) {
       if (!userId || !password) {
         return res.status(400).json({ error: 'Missing userId or password' })
       }
-      const db = supabase()
-      const { data: user, error } = await db
-        .from('users')
-        .select('user_id, password_hash, is_admin')
-        .eq('user_id', String(userId).trim())
-        .single()
-      if (error || !user) {
-        return res.status(401).json({ error: 'שם משתמש או סיסמה שגויים' })
-      }
-      if (!verifyPassword(String(password), user.password_hash)) {
+      const user = await findStaffUser(token, userId)
+      if (!user || !verifyPassword(String(password), user.password_hash)) {
         return res.status(401).json({ error: 'שם משתמש או סיסמה שגויים' })
       }
       const sessionToken = buildToken(user.user_id, user.is_admin)
