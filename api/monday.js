@@ -167,7 +167,7 @@ function phoneToCountryCode(phone) {
  * @param {string} opts.value — search term passed to column_values
  * @returns {Promise<{ id: string, name: string } | null>}
  */
-async function lookupItemByColumn({ apiToken, boardId, columnId, value }) {
+export async function lookupItemByColumn({ apiToken, boardId, columnId, value }) {
   if (!columnId || !value) return null
   const query = `
     query LookupByColumn($boardId: ID!, $columnId: String!, $val: String!) {
@@ -513,7 +513,7 @@ function sanitizeMondayFileName(fileName) {
   return /^[A-Za-z0-9._-]{1,180}\.pdf$/i.test(base) ? base : ''
 }
 
-function requireMondayEnv() {
+export function requireMondayEnv() {
   const apiToken = process.env.MONDAY_API_TOKEN?.trim()
   const boardId = process.env.MONDAY_BOARD_ID?.trim()
   if (!apiToken || !boardId) {

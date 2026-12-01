@@ -145,7 +145,7 @@ export default async function handler(req, res) {
   const grokAction = requestUrl.searchParams.get('grok')
   if (grokAction === 'fill') return handleGrokFill(req, res, storeFormUpload)
   if (grokAction === 'payload') return handleGrokPayload(req, res, readFormUpload)
-  if (grokAction === 'result') return handleGrokResult(req, res, storeFormUpload)
+  if (grokAction === 'result') return handleGrokResult(req, res, storeFormUpload, readFormUpload)
 
   const accessKeyId = process.env.AWS_ACCESS_KEY_ID?.trim()
   const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY?.trim()
