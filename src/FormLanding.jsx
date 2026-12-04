@@ -5,6 +5,7 @@ import { listFormBlobsFromApi, fetchFormBlobPayload, deleteFormFromCloud, fetchP
 import { startGrokBotFill } from './lib/grokBotFill.js'
 import { authHeaders } from './lib/auth.js'
 import ApplicantStatusBadge from './ApplicantStatusBadge.jsx'
+import { assignGroupTab, buildFormRows, formsMatchingQuery } from './lib/leadGroups.js'
 
 function formatWhen(iso) {
   if (!iso) return ''
@@ -42,25 +43,31 @@ export default function FormLanding({
   const [activeTab, setActiveTab] = useState('incomplete')
   const PAGE_SIZE = 12
 
-  const filteredForms = useMemo(() => {
-    const q = searchQuery.trim()
-    if (!q) return forms
-    const fuse = new Fuse(forms, {
-      keys: ['displayName'],
-      threshold: 0.4,
-      ignoreLocation: true,
-    })
-    return fuse.search(q).map((r) => r.item)
-  }, [forms, searchQuery])
+  const completedPool = useMemo(
+    () => forms.filter((form) => assignGroupTab(form, forms) === 'completed'),
+    [forms],
+  )
+  const incompletePool = useMemo(
+    () => forms.filter((form) => assignGroupTab(form, forms) === 'incomplete'),
+    [forms],
+  )
 
-  const completedForms = useMemo(
-    () => filteredForms.filter((f) => f.isComplete === true),
-    [filteredForms],
-  )
-  const incompleteForms = useMemo(
-    () => filteredForms.filter((f) => f.isComplete !== true),
-    [filteredForms],
-  )
+  const filterPool = useMemo(() => {
+    return (pool) => {
+      const q = searchQuery.trim()
+      if (!q) return pool
+      const fuse = new Fuse(pool, {
+        keys: ['displayName'],
+        threshold: 0.4,
+        ignoreLocation: true,
+      })
+      const matched = fuse.search(q).map((result) => result.item)
+      return formsMatchingQuery(pool, matched)
+    }
+  }, [searchQuery])
+
+  const completedForms = useMemo(() => filterPool(completedPool), [filterPool, completedPool])
+  const incompleteForms = useMemo(() => filterPool(incompletePool), [filterPool, incompletePool])
 
   useEffect(() => {
     if (!searchQuery.trim()) return
@@ -93,6 +100,18 @@ export default function FormLanding({
     return () => {
       cancelled = true
     }
+  }, [])
+
+  useEffect(() => {
+    function refresh() {
+      listFormBlobsFromApi()
+        .then((data) => {
+          if (data.forms) setForms(data.forms)
+        })
+        .catch(() => {})
+    }
+    window.addEventListener('ds160-forms-changed', refresh)
+    return () => window.removeEventListener('ds160-forms-changed', refresh)
   }, [])
 
   useEffect(() => {
@@ -244,13 +263,108 @@ export default function FormLanding({
   }
 
   const activeList = activeTab === 'completed' ? completedForms : incompleteForms
-  const totalCompleted = forms.filter((f) => f.isComplete === true).length
-  const totalIncomplete = forms.filter((f) => f.isComplete !== true).length
-  const totalPages = Math.max(1, Math.ceil(activeList.length / PAGE_SIZE))
+  const activeRows = useMemo(() => buildFormRows(activeList), [activeList])
+  const totalCompleted = completedPool.length
+  const totalIncomplete = incompletePool.length
+  const totalPages = Math.max(1, Math.ceil(activeRows.length / PAGE_SIZE))
   const safePage = Math.min(currentPage, totalPages)
-  const pagedList = activeList.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
+  const pagedRows = activeRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
   const busy = !!deletingPathname || !!openingPathname || !!rerunPathname
   const guestFailure = Object.entries(guestPanels).find(([, panel]) => panel?.error)
+
+  function renderApplicantCard(f) {
+    const panel = guestPanels[f.pathname]
+    const isCompleted = f.isComplete === true
+    const selected = f.pathname === selectedPathname
+    const opening = openingPathname === f.pathname
+    return (
+      <li key={f.pathname} className="space-y-1">
+        <div className="flex items-stretch gap-1.5">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleContinue(f.pathname)}
+            className={`flex min-w-0 flex-1 flex-col gap-0.5 rounded-md border bg-white px-2.5 py-2 text-right disabled:opacity-40 ${
+              selected
+                ? 'border-blue-400 bg-blue-50'
+                : 'border-gray-200 hover:bg-gray-50'
+            }`}
+          >
+            <span className="flex items-center gap-1.5 font-medium text-gray-900">
+              <span className="truncate">{f.displayName}</span>
+              <ApplicantStatusBadge record={f} />
+            </span>
+            <span className="font-mono text-[11px] text-gray-500" dir="ltr">
+              {opening ? 'טוען…' : (f.formId || '—')}
+            </span>
+            {(f.createdAt || f.updatedAt) && (
+              <span className="text-[11px] leading-snug text-gray-500">
+                {f.createdAt ? <span>נוצר {formatWhen(f.createdAt)}</span> : null}
+                {f.createdAt && f.updatedAt ? <span> · </span> : null}
+                {f.updatedAt ? <span>עודכן {formatWhen(f.updatedAt)}</span> : null}
+              </span>
+            )}
+            {!isCompleted && f.isComplete === false && (
+              <span className="text-[11px] text-red-600">
+                חסרים {f.missingCount ?? '?'} שדות
+              </span>
+            )}
+          </button>
+
+          {f.fillStatus === 'finished_failure' && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => { void handleRerun(f) }}
+              className="shrink-0 rounded-md border border-red-300 bg-white px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-40"
+            >
+              {rerunPathname === f.pathname ? '…' : 'הרץ שוב'}
+            </button>
+          )}
+
+          {!isCompleted && (
+            <button
+              type="button"
+              disabled={busy || panel?.loading}
+              onClick={() => void handleGenerateGuestLink(f)}
+              title="צור קישור אישי ללקוח"
+              className="flex shrink-0 flex-col items-center justify-center rounded-md border border-blue-200 bg-white px-2 py-1 text-blue-700 hover:bg-blue-50 disabled:opacity-40"
+            >
+              <span className="text-sm">{panel?.loading ? '…' : '📤'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleDeleteForm(f)}
+            className="shrink-0 rounded-md border border-red-200 bg-white px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
+            aria-label={`מחק ${f.displayName}`}
+          >
+            {deletingPathname === f.pathname ? '…' : 'מחק'}
+          </button>
+        </div>
+
+        {panel?.guestLink && (
+          <div className="space-y-1.5 rounded-md border border-blue-100 bg-blue-50 px-2.5 py-2 text-sm">
+            <p className="text-xs font-medium text-blue-800">קישור אישי ללקוח:</p>
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate rounded border border-blue-200 bg-white px-2 py-1 font-mono text-xs text-gray-600" dir="ltr">
+                {panel.guestLink}
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleCopyLink(panel.guestLink)}
+                className="shrink-0 rounded bg-blue-600 px-2 py-1 text-xs font-medium text-white hover:bg-blue-700"
+              >
+                העתק
+              </button>
+            </div>
+          </div>
+        )}
+      </li>
+    )
+  }
 
   return (
     <div dir="rtl" className="flex h-full min-h-0 flex-col bg-white font-sans text-right">
@@ -371,110 +485,49 @@ export default function FormLanding({
         )}
 
         <ul className="space-y-2">
-          {pagedList.map((f) => {
-            const panel = guestPanels[f.pathname]
-            const isCompleted = f.isComplete === true
-            const selected = f.pathname === selectedPathname
-            const opening = openingPathname === f.pathname
-
-            return (
-              <li key={f.pathname} className="space-y-1">
-                <div className="flex items-stretch gap-1.5">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleContinue(f.pathname)}
-                    className={`flex min-w-0 flex-1 flex-col gap-0.5 rounded-md border px-2.5 py-2 text-right disabled:opacity-40 ${
-                      selected
-                        ? 'border-blue-400 bg-blue-50'
-                        : 'border-gray-200 hover:bg-gray-50'
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5 font-medium text-gray-900">
-                      <span className="truncate">{f.displayName}</span>
-                      <ApplicantStatusBadge record={f} />
-                    </span>
-                    <span className="font-mono text-[11px] text-gray-500" dir="ltr">
-                      {opening ? 'טוען…' : (f.formId || '—')}
-                    </span>
-                    {(f.createdAt || f.updatedAt) && (
-                      <span className="text-[11px] leading-snug text-gray-500">
-                        {f.createdAt ? <span>נוצר {formatWhen(f.createdAt)}</span> : null}
-                        {f.createdAt && f.updatedAt ? <span> · </span> : null}
-                        {f.updatedAt ? <span>עודכן {formatWhen(f.updatedAt)}</span> : null}
-                      </span>
-                    )}
-                    {isCompleted && f.completedAt && (
-                      <span className="text-[11px] font-medium text-green-700">
-                        ✓ הושלם
-                      </span>
-                    )}
-                    {!isCompleted && f.isComplete === false && (
-                      <span className="text-[11px] text-red-600">
-                        חסרים {f.missingCount ?? '?'} שדות
-                      </span>
-                    )}
-                  </button>
-
-                  {f.fillStatus === 'finished_failure' && (
+          {pagedRows.map((row) => {
+            if (row.type === 'group') {
+              return (
+                <li key={row.key} className="space-y-1 rounded-md border border-indigo-200 bg-indigo-50/50 p-1.5">
+                  <div className="flex items-start justify-between gap-2 px-1 py-0.5">
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-indigo-950">
+                        {row.surname || 'טפסים מקושרים'}
+                      </p>
+                      <p className="text-[11px] text-indigo-700">
+                        {row.mondaySent}/{row.members.length} נשלחו ל-Monday
+                      </p>
+                    </div>
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => { void handleRerun(f) }}
-                      className="shrink-0 rounded-md border border-red-300 px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-40"
+                      onClick={() => {
+                        if (typeof onCanLeave === 'function' && !onCanLeave()) return
+                        onNewForm(row.parentId)
+                      }}
+                      className="shrink-0 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50 disabled:opacity-40"
                     >
-                      {rerunPathname === f.pathname ? '…' : 'הרץ שוב'}
+                      טופס מקושר
                     </button>
-                  )}
-
-                  {!isCompleted && (
-                    <button
-                      type="button"
-                      disabled={busy || panel?.loading}
-                      onClick={() => void handleGenerateGuestLink(f)}
-                      title="צור קישור אישי ללקוח"
-                      className="flex shrink-0 flex-col items-center justify-center rounded-md border border-blue-200 px-2 py-1 text-blue-700 hover:bg-blue-50 disabled:opacity-40"
-                    >
-                      <span className="text-sm">{panel?.loading ? '…' : '📤'}</span>
-                    </button>
-                  )}
-
+                  </div>
+                  <ul className="space-y-1">
+                    {row.members.map((member) => renderApplicantCard(member))}
+                  </ul>
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void handleDeleteForm(f)}
-                    className="shrink-0 rounded-md border border-red-200 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
-                    aria-label={`מחק ${f.displayName}`}
+                    onClick={() => {
+                      if (typeof onCanLeave === 'function' && !onCanLeave()) return
+                      onNewForm(row.parentId)
+                    }}
+                    className="w-full rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50 disabled:opacity-40"
                   >
-                    {deletingPathname === f.pathname ? '…' : 'מחק'}
+                    טופס מקושר
                   </button>
-                </div>
-
-                {panel && (
-                  <div className="space-y-1.5 rounded-md border border-blue-100 bg-blue-50 px-2.5 py-2 text-sm">
-                    {panel.guestLink && (
-                      <>
-                        <p className="text-xs font-medium text-blue-800">
-                          קישור אישי ללקוח:
-                        </p>
-                        <div className="flex items-center gap-2">
-                          <span className="min-w-0 flex-1 truncate rounded border border-blue-200 bg-white px-2 py-1 font-mono text-xs text-gray-600" dir="ltr">
-                            {panel.guestLink}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyLink(panel.guestLink)}
-                            className="shrink-0 rounded bg-blue-600 px-2 py-1 text-xs font-medium text-white hover:bg-blue-700"
-                          >
-                            העתק
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
-              </li>
-            )
+                </li>
+              )
+            }
+            return renderApplicantCard(row.form)
           })}
         </ul>
       </div>

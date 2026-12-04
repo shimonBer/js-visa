@@ -18,6 +18,10 @@ function blobToken() {
   return process.env.BLOB_READ_WRITE_TOKEN
 }
 
+function storedParentId(data) {
+  return String(data?.parentId || '').trim().slice(0, 80)
+}
+
 /** slug for path segment: spaces → underscores; strip unsafe chars (keep Hebrew/Latin letters, digits, underscore) */
 function slugSegment(str) {
   let s = String(str ?? '').trim()
@@ -333,6 +337,7 @@ export default async function handler(req, res) {
                   ds160FilledAt: prev.ds160FilledAt
                     || (hasDs160AutofillSuccess(payload.s3Documents, formKey) ? new Date().toISOString() : null),
                 }),
+                parentId: storedParentId(formData),
                 createdAt: resolveCreatedAt(prev, payload, null),
                 updatedAt: resolveUpdatedAt(prev, { uploadedAt: f.uploadedAt }),
               }
@@ -363,6 +368,7 @@ export default async function handler(req, res) {
           fillStatus: status ? fillStatusOnSave(status).fillStatus : 'draft',
           fillStatusAt: status?.fillStatusAt ?? null,
           fillDetail: status ? fillStatusOnSave(status).fillDetail : '',
+          parentId: typeof status?.parentId === 'string' ? status.parentId : '',
           createdAt: status?.createdAt ?? null,
           updatedAt: resolveUpdatedAt(status, { uploadedAt: f.uploadedAt }),
         }
@@ -447,6 +453,7 @@ export default async function handler(req, res) {
             fillDetail: kept.fillDetail,
           }
         })(),
+        parentId: storedParentId(formData),
         createdAt,
         updatedAt,
       }

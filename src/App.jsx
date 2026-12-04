@@ -38,6 +38,7 @@ export default function App() {
   const [formOpen, setFormOpen] = useState(false)
   const [openingPathname, setOpeningPathname] = useState('')
   const [portalError, setPortalError] = useState('')
+  const [seedParentId, setSeedParentId] = useState('')
   const [guestToken, setGuestToken] = useState(null)
   const didInitRef = useRef(false)
   const unsavedCheckRef = useRef(() => false)
@@ -129,12 +130,19 @@ export default function App() {
     setScreen('login')
   }, [])
 
-  const openNewForm = useCallback(() => {
+  const openNewForm = useCallback((parentId) => {
+    setSeedParentId(String(parentId || '').trim())
     const uuid = generateFormUUID()
     applyLoadedForm(null, null, uuid)
   }, [applyLoadedForm])
 
+  const openLinkedForm = useCallback((parentId) => {
+    if (!confirmLeaveForm()) return
+    openNewForm(parentId)
+  }, [confirmLeaveForm, openNewForm])
+
   const openFormFromBlob = useCallback((pathname, payload) => {
+    setSeedParentId('')
     const uuid =
       (typeof payload?.data?.formUUID === 'string' && payload.data.formUUID.trim()
         ? payload.data.formUUID.trim()
@@ -144,6 +152,17 @@ export default function App() {
 
     applyLoadedForm(pathname, payload, uuid)
   }, [applyLoadedForm])
+
+  const openFamilyMember = useCallback(async (pathname) => {
+    if (!pathname || pathname === loadedBlobKey) return
+    if (!confirmLeaveForm()) return
+    try {
+      const { payload } = await fetchFormBlobPayload(pathname)
+      openFormFromBlob(pathname, payload)
+    } catch (e) {
+      setPortalError(e?.message || 'טעינת הטופס נכשלה')
+    }
+  }, [loadedBlobKey, confirmLeaveForm, openFormFromBlob])
 
   const clearSelectedForm = useCallback(() => {
     if (!confirmLeaveForm()) return
@@ -236,8 +255,11 @@ export default function App() {
               initialBlob={loadedBlob}
               initialBlobKey={loadedBlobKey}
               formUUID={formUUID}
+              initialParentId={seedParentId}
+              onAddLinkedForm={openLinkedForm}
               onExitToHome={clearSelectedForm}
               onBindUnsavedCheck={bindUnsavedCheck}
+              onOpenFamilyMember={openFamilyMember}
             />
           ) : (
             <div className="flex min-h-[50vh] flex-col items-center justify-center gap-2 px-6 py-16 text-center text-gray-500 md:min-h-full">

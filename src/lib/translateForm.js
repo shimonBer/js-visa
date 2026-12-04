@@ -37,6 +37,9 @@ const MAX_PER_FILE = 4 * 1024 * 1024
  */
 export async function translateFormToEnglish(values, opts = {}) {
   const { data, fileMeta } = serializeFormValuesForJson(values)
+  const safeData = data && typeof data === 'object' ? { ...data } : {}
+  delete safeData.leadId
+  delete safeData.parentId
   const s3Documents = Array.isArray(opts.s3Documents) ? opts.s3Documents : []
 
   /** @type {{ field: string, fileName: string, mimeType: string, base64: string }[]} */
@@ -59,7 +62,7 @@ export async function translateFormToEnglish(values, opts = {}) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      data,
+      data: safeData,
       fileMeta,
       attachments,
       s3Documents,

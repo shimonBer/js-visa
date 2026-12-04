@@ -5,7 +5,7 @@ import { saveFormDraftToBrowser, loadFormDraftFromBrowser } from './lib/formStor
 import { serializeFormValuesForJson } from './lib/serializeFormPayload.js'
 import { firstFile, uploadFormDocumentsToS3 } from './lib/uploadFormDocuments.js'
 import { buildFormId } from './lib/formId.js'
-import { fetchFillStatus, saveFormBlobPayload, setApplicantStatus } from './lib/formBlob.js'
+import { fetchFillStatus, listFormBlobsFromApi, saveFormBlobPayload, setApplicantStatus } from './lib/formBlob.js'
 import { calculateCompleteness } from './lib/formCompleteness.js'
 import {
   cityTooLongMessage,
@@ -29,7 +29,6 @@ import {
   saveTranslationCache,
 } from './lib/translationCache.js'
 import { restoreS3DocumentsIntoForm } from './lib/restoreFormDocumentsFromS3.js'
-import { getS3UploadApiBase } from './lib/uploadFormDocuments.js'
 import {
   DS160_APPLICATION_FIELD,
   DS160_APPLICATION_FILE,
@@ -687,8 +686,8 @@ function AccommodationBlock({
           <FormInput register={register} getFieldError={getFieldError} label="כתובת רחוב (שורה 1)" name="accommodationStreet1" hint="לדוגמה: 9080 Sunrise Blvd" onBlur={onStreetBlur} />
           <FormInput register={register} getFieldError={getFieldError} label="כתובת רחוב (שורה 2)" name="accommodationStreet2" hint="לדוגמה: Apt 4B" optional />
           <FormInput register={register} getFieldError={getFieldError} label="עיר" name="accommodationCity" />
-          <FormInput register={register} getFieldError={getFieldError} label="מדינה (State)" name="accommodationState" hint="לדוגמה: FL" optional naGate watch={watch} setValue={setValue} />
-          <FormInput register={register} getFieldError={getFieldError} label="מיקוד (ZIP, אם ידוע)" name="accommodationZip" optional naGate watch={watch} setValue={setValue} />
+          <FormInput register={register} getFieldError={getFieldError} label="מדינה" name="accommodationState" hint="לדוגמה: FL" optional naGate watch={watch} setValue={setValue} />
+          <FormInput register={register} getFieldError={getFieldError} label="מיקוד, אם ידוע" name="accommodationZip" optional naGate watch={watch} setValue={setValue} />
         </div>
       )}
 
@@ -713,7 +712,7 @@ function AccommodationBlock({
               {cityPreset === '__MANUAL__' && (
                 <>
                   <FormInput register={register} getFieldError={getFieldError} label="עיר" name="accommodationCity" />
-                  <FormInput register={register} getFieldError={getFieldError} label="מדינה (State)" name="accommodationState" hint="לדוגמה: FL" />
+                  <FormInput register={register} getFieldError={getFieldError} label="מדינה" name="accommodationState" hint="לדוגמה: FL" />
                 </>
               )}
               {cityPreset !== '__MANUAL__' && (
@@ -726,7 +725,7 @@ function AccommodationBlock({
                     )}
                   </div>
                   <div className="flex flex-col gap-1">
-                    <label className="font-semibold text-sm text-gray-700">מדינה (State)</label>
+                    <label className="font-semibold text-sm text-gray-700">מדינה</label>
                     <input type="text" {...register('accommodationState')} readOnly className="rounded-md p-2 border border-gray-300 bg-gray-100" dir="ltr" />
                   </div>
                 </>
@@ -1023,6 +1022,9 @@ export default function DS160IsraelForm({
   formUUID = null,
   onExitToHome = null,
   onBindUnsavedCheck = null,
+  initialParentId = '',
+  onOpenFamilyMember = null,
+  onAddLinkedForm = null,
 } = {}) {
   /** ISO date (YYYY-MM-DD) when this form session started; used for draft/S3 id, not user-editable. */
   const formStartedDateRef = useRef(new Date().toISOString().slice(0, 10))
@@ -1037,6 +1039,7 @@ export default function DS160IsraelForm({
 
   const { register, watch, getValues, setValue, reset, control, formState: { errors } } = useForm({
     defaultValues: {
+      parentId: initialParentId || '',
       passportId: '',
       passportType: 'REGULAR',
       passportBookNumberDoesNotApply: true,
@@ -1497,6 +1500,46 @@ export default function DS160IsraelForm({
     }
   }, [storageFormId])
 
+  const parentIdWatch = watch('parentId')
+  const [familyMembers, setFamilyMembers] = useState([])
+  const linkedToParent = String(parentIdWatch || '').trim()
+
+  useEffect(() => {
+    const selfId = String(formUUID || '').trim()
+    const parentId = String(parentIdWatch || '').trim()
+    const groupId = parentId || selfId
+    if (!groupId) {
+      setFamilyMembers([])
+      return undefined
+    }
+    let cancelled = false
+    async function loadFamily() {
+      try {
+        const data = await listFormBlobsFromApi()
+        if (cancelled) return
+        const forms = Array.isArray(data.forms) ? data.forms : []
+        const parent = forms.find((form) => form.formId === groupId)
+        if (!parent || String(parent.parentId || '').trim()) {
+          setFamilyMembers([])
+          return
+        }
+        const members = [
+          parent,
+          ...forms.filter((form) => form.formId !== groupId && String(form.parentId || '').trim() === groupId),
+        ]
+        setFamilyMembers(members.length > 1 ? members : [])
+      } catch {
+        if (!cancelled) setFamilyMembers([])
+      }
+    }
+    loadFamily()
+    window.addEventListener('ds160-forms-changed', loadFamily)
+    return () => {
+      cancelled = true
+      window.removeEventListener('ds160-forms-changed', loadFamily)
+    }
+  }, [parentIdWatch, formUUID])
+
   const [passportOcr, setPassportOcr] = useState({ status: 'idle', message: '' })
   const [foreignPassportOcr, setForeignPassportOcr] = useState({}) // keyed by index
   const [socialSecurityOcr, setSocialSecurityOcr] = useState({ status: 'idle', message: '' })
@@ -1720,6 +1763,7 @@ export default function DS160IsraelForm({
     })
     const resetValues = {
       ...data,
+      parentId: String(data.parentId || '').trim().slice(0, 80),
       // Older drafts stored the UI value under usSocialSecurityNumber while
       // validation and translation use socialSecurityNumber.
       socialSecurityNumber: data.socialSecurityNumber || legacySocialSecurityNumber || '',
@@ -1780,7 +1824,7 @@ export default function DS160IsraelForm({
     if (!initialBlobKey || !Array.isArray(docs) || docs.length === 0) return undefined
     let cancelled = false
     ;(async () => {
-      const { restored, failed } = await restoreS3DocumentsIntoForm(docs, setValue)
+      const { restored } = await restoreS3DocumentsIntoForm(docs, setValue)
       if (cancelled) return
       if (hydratingRef.current) captureCleanSnapshot()
       if (restored > 0) {
@@ -1791,8 +1835,6 @@ export default function DS160IsraelForm({
           ...cleanDocSigRef.current,
           ...cleanSignaturesForFiles(getValues(), restoredFields),
         }
-        const extra = failed > 0 ? ` (${failed} לא הורדו)` : ''
-        setAsyncFlow({ phase: 'idle', message: `שוחזרו ${restored} מסמכים${extra}.` })
       }
     })()
     return () => {
@@ -1880,6 +1922,7 @@ export default function DS160IsraelForm({
       }
       lastSavedSnapshotRef.current = getSerializableSnapshot()
       setAsyncFlow({ phase: 'idle', message: 'Saved successfully' })
+      window.dispatchEvent(new CustomEvent('ds160-forms-changed'))
       // S3 upload runs after the success message — failures are non-blocking.
       try {
         const { results: uploads, s3Disabled } = await uploadFormDocumentsToS3(storageFormId, [
@@ -1967,25 +2010,13 @@ export default function DS160IsraelForm({
       extraDocumentScan2: undefined,
       extraDocumentScan3: undefined,
     })
-    const { restored, failed } = await restoreS3DocumentsIntoForm(snap.s3Documents, setValue)
+    await restoreS3DocumentsIntoForm(snap.s3Documents, setValue)
     if (Array.isArray(snap.s3Documents)) {
       s3DocumentsRef.current = mergeS3DocumentsByField([], snap.s3Documents)
     } else {
       s3DocumentsRef.current = []
     }
-    const apiBase = getS3UploadApiBase()
-    const hadMeta = Array.isArray(snap.s3Documents) && snap.s3Documents.length > 0
-    let msg = 'טיוטה נטענה מהדפדפן.'
-    if (restored > 0) {
-      msg += ` שוחזרו ${restored} מסמכים.`
-      if (failed > 0) msg += ` ${failed} קבצים לא הורדו.`
-    } else if (hadMeta && !apiBase) {
-      msg +=
-        ' במצב פיתוח ללא API להעלאה — מסמכים לא שוחזרו; הגדר VITE_S3_UPLOAD_API_URL או פתח בפרודקשן.'
-    } else if (hadMeta && restored === 0) {
-      msg += ' מסמכים שמורים לא שוחזרו (נסה לבחור מחדש).'
-    }
-    setAsyncFlow({ phase: 'idle', message: msg })
+    setAsyncFlow({ phase: 'idle', message: 'טיוטה נטענה מהדפדפן.' })
   }
 
   async function runPassportOcrFromFile(file) {
@@ -3360,25 +3391,58 @@ export default function DS160IsraelForm({
       {/* Sticky action bar */}
       <div className="sticky top-0 z-40 bg-white border-b border-gray-200 shadow-sm">
         <div className="max-w-4xl mx-auto px-4 py-2 flex items-center justify-between gap-2">
-          <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-gray-800">
-            <span className="truncate">
-              {w.firstName || w.lastName
-                ? `${w.firstName || ''} ${w.lastName || ''}`.trim()
-                : 'DS-160'}
+          <div className="min-w-0 flex-1">
+            <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-gray-800">
+              <span className="truncate">
+                {w.firstName || w.lastName
+                  ? `${w.firstName || ''} ${w.lastName || ''}`.trim()
+                  : 'DS-160'}
+              </span>
+              <ApplicantStatusBadge status={applicantStatus} detail={applicantDetail} />
+              {applicantStatus === 'finished_failure' && (
+                <button
+                  type="button"
+                  disabled={rerunBusy}
+                  onClick={() => { void handleRerunAutofill() }}
+                  className="shrink-0 rounded-full border border-red-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                >
+                  {rerunBusy ? 'שולח…' : 'הרץ שוב'}
+                </button>
+              )}
             </span>
-            <ApplicantStatusBadge status={applicantStatus} detail={applicantDetail} />
-            {applicantStatus === 'finished_failure' && (
-              <button
-                type="button"
-                disabled={rerunBusy}
-                onClick={() => { void handleRerunAutofill() }}
-                className="shrink-0 rounded-full border border-red-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
-              >
-                {rerunBusy ? 'שולח…' : 'הרץ שוב'}
-              </button>
+            {familyMembers.length > 1 && (
+              <div className="mt-1 flex flex-wrap gap-1">
+                {familyMembers.map((member) => {
+                  const current = member.pathname === initialBlobKey || member.formId === formUUID
+                  return (
+                    <button
+                      key={member.pathname}
+                      type="button"
+                      disabled={current}
+                      onClick={() => onOpenFamilyMember?.(member.pathname)}
+                      className={`max-w-[10rem] truncate rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                        current
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
+                      }`}
+                    >
+                      {member.displayName || member.formId}
+                    </button>
+                  )
+                })}
+              </div>
             )}
-          </span>
+          </div>
           <div className="flex gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={!!linkedToParent || asyncFlow.phase === 'working' || translateUi.loading}
+              title={linkedToParent ? 'טופס מקושר לא יכול להיות הורה של טופס נוסף' : 'הוסף טופס שמקושר לטופס הזה'}
+              onClick={() => onAddLinkedForm?.(formUUID)}
+              className="px-3 py-1.5 text-xs font-semibold rounded-md border border-indigo-300 text-indigo-800 hover:bg-indigo-50 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              טופס מקושר
+            </button>
             <button
               type="button"
               onClick={() => void onSaveDraft()}
@@ -3471,6 +3535,7 @@ export default function DS160IsraelForm({
 
           <section id="section-personal" className="space-y-4">
             <h2 className="text-2xl font-bold border-b pb-2 text-gray-800">שם הלקוח ומידע אישי</h2>
+            <input type="hidden" {...register('parentId')} />
             <div className="space-y-6">
 
               {/* ── כרטיס 1: דרכון ── */}
@@ -3523,7 +3588,7 @@ export default function DS160IsraelForm({
 
                   {/* Passport Book Number (optional) */}
                   <div className="flex flex-col">
-                    <label className="font-semibold mb-1 text-gray-700">מספר ספר דרכון (Passport Book Number)</label>
+                    <label className="font-semibold mb-1 text-gray-700">מספר ספר דרכון</label>
                     <div className="flex items-center gap-3">
                       <input
                         type="text"
@@ -3545,12 +3610,12 @@ export default function DS160IsraelForm({
 
                   {/* Where was it issued — sub-section */}
                   <div className="md:col-span-2">
-                    <p className="font-semibold text-gray-700 mb-2">היכן הונפק הדרכון? (Where was it issued?)</p>
+                    <p className="font-semibold text-gray-700 mb-2">היכן הונפק הדרכון?</p>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-blue-50 rounded p-3 border border-blue-100">
-                      <FormInput register={register} getFieldError={getFieldError} label="עיר (City)" name="passportIssuingCity" hint="לדוגמה: Jerusalem" />
+                      <FormInput register={register} getFieldError={getFieldError} label="עיר" name="passportIssuingCity" hint="לדוגמה: Jerusalem" />
                       <div className="flex flex-col mb-4">
                         <div className="flex items-center justify-between mb-1">
-                          <label className="font-semibold text-gray-700">מחוז (Province)<OptionalBadge /></label>
+                          <label className="font-semibold text-gray-700">מחוז<OptionalBadge /></label>
                           <label className="flex items-center gap-1 text-sm text-gray-500 cursor-pointer">
                             <input type="checkbox" {...register('passportIssuingStateNA')} className="rounded"
                               onChange={e => { register('passportIssuingStateNA').onChange(e); if (e.target.checked) setValue('passportIssuingState', '') }} />
@@ -3562,13 +3627,13 @@ export default function DS160IsraelForm({
                           {...register('passportIssuingState')}
                           disabled={watch('passportIssuingStateNA')}
                           className="rounded-md p-2 border border-gray-300 disabled:bg-gray-100 disabled:text-gray-400"
-                          placeholder="Province"
+                          placeholder="מחוז"
                           dir="ltr"
                         />
                       </div>
                       <div className="flex flex-col mb-4">
                         <div className="flex items-center justify-between mb-1">
-                          <label className="font-semibold text-gray-700">רשות מנפיקה (Issuing Authority)<OptionalBadge /></label>
+                          <label className="font-semibold text-gray-700">רשות מנפיקה<OptionalBadge /></label>
                           <label className="flex items-center gap-1 text-sm text-gray-500 cursor-pointer">
                             <input type="checkbox" {...register('passportIssuingAuthorityNA')} className="rounded"
                               onChange={e => { register('passportIssuingAuthorityNA').onChange(e); if (e.target.checked) setValue('passportIssuingAuthority', '') }} />
@@ -3595,7 +3660,7 @@ export default function DS160IsraelForm({
                     <DateSelectInput label="תאריך פקיעת דרכון" name="passportExpirationDate" hint="ממולא אוטומטית מצילום הדרכון" register={register} getFieldError={getFieldError} translationErrors={translationErrors} setValue={setValue} watch={watch} />
                     <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer mt-1">
                       <input type="checkbox" {...register('passportExpirationNoExpiry')} className="rounded" />
-                      ללא תפוגה (No Expiration)
+                      ללא תפוגה
                     </label>
                   </div>
 
@@ -3627,7 +3692,7 @@ export default function DS160IsraelForm({
                               {translationErrors.has(`lostPassports.${i}.number`) && <span className="text-red-500 text-xs">שדה חובה</span>}
                             </div>
                             <CountrySelect register={register} setValue={setValue} watch={watch} getFieldError={getFieldError} label="מדינה / רשות שהנפיקה" name={`lostPassports.${i}.country`} />
-                            <FormInput register={register} getFieldError={getFieldError} label="הסבר (Explain)" name={`lostPassports.${i}.explain`} type="textarea" />
+                            <FormInput register={register} getFieldError={getFieldError} label="הסבר" name={`lostPassports.${i}.explain`} type="textarea" />
                           </div>
                         ))}
                         <button type="button"
@@ -3789,7 +3854,7 @@ export default function DS160IsraelForm({
                 </div>
 
                 <div className="col-span-full space-y-2">
-                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש לך מספר ביטוח לאומי אמריקאי (SSN)?" name="hasSocialSecurityNumber" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
+                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש לך מספר ביטוח לאומי אמריקאי?" name="hasSocialSecurityNumber" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                   {w.hasSocialSecurityNumber === 'yes' && (
                     <div className="pr-3 border-r-2 border-blue-200">
                       <FormInput register={register} getFieldError={getFieldError} label="מספר SSN" name="socialSecurityNumber" hint="לדוגמה: 123-45-6789" />
@@ -3797,7 +3862,7 @@ export default function DS160IsraelForm({
                   )}
                 </div>
                 <div className="col-span-full space-y-2">
-                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש לך מספר זיהוי משלם מס אמריקאי (ITIN)?" name="hasTaxpayerID" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
+                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש לך מספר זיהוי משלם מס אמריקאי?" name="hasTaxpayerID" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                   {w.hasTaxpayerID === 'yes' && (
                     <div className="pr-3 border-r-2 border-blue-200">
                       <FormInput register={register} getFieldError={getFieldError} label="מספר ITIN" name="taxpayerIDNumber" hint="לדוגמה: 912-34-5678" />
@@ -4017,7 +4082,7 @@ export default function DS160IsraelForm({
               <div id="section-address" className="space-y-4 bg-gray-50 p-4 rounded border border-gray-200">
                 <SectionCopyHeader
                   as="h3"
-                  title="כתובת מגורים נוכחית (Home Address)"
+                  title="כתובת מגורים נוכחית"
                   sectionId="address"
                   setValue={setValue}
                   excludePathname={loadedBlobKeyRef.current}
@@ -4025,14 +4090,14 @@ export default function DS160IsraelForm({
                 />
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="md:col-span-2">
-                    <FormInput register={register} getFieldError={getFieldError} label="רחוב (Street Address Line 1)" name="addressStreet" hint="לדוגמה: 12 Herzl St" />
+                    <FormInput register={register} getFieldError={getFieldError} label="רחוב" name="addressStreet" hint="לדוגמה: 12 Herzl St" />
                   </div>
                   <div className="md:col-span-2">
-                    <FormInput register={register} getFieldError={getFieldError} label="שורת כתובת שנייה (Line 2)" name="addressStreet2" hint="דירה, בניין וכו׳" optional />
+                    <FormInput register={register} getFieldError={getFieldError} label="שורת כתובת שנייה" name="addressStreet2" hint="דירה, בניין וכו׳" optional />
                   </div>
-                  <FormInput register={register} getFieldError={getFieldError} label="עיר (City)" name="addressCity" />
+                  <FormInput register={register} getFieldError={getFieldError} label="עיר" name="addressCity" />
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">מחוז (State/Province)<OptionalBadge /></label>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">מחוז<OptionalBadge /></label>
                     <input
                       {...register('addressState')}
                       placeholder="לדוגמה: Tel Aviv District"
@@ -4044,7 +4109,7 @@ export default function DS160IsraelForm({
                     )}
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">מיקוד (Postal/ZIP Code)<OptionalBadge /></label>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">מיקוד<OptionalBadge /></label>
                     <input
                       {...register('addressZip')}
                       placeholder="לדוגמה: 6473214"
@@ -4056,7 +4121,7 @@ export default function DS160IsraelForm({
                     )}
                   </div>
                   <div>
-                    <FormInput register={register} getFieldError={getFieldError} label="מדינה / ארץ (Country/Region)" name="addressCountry" hint="לדוגמה: Israel" />
+                    <FormInput register={register} getFieldError={getFieldError} label="מדינה / ארץ" name="addressCountry" hint="לדוגמה: Israel" />
                   </div>
                 </div>
 
@@ -4065,34 +4130,34 @@ export default function DS160IsraelForm({
                   <FormRadioGroup register={register} getFieldError={getFieldError} label="כתובת הדואר זהה לכתובת המגורים?" name="mailingAddressSame" options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
                   {w.mailingAddressSame === 'no' && (
                     <div className="mt-3 space-y-4 bg-white p-4 rounded border border-gray-200">
-                      <h4 className="font-semibold text-gray-700 text-sm">כתובת דואר (Mailing Address)</h4>
+                      <h4 className="font-semibold text-gray-700 text-sm">כתובת דואר</h4>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="md:col-span-2">
-                          <FormInput register={register} getFieldError={getFieldError} label="רחוב (Street Address Line 1)" name="mailingStreet" />
+                          <FormInput register={register} getFieldError={getFieldError} label="רחוב" name="mailingStreet" />
                         </div>
                         <div className="md:col-span-2">
-                          <FormInput register={register} getFieldError={getFieldError} label="שורת כתובת שנייה (Line 2)" name="mailingStreet2" optional />
+                          <FormInput register={register} getFieldError={getFieldError} label="שורת כתובת שנייה" name="mailingStreet2" optional />
                         </div>
-                        <FormInput register={register} getFieldError={getFieldError} label="עיר (City)" name="mailingCity" />
+                        <FormInput register={register} getFieldError={getFieldError} label="עיר" name="mailingCity" />
                         <div>
-                          <label className="block text-sm font-medium text-gray-700 mb-1">מחוז (State/Province)<OptionalBadge /></label>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">מחוז<OptionalBadge /></label>
                           <input
                             {...register('mailingState')}
-                            placeholder="State / Province"
+                            placeholder="מחוז"
                             dir="ltr"
                             className="w-full rounded-md p-2 border border-gray-300 text-sm"
                           />
                         </div>
                         <div>
-                          <label className="block text-sm font-medium text-gray-700 mb-1">מיקוד (Postal/ZIP Code)<OptionalBadge /></label>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">מיקוד<OptionalBadge /></label>
                           <input
                             {...register('mailingZip')}
-                            placeholder="ZIP / Postal Code"
+                            placeholder="לדוגמה: 10001"
                             dir="ltr"
                             className="w-full rounded-md p-2 border border-gray-300 text-sm"
                           />
                         </div>
-                        <FormInput register={register} getFieldError={getFieldError} label="מדינה / ארץ (Country/Region)" name="mailingCountry" hint="לדוגמה: Israel" />
+                        <FormInput register={register} getFieldError={getFieldError} label="מדינה / ארץ" name="mailingCountry" hint="לדוגמה: Israel" />
                       </div>
                     </div>
                   )}
@@ -4112,7 +4177,7 @@ export default function DS160IsraelForm({
 
                 {/* Primary Phone */}
                 <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-1">טלפון ראשי (Primary Phone Number)</label>
+                  <label className="block text-sm font-semibold text-gray-700 mb-1">טלפון ראשי</label>
                   <div className="flex gap-2 items-start" dir="ltr">
                     <div className="flex flex-col shrink-0">
                       <select
@@ -4145,7 +4210,7 @@ export default function DS160IsraelForm({
 
                 {/* Secondary Phone */}
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">טלפון משני (Secondary Phone Number)<OptionalBadge /></label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">טלפון משני<OptionalBadge /></label>
                   <input
                     type="tel"
                     inputMode="numeric"
@@ -4158,7 +4223,7 @@ export default function DS160IsraelForm({
 
                 {/* Work Phone */}
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">טלפון עבודה (Work Phone Number)<OptionalBadge /></label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">טלפון עבודה<OptionalBadge /></label>
                   <input
                     type="tel"
                     inputMode="numeric"
@@ -4195,7 +4260,7 @@ export default function DS160IsraelForm({
                 </div>
 
                 {/* Email */}
-                <FormInput register={register} getFieldError={getFieldError} label="כתובת אימייל (Email Address)" name="email" type="email" />
+                <FormInput register={register} getFieldError={getFieldError} label="כתובת אימייל" name="email" type="email" />
 
                 {/* Other Emails (5 years) */}
                 <div>
@@ -4343,11 +4408,11 @@ export default function DS160IsraelForm({
                   {...register('tripPayerType')}
                   className={`rounded-md p-2 border w-full max-w-xs ${translationErrors.has('tripPayerType') ? 'border-red-400 bg-red-50' : 'border-gray-300'}`}
                 >
-                  <option value="SELF">עצמי (SELF)</option>
-                  <option value="OTHER_PERSON">אדם אחר (OTHER PERSON)</option>
-                  <option value="PRESENT_EMPLOYER">מעסיק נוכחי (PRESENT EMPLOYER)</option>
-                  <option value="EMPLOYER_IN_US">מעסיק בארה״ב (EMPLOYER IN THE U.S.)</option>
-                  <option value="OTHER_COMPANY_ORGANIZATION">חברה / ארגון אחר (OTHER COMPANY/ORGANIZATION)</option>
+                  <option value="SELF">עצמי</option>
+                  <option value="OTHER_PERSON">אדם אחר</option>
+                  <option value="PRESENT_EMPLOYER">מעסיק נוכחי</option>
+                  <option value="EMPLOYER_IN_US">מעסיק בארה״ב</option>
+                  <option value="OTHER_COMPANY_ORGANIZATION">חברה / ארגון אחר</option>
                 </select>
 
                 {w.tripPayerType === 'OTHER_PERSON' && (
@@ -4590,7 +4655,7 @@ export default function DS160IsraelForm({
 
               {i94Enabled && (
                 <div className="rounded-lg border border-slate-200 bg-slate-50/90 p-4 space-y-3">
-                  <h3 className="text-lg font-bold text-gray-800">היסטוריית כניסות (I-94)</h3>
+                  <h3 className="text-lg font-bold text-gray-800">היסטוריית כניסות</h3>
                   {!canRunI94 && (
                     <p className="text-sm text-gray-500">
                       כדי להפעיל בדיקת I-94: מלא שם (אנגלי או עברי), תאריך לידה מלא, מספר דרכון ומדינת הנפקה באנגלית.
@@ -4698,7 +4763,7 @@ export default function DS160IsraelForm({
                               )}
                             </div>
                             <div>
-                              <label className="block text-xs font-medium text-gray-600 mb-1">מדינה (State)</label>
+                              <label className="block text-xs font-medium text-gray-600 mb-1">מדינה</label>
                               <input
                                 {...register(`usDriversLicenses.${index}.state`)}
                                 placeholder="e.g. CA, NY"
@@ -4779,7 +4844,7 @@ export default function DS160IsraelForm({
                       <DateSelectInput label="תאריך הנפקת הויזה האחרונה" name="lastVisaIssueDate" hint="ניתן למלא אוטומטית מצילום הויזה" register={register} getFieldError={getFieldError} translationErrors={translationErrors} setValue={setValue} watch={watch} />
                       <FormRadioGroup register={register} getFieldError={getFieldError} label="האם מבקש/ת אותו סוג ויזה כמו הפעם הקודמת?" name="sameVisaType" options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
                       <FormRadioGroup register={register} getFieldError={getFieldError} label="האם הויזה הקודמת שלך הונפקה בישראל?" name="visaIssuedInIsrael" options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
-                      <FormRadioGroup register={register} getFieldError={getFieldError} label="האם עברת טביעות אצבעות של 10 אצבעות (ten-print) בארה״ב?" name="tenPrinted" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
+                      <FormRadioGroup register={register} getFieldError={getFieldError} label="האם עברת טביעות אצבעות של 10 אצבעות בארה״ב?" name="tenPrinted" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                       <div>
                         <FormRadioGroup register={register} getFieldError={getFieldError} label="האם הויזה שלך בוטלה או נשללה?" name="visaWasCancelled" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                         {w.visaWasCancelled === 'yes' && (
@@ -4827,7 +4892,7 @@ export default function DS160IsraelForm({
                 <FormRadioGroup
                   register={register}
                   getFieldError={getFieldError}
-                  label="האם הוגשה בעבר בקשת הגירה (immigrant petition) עבורך?"
+                  label="האם הוגשה בעבר בקשת הגירה עבורך?"
                   name="immigrantPetition"
                   options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]}
                 />
@@ -4843,7 +4908,7 @@ export default function DS160IsraelForm({
 
           <section id="section-us-contact" className="space-y-4">
             <SectionCopyHeader
-              title={<>איש קשר בארה&quot;ב (U.S. Point of Contact)</>}
+              title={<>איש קשר בארה&quot;ב</>}
               sectionId="usContact"
               setValue={setValue}
               excludePathname={loadedBlobKeyRef.current}
@@ -4860,16 +4925,16 @@ export default function DS160IsraelForm({
               <>
                 <p className="text-sm text-gray-600">
                   חובה להזין פרטים מלאים של איש קשר או שם ארגון בארה״ב, וכן כתובת ומספר טלפון.
-                  בטופס DS-160 זה אחד מהשניים: אם ממלאים ארגון בלבד (למשל HOTELS) יש לסמן Do Not Know ליד Contact Person — אסור להשאיר את השמות ריקים. אם ממלאים שם אדם בלבד, סמנו Do Not Know ליד Organization Name.
+                  בטופס DS-160 זה אחד מהשניים: אם ממלאים ארגון בלבד (למשל שם המלון) יש לסמן לא ידוע ליד איש הקשר — אסור להשאיר את השמות ריקים. אם ממלאים שם אדם בלבד, סמנו לא ידוע ליד שם הארגון.
                 </p>
                 <div className="space-y-4 bg-gray-50 p-4 rounded border border-gray-200">
 
                 {/* Contact Person */}
                 <div id="field-contactSurnames" className={`bg-white rounded border p-4 space-y-3 ${contactSurnamesError || contactGivenNamesError ? 'border-red-400 bg-red-50' : 'border-gray-200'}`}>
-                  <p className="font-semibold text-gray-800">Contact Person <span className="text-gray-400 font-normal text-sm">(נדרש אחד מבין Contact Person / Organization)</span></p>
+                  <p className="font-semibold text-gray-800">איש קשר <span className="text-gray-400 font-normal text-sm">(נדרש אחד מבין איש קשר או ארגון)</span></p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div className="flex flex-col gap-1">
-                      <label className="font-semibold text-sm text-gray-700">שם משפחה (Surnames)</label>
+                      <label className="font-semibold text-sm text-gray-700">שם משפחה</label>
                       <input
                         type="text"
                         {...register('contactSurnames')}
@@ -4879,7 +4944,7 @@ export default function DS160IsraelForm({
                       />
                     </div>
                     <div className="flex flex-col gap-1">
-                      <label className="font-semibold text-sm text-gray-700">שם פרטי (Given Names)</label>
+                      <label className="font-semibold text-sm text-gray-700">שם פרטי</label>
                       <input
                         type="text"
                         {...register('contactGivenNames')}
@@ -4894,7 +4959,7 @@ export default function DS160IsraelForm({
                   )}
                   <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
                     <input type="checkbox" {...register('contactNameDoNotKnow')} className="rounded" />
-                    Do Not Know
+                    לא ידוע
                     <span className="text-gray-400">(חובה אם יש ארגון ואין אדם)</span>
                   </label>
                 </div>
@@ -4902,7 +4967,7 @@ export default function DS160IsraelForm({
                 {/* Organization Name */}
                 <div id="field-contactOrganization" className={`bg-white rounded border p-4 space-y-2 ${contactOrganizationError ? 'border-red-400 bg-red-50' : 'border-gray-200'}`}>
                   <div className="flex flex-col gap-1">
-                    <label className="font-semibold text-sm text-gray-700">שם ארגון (Organization Name) <span className="text-gray-400 font-normal text-sm">(נדרש אחד מבין Contact Person / Organization)</span></label>
+                    <label className="font-semibold text-sm text-gray-700">שם ארגון <span className="text-gray-400 font-normal text-sm">(נדרש אחד מבין איש קשר או ארגון)</span></label>
                     <input
                       type="text"
                       {...register('contactOrganization')}
@@ -4914,14 +4979,14 @@ export default function DS160IsraelForm({
                   </div>
                   <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
                     <input type="checkbox" {...register('contactOrganizationDoNotKnow')} className="rounded" />
-                    Do Not Know
+                    לא ידוע
                     <span className="text-gray-400">(חובה אם יש אדם ואין ארגון)</span>
                   </label>
                 </div>
 
                 {/* Relationship */}
                 <div className="flex flex-col gap-1">
-                  <label className="font-semibold text-sm text-gray-700">קשר אליך (Relationship to You)</label>
+                  <label className="font-semibold text-sm text-gray-700">קשר אליך</label>
                   <select {...register('contactRelationship')} className="rounded-md p-2 border border-gray-300 bg-white">
                     <option value="">בחר...</option>
                     <option value="RELATIVE">קרוב משפחה</option>
@@ -4936,19 +5001,19 @@ export default function DS160IsraelForm({
 
                 {/* Address & Phone */}
                 <div className="bg-white rounded border border-gray-200 p-4 space-y-3">
-                  <p className="font-semibold text-gray-700 text-sm">Address and Phone Number of Point of Contact</p>
+                  <p className="font-semibold text-gray-700 text-sm">כתובת וטלפון של איש הקשר</p>
                   <div className="grid grid-cols-1 gap-3">
-                    <FormInput register={register} getFieldError={getFieldError} label="כתובת רחוב — שורה 1 (U.S. Street Address Line 1)" name="contactStreet" hint="לדוגמה: 123 Main St" onBlur={() => repairPackedUsAddress('contact')} />
-                    <FormInput register={register} getFieldError={getFieldError} label="כתובת רחוב — שורה 2 (Line 2)" name="contactStreet2" optional />
+                    <FormInput register={register} getFieldError={getFieldError} label="כתובת רחוב — שורה 1" name="contactStreet" hint="לדוגמה: 123 Main St" onBlur={() => repairPackedUsAddress('contact')} />
+                    <FormInput register={register} getFieldError={getFieldError} label="כתובת רחוב — שורה 2" name="contactStreet2" optional />
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <FormInput register={register} getFieldError={getFieldError} label="עיר (City)" name="contactCity" hint="לדוגמה: Miami" />
-                      <FormSelect register={register} getFieldError={getFieldError} label="מדינה (State)" name="contactState" options={['- SELECT ONE -','AL','AK','AZ','AR','CA','CO','CT','DE','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY','DC','AS','GU','MP','PR','VI']} />
+                      <FormInput register={register} getFieldError={getFieldError} label="עיר" name="contactCity" hint="לדוגמה: Miami" />
+                      <FormSelect register={register} getFieldError={getFieldError} label="מדינה" name="contactState" options={['- SELECT ONE -','AL','AK','AZ','AR','CA','CO','CT','DE','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY','DC','AS','GU','MP','PR','VI']} />
                     </div>
-                    <FormInput register={register} getFieldError={getFieldError} label="מיקוד (ZIP Code — if known)" name="contactZip" hint="לדוגמה: 33101 או 33101-5678" optional naGate watch={watch} setValue={setValue} />
-                    <FormInput register={register} getFieldError={getFieldError} label="טלפון (Phone Number)" name="contactPhone" hint="לדוגמה: 5555555555" type="tel" digitsOnly />
+                    <FormInput register={register} getFieldError={getFieldError} label="מיקוד, אם ידוע" name="contactZip" hint="לדוגמה: 33101 או 33101-5678" optional naGate watch={watch} setValue={setValue} />
+                    <FormInput register={register} getFieldError={getFieldError} label="טלפון" name="contactPhone" hint="לדוגמה: 5555555555" type="tel" digitsOnly />
                     {/* Email + Does Not Apply */}
                     <div className="flex flex-col gap-1">
-                      <label className="font-semibold text-sm text-gray-700">אימייל (Email Address)</label>
+                      <label className="font-semibold text-sm text-gray-700">אימייל</label>
                       <input
                         type="email"
                         {...register('contactEmail')}
@@ -4959,7 +5024,7 @@ export default function DS160IsraelForm({
                       />
                       <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer mt-1 self-end">
                         <input type="checkbox" {...register('contactEmailDoesNotApply')} className="rounded" />
-                        Does Not Apply
+                        לא רלוונטי
                       </label>
                     </div>
                   </div>
@@ -4974,11 +5039,11 @@ export default function DS160IsraelForm({
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {[
-                    ['שם ארגון (Organization Name)', 'contactOrganization'],
-                    ['כתובת רחוב — שורה 1 (Street Address Line 1)', 'contactStreet'],
-                    ['עיר (City)', 'contactCity'],
-                    ['מדינה (State)', 'contactState'],
-                    ['טלפון (Phone Number)', 'contactPhone'],
+                    ['שם ארגון', 'contactOrganization'],
+                    ['כתובת רחוב — שורה 1', 'contactStreet'],
+                    ['עיר', 'contactCity'],
+                    ['מדינה', 'contactState'],
+                    ['טלפון', 'contactPhone'],
                   ].map(([label, name]) => (
                     <div key={name} className="flex flex-col gap-1">
                       <label className="font-semibold text-sm text-gray-700">{label}</label>
@@ -5931,7 +5996,7 @@ export default function DS160IsraelForm({
               {socialMediaAccountFields.map((field, index) => (
                 <div key={field.id} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end bg-gray-50 border border-gray-200 rounded-lg p-3">
                   <div id={`field-socialMediaAccounts.${index}.platform`}>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">פלטפורמה (Social Media Provider/Platform)</label>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">פלטפורמה</label>
                     <select
                       {...register(`socialMediaAccounts.${index}.platform`)}
                       className={`w-full rounded-md p-2 border text-sm bg-white ${getFieldError(`socialMediaAccounts.${index}.platform`) ? 'border-red-400 bg-red-50' : 'border-gray-300'}`}
@@ -5956,7 +6021,7 @@ export default function DS160IsraelForm({
                     {getFieldError(`socialMediaAccounts.${index}.platform`) && <span className="text-red-500 text-xs">שדה חובה</span>}
                   </div>
                   <div id={`field-socialMediaAccounts.${index}.identifier`}>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">שם משתמש (Social Media Identifier)</label>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">שם משתמש</label>
                     <input
                       {...register(`socialMediaAccounts.${index}.identifier`)}
                       placeholder="@username"
@@ -6191,15 +6256,15 @@ export default function DS160IsraelForm({
               <p className="text-sm text-green-700 max-w-xl text-right">{asyncFlow.message}</p>
             )}
             <div className="flex flex-wrap justify-end gap-4">
-              {onExitToHome && (
-                <button
-                  type="button"
-                  onClick={() => hasUnsavedChanges() ? setShowExitConfirm(true) : onExitToHome()}
-                  className="px-6 py-2 border border-gray-400 text-gray-700 font-semibold rounded-md hover:bg-gray-50 transition"
-                >
-                  חזרה לרשימה
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={!!linkedToParent || asyncFlow.phase === 'working' || translateUi.loading}
+                title={linkedToParent ? 'טופס מקושר לא יכול להיות הורה של טופס נוסף' : 'הוסף טופס שמקושר לטופס הזה'}
+                onClick={() => onAddLinkedForm?.(formUUID)}
+                className="px-6 py-2 border border-indigo-300 text-indigo-800 font-semibold rounded-md hover:bg-indigo-50 transition disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                טופס מקושר
+              </button>
               <button
                 type="button"
                 disabled={
