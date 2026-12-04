@@ -53,6 +53,40 @@ export async function fetchFormBlobPayload(pathname) {
  * @param {string} pathname — e.g. `forms/shimi_berko_123_2026-05-09.json`
  * @returns {Promise<{ ok: boolean, pathname: string, s3Deleted: string[], s3Errors: { key: string, error: string }[] }>}
  */
+export async function fetchFillStatus(formId) {
+  const res = await fetch(`/api/form-blob?fillStatus=${encodeURIComponent(formId)}`, {
+    headers: authHeaders(),
+  })
+  if (res.status === 404) return null
+  const text = await res.text()
+  if (!res.ok) throw new Error(text.slice(0, 400) || `Status failed (${res.status})`)
+  return JSON.parse(text)
+}
+
+export async function fetchPipelineStatuses() {
+  const res = await fetch('/api/form-blob?pipeline=1', { headers: authHeaders() })
+  const text = await res.text()
+  if (!res.ok) throw new Error(text.slice(0, 400) || `Status list failed (${res.status})`)
+  return JSON.parse(text)
+}
+
+export async function setApplicantStatus(formId, status, { restart = false } = {}) {
+  const res = await fetch('/api/form-blob', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ fillStatus: { formId, status, restart } }),
+  })
+  const text = await res.text()
+  let json
+  try {
+    json = text ? JSON.parse(text) : {}
+  } catch {
+    json = {}
+  }
+  if (!res.ok) throw new Error(json.error || text.slice(0, 400) || `Status update failed (${res.status})`)
+  return json
+}
+
 export async function deleteFormFromCloud(pathname) {
   const res = await fetch('/api/delete-form', {
     method: 'POST',

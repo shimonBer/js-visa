@@ -1,6 +1,12 @@
 import { put, list, get } from '@vercel/blob'
 import { verifyRequest } from '../lib/verifyToken.js'
-import { serveFillRunRequest } from '../lib/fillRuns.js'
+import { fillStatusOnSave, normalizeFillStatus } from '../lib/applicantFillStatus.js'
+import {
+  pipelineSnapshot,
+  readApplicantFillStatus,
+  readStatusIndex as readSharedStatusIndex,
+  setApplicantFillStatus,
+} from '../lib/formStatusIndex.js'
 import { calculateCompleteness } from '../src/lib/formCompleteness.js'
 import { hasDs160AutofillSuccess } from '../lib/ds160SubmittedPdfs.js'
 import { resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
@@ -222,7 +228,21 @@ export default async function handler(req, res) {
   try {
     if (req.method === 'GET') {
       const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
-      if (await serveFillRunRequest(res, token, url)) return
+      const fillStatusId = String(url.searchParams.get('fillStatus') || '').trim()
+      if (fillStatusId) {
+        const row = await readApplicantFillStatus(fillStatusId)
+        if (!row) {
+          res.status(404).json({ error: 'Form not found' })
+          return
+        }
+        res.status(200).json(row)
+        return
+      }
+      if (url.searchParams.get('pipeline') === '1') {
+        const index = await readSharedStatusIndex(token)
+        res.status(200).json({ statuses: pipelineSnapshot(index) })
+        return
+      }
       const rawPath = url.searchParams.get('pathname')
       if (rawPath) {
         let pathname = rawPath
@@ -308,6 +328,11 @@ export default async function handler(req, res) {
                 mondaySentAt: mondayItemId ? (prev.mondaySentAt || null) : (prev.mondaySentAt || null),
                 ds160FilledAt: prev.ds160FilledAt
                   || (hasDs160AutofillSuccess(payload.s3Documents, formKey) ? new Date().toISOString() : null),
+                ...fillStatusOnSave({
+                  ...prev,
+                  ds160FilledAt: prev.ds160FilledAt
+                    || (hasDs160AutofillSuccess(payload.s3Documents, formKey) ? new Date().toISOString() : null),
+                }),
                 createdAt: resolveCreatedAt(prev, payload, null),
                 updatedAt: resolveUpdatedAt(prev, { uploadedAt: f.uploadedAt }),
               }
@@ -335,6 +360,9 @@ export default async function handler(req, res) {
           mondayItemId: status?.mondayItemId ?? null,
           mondaySentAt: status?.mondaySentAt ?? null,
           ds160FilledAt: status?.ds160FilledAt ?? null,
+          fillStatus: status ? fillStatusOnSave(status).fillStatus : 'draft',
+          fillStatusAt: status?.fillStatusAt ?? null,
+          fillDetail: status ? fillStatusOnSave(status).fillDetail : '',
           createdAt: status?.createdAt ?? null,
           updatedAt: resolveUpdatedAt(status, { uploadedAt: f.uploadedAt }),
         }
@@ -346,6 +374,22 @@ export default async function handler(req, res) {
 
     if (req.method === 'POST') {
       const body = await readBodyJson(req)
+      if (body?.fillStatus && typeof body.fillStatus === 'object' && body.payload == null) {
+        const requested = normalizeFillStatus(body.fillStatus.status)
+        if (requested !== 'draft' && requested !== 'submitted_for_autofill') {
+          res.status(400).json({ error: 'Status must be draft or submitted_for_autofill' })
+          return
+        }
+        const saved = await setApplicantFillStatus(body.fillStatus.formId, requested, {
+          restart: body.fillStatus.restart === true,
+        })
+        if (!saved.ok) {
+          res.status(saved.status || 500).json({ error: saved.error || 'Could not update status' })
+          return
+        }
+        res.status(200).json({ ok: true, fillStatus: saved.fillStatus, unchanged: Boolean(saved.unchanged) })
+        return
+      }
       const { payload, pathname: pathnameOverride } = body
       if (!payload || typeof payload !== 'object') {
         res.status(400).json({ error: 'Missing payload' })
@@ -391,6 +435,18 @@ export default async function handler(req, res) {
         mondaySentAt: mondayItemId ? (prev.mondaySentAt || nowIso) : (prev.mondaySentAt || null),
         ds160FilledAt: prev.ds160FilledAt
           || (hasDs160AutofillSuccess(payload.s3Documents, formKey) ? nowIso : null),
+        ...(() => {
+          const kept = fillStatusOnSave({
+            ...prev,
+            ds160FilledAt: prev.ds160FilledAt
+              || (hasDs160AutofillSuccess(payload.s3Documents, formKey) ? nowIso : null),
+          })
+          return {
+            fillStatus: kept.fillStatus,
+            fillStatusAt: kept.fillStatusAt || nowIso,
+            fillDetail: kept.fillDetail,
+          }
+        })(),
         createdAt,
         updatedAt,
       }

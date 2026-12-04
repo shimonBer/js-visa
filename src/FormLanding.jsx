@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import ErrorNotice from './ErrorNotice.jsx'
 import Fuse from 'fuse.js'
-import { listFormBlobsFromApi, fetchFormBlobPayload, deleteFormFromCloud } from './lib/formBlob.js'
+import { listFormBlobsFromApi, fetchFormBlobPayload, deleteFormFromCloud, fetchPipelineStatuses, setApplicantStatus } from './lib/formBlob.js'
+import { startGrokBotFill } from './lib/grokBotFill.js'
 import { authHeaders } from './lib/auth.js'
+import ApplicantStatusBadge from './ApplicantStatusBadge.jsx'
 
 function formatWhen(iso) {
   if (!iso) return ''
@@ -25,8 +27,6 @@ export default function FormLanding({
   onLogout,
   selectedPathname = null,
   onCanLeave,
-  monitoringOpen = false,
-  onToggleMonitoring,
 }) {
   const [forms, setForms] = useState([])
   const [searchQuery, setSearchQuery] = useState('')
@@ -34,6 +34,7 @@ export default function FormLanding({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [deletingPathname, setDeletingPathname] = useState('')
+  const [rerunPathname, setRerunPathname] = useState('')
   const [guestPanels, setGuestPanels] = useState({})
   const [currentPage, setCurrentPage] = useState(1)
   const [openingPathname, setOpeningPathname] = useState('')
@@ -94,6 +95,30 @@ export default function FormLanding({
     }
   }, [])
 
+  useEffect(() => {
+    let cancelled = false
+    async function refreshPipeline() {
+      try {
+        const data = await fetchPipelineStatuses()
+        if (cancelled || !data?.statuses) return
+        setForms((prev) => prev.map((form) => {
+          const row = data.statuses[form.pathname]
+          if (!row?.fillStatus || (form.fillStatus === row.fillStatus && form.fillStatusAt === row.fillStatusAt)) {
+            return form
+          }
+          return { ...form, fillStatus: row.fillStatus, fillStatusAt: row.fillStatusAt, fillDetail: row.fillDetail || '' }
+        }))
+      } catch {
+        /* keep the last list */
+      }
+    }
+    const timer = setInterval(refreshPipeline, 10000)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [])
+
   async function handleContinue(pathname) {
     if (pathname === selectedPathname) return
     if (typeof onCanLeave === 'function' && !onCanLeave()) return
@@ -113,6 +138,48 @@ export default function FormLanding({
   function handleNewForm() {
     if (typeof onCanLeave === 'function' && !onCanLeave()) return
     onNewForm()
+  }
+
+  async function handleRerun(form) {
+    if (form.fillStatus !== 'finished_failure' || !form.formId) return
+    setError('')
+    setNotice('')
+    setRerunPathname(form.pathname)
+    try {
+      const { payload } = await fetchFormBlobPayload(form.pathname)
+      const reviewText = String(payload?.translation?.translated || '').trim()
+      const data = payload?.data && typeof payload.data === 'object' ? payload.data : {}
+      if (!reviewText) {
+        setError('אין תרגום שמור להרצה מחדש. פתחו את הטופס ושלחו אותו שוב.')
+        return
+      }
+      const result = await startGrokBotFill({
+        formId: form.formId,
+        reviewText,
+        firstName: data.firstNameEnglish || data.firstName,
+        lastName: data.lastNameEnglish || data.lastName,
+      })
+      if (!result.started) {
+        setError(result.error || 'ההרצה מחדש לא התחילה.')
+        return
+      }
+      const saved = await setApplicantStatus(form.formId, 'submitted_for_autofill', { restart: true })
+      setForms((prev) => prev.map((item) => (
+        item.pathname === form.pathname
+          ? {
+            ...item,
+            fillStatus: saved.fillStatus || 'submitted_for_autofill',
+            fillStatusAt: saved.fillStatusAt || new Date().toISOString(),
+            fillDetail: '',
+          }
+          : item
+      )))
+      setNotice('נשלח שוב למילוי אוטומטי.')
+    } catch (e) {
+      setError(e?.message || 'ההרצה מחדש נכשלה.')
+    } finally {
+      setRerunPathname('')
+    }
   }
 
   async function handleDeleteForm(f) {
@@ -182,7 +249,7 @@ export default function FormLanding({
   const totalPages = Math.max(1, Math.ceil(activeList.length / PAGE_SIZE))
   const safePage = Math.min(currentPage, totalPages)
   const pagedList = activeList.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
-  const busy = !!deletingPathname || !!openingPathname
+  const busy = !!deletingPathname || !!openingPathname || !!rerunPathname
   const guestFailure = Object.entries(guestPanels).find(([, panel]) => panel?.error)
 
   return (
@@ -211,17 +278,6 @@ export default function FormLanding({
             </p>
           </div>
           <div className="mt-0.5 flex shrink-0 items-center gap-2">
-            {onToggleMonitoring && (
-              <button
-                type="button"
-                onClick={onToggleMonitoring}
-                className={`text-xs underline ${
-                  monitoringOpen ? 'font-semibold text-gray-900' : 'text-gray-500 hover:text-gray-800'
-                }`}
-              >
-                Autofill Monitoring
-              </button>
-            )}
             {onLogout && (
               <button
                 type="button"
@@ -335,17 +391,8 @@ export default function FormLanding({
                     }`}
                   >
                     <span className="flex items-center gap-1.5 font-medium text-gray-900">
-                      {isCompleted ? (
-                        <span title="טופס מלא">🟢</span>
-                      ) : f.isComplete === false ? (
-                        <span title={`חסרים ${f.missingCount ?? ''} שדות`}>🔴</span>
-                      ) : (
-                        <span title="סטטוס לא ידוע">🟡</span>
-                      )}
-                      {f.ds160FilledAt && (
-                        <span title="DS-160 מולא אוטומטית">📄</span>
-                      )}
                       <span className="truncate">{f.displayName}</span>
+                      <ApplicantStatusBadge record={f} />
                     </span>
                     <span className="font-mono text-[11px] text-gray-500" dir="ltr">
                       {opening ? 'טוען…' : (f.formId || '—')}
@@ -362,22 +409,23 @@ export default function FormLanding({
                         ✓ הושלם
                       </span>
                     )}
-                    {f.mondaySentAt && (
-                      <span className="text-[11px] font-medium text-blue-700">
-                        ✓ Monday
-                      </span>
-                    )}
-                    {f.ds160FilledAt && (
-                      <span className="text-[11px] font-medium text-teal-700">
-                        ✓ DS-160 מולא
-                      </span>
-                    )}
                     {!isCompleted && f.isComplete === false && (
                       <span className="text-[11px] text-red-600">
                         חסרים {f.missingCount ?? '?'} שדות
                       </span>
                     )}
                   </button>
+
+                  {f.fillStatus === 'finished_failure' && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => { void handleRerun(f) }}
+                      className="shrink-0 rounded-md border border-red-300 px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-40"
+                    >
+                      {rerunPathname === f.pathname ? '…' : 'הרץ שוב'}
+                    </button>
+                  )}
 
                   {!isCompleted && (
                     <button

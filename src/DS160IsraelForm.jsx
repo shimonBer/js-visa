@@ -2,11 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import ErrorNotice from './ErrorNotice.jsx'
 import { useForm, useFieldArray } from 'react-hook-form'
 import { saveFormDraftToBrowser, loadFormDraftFromBrowser } from './lib/formStorage.js'
-import { postFormToN8n } from './lib/n8nWebhook.js'
 import { serializeFormValuesForJson } from './lib/serializeFormPayload.js'
 import { firstFile, uploadFormDocumentsToS3 } from './lib/uploadFormDocuments.js'
 import { buildFormId } from './lib/formId.js'
-import { saveFormBlobPayload } from './lib/formBlob.js'
+import { fetchFillStatus, saveFormBlobPayload, setApplicantStatus } from './lib/formBlob.js'
 import { calculateCompleteness } from './lib/formCompleteness.js'
 import {
   cityTooLongMessage,
@@ -46,12 +45,11 @@ import { sendPdfToMonday, searchMondayItem } from './lib/monday.js'
 import CopyFromFormButton, { SectionCopyHeader } from './CopyFromFormButton.jsx'
 import OcrReviewDialog from './OcrReviewDialog.jsx'
 import { compareOcrPasses, runTwoPassOcr } from './lib/ocrReview.js'
-import { applicantFilePrefix, autofillDownloadFileName } from './lib/translatedFileName.js'
-import { startLocalAutofill } from './lib/localAutofill.js'
+import { applicantFilePrefix } from './lib/translatedFileName.js'
 import { startGrokBotFill } from './lib/grokBotFill.js'
+import ApplicantStatusBadge from './ApplicantStatusBadge.jsx'
 import { splitUsStayAddress } from '../lib/usStayAddress.js'
 import {
-  downloadPdfBase64,
   fetchTranslationPdfBase64,
   uploadTranslationPdf,
 } from './lib/translationPdf.js'
@@ -1037,7 +1035,7 @@ export default function DS160IsraelForm({
   /** File signatures that already match the stored S3 object, so they do not change the translation fingerprint. */
   const cleanDocSigRef = useRef(/** @type {Record<string, string>} */ ({}))
 
-  const { register, watch, handleSubmit, getValues, setValue, reset, control, formState: { errors } } = useForm({
+  const { register, watch, getValues, setValue, reset, control, formState: { errors } } = useForm({
     defaultValues: {
       passportId: '',
       passportType: 'REGULAR',
@@ -1455,7 +1453,6 @@ export default function DS160IsraelForm({
   /** Storage key: UUID if available, else passport-based id, else 'incomplete' */
   const storageFormId = useMemo(
     () => formUUIDRef.current || formId || 'incomplete',
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [formId],
   )
   const [asyncFlow, setAsyncFlow] = useState({ phase: 'idle', message: '' })
@@ -1466,8 +1463,40 @@ export default function DS160IsraelForm({
   const [submittedPdfMonday, setSubmittedPdfMonday] = useState({ status: '', itemId: '', message: '' })
   const [mondayPdfRetry, setMondayPdfRetry] = useState(0)
   const mondayPdfAttemptRef = useRef('')
-  const [mondayTranslationRetry, setMondayTranslationRetry] = useState(0)
-  const mondayTranslationAttemptRef = useRef('')
+  const [applicantStatus, setApplicantStatusState] = useState('draft')
+  const [applicantDetail, setApplicantDetail] = useState('')
+  const [rerunBusy, setRerunBusy] = useState(false)
+  const applicantStatusAtRef = useRef('')
+
+  function applyApplicantStatus(next, at, detail = '') {
+    const status = String(next || '').trim()
+    if (!status) return
+    if (at && applicantStatusAtRef.current && String(at) < applicantStatusAtRef.current) return
+    if (at) applicantStatusAtRef.current = String(at)
+    setApplicantStatusState(status)
+    setApplicantDetail(status === 'finished_failure' ? String(detail || '') : '')
+  }
+
+  useEffect(() => {
+    const formKey = formUUIDRef.current || storageFormId
+    if (!formKey || formKey === 'incomplete') return undefined
+    let cancelled = false
+    async function tick() {
+      try {
+        const row = await fetchFillStatus(formKey)
+        if (!cancelled && row?.fillStatus) applyApplicantStatus(row.fillStatus, row.fillStatusAt, row.fillDetail)
+      } catch {
+        /* status poll is best-effort */
+      }
+    }
+    tick()
+    const timer = setInterval(tick, 8000)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [storageFormId])
+
   const [passportOcr, setPassportOcr] = useState({ status: 'idle', message: '' })
   const [foreignPassportOcr, setForeignPassportOcr] = useState({}) // keyed by index
   const [socialSecurityOcr, setSocialSecurityOcr] = useState({ status: 'idle', message: '' })
@@ -1491,9 +1520,6 @@ export default function DS160IsraelForm({
   const [ocrReview, setOcrReview] = useState(null)
   const [i94State, setI94State] = useState({ status: 'idle', error: '', data: null })
   const i94AutoRanRef = useRef(false)
-  const [saveBeforeTranslatePrompt, setSaveBeforeTranslatePrompt] = useState(false)
-  const [downloadAndRunAutofill, setDownloadAndRunAutofill] = useState(false)
-  const [downloadingPdf, setDownloadingPdf] = useState(false)
   const [translateUi, setTranslateUi] = useState({
     open: false,
     text: '',
@@ -1502,7 +1528,6 @@ export default function DS160IsraelForm({
     attachmentLabels: /** @type {string[]} */ ([]),
     pdfBase64: '',
   })
-  const [localFillNote, setLocalFillNote] = useState('')
   const [grokFillBusy, setGrokFillBusy] = useState(false)
   const [grokFillNote, setGrokFillNote] = useState('')
   const [grokFillFailed, setGrokFillFailed] = useState(false)
@@ -1831,52 +1856,6 @@ export default function DS160IsraelForm({
       fileMeta,
       s3Documents,
       ...(translation ? { translation } : {}),
-    }
-  }
-
-  const onSubmit = async (data) => {
-    setAsyncFlow({ phase: 'working', message: '' })
-    try {
-      const { results: uploads, s3Disabled } = await uploadFormDocumentsToS3(storageFormId, [
-        { name: 'passportScan', file: firstFile(data.passportScan) },
-        { name: 'photoScan', file: firstFile(data.photoScan) },
-        { name: 'existingVisaScan', file: firstFile(data.existingVisaScan) },
-        { name: 'socialSecurityScan', file: firstFile(data.socialSecurityScan) },
-        { name: 'americanLicenseScan', file: firstFile(data.americanLicenseScan) },
-        { name: 'extraDocumentScan1', file: firstFile(data.extraDocumentScan1) },
-        { name: 'extraDocumentScan2', file: firstFile(data.extraDocumentScan2) },
-        { name: 'extraDocumentScan3', file: firstFile(data.extraDocumentScan3) },
-      ])
-      if (s3Disabled) {
-        console.warn('[submit] S3 not configured — document files were NOT uploaded.')
-      }
-      s3DocumentsRef.current = mergeS3DocumentsByField(s3DocumentsRef.current, uploads)
-      const body = buildN8nBody('submit', data, s3DocumentsRef.current)
-      saveFormDraftToBrowser(storageFormId, { lastEvent: 'submit', ...body })
-      try {
-        const blobResult = await saveFormBlobPayload(body, loadedBlobKeyRef.current ?? undefined)
-        if (blobResult?.pathname && typeof blobResult.pathname === 'string') {
-          loadedBlobKeyRef.current = blobResult.pathname
-        }
-      } catch (e) {
-        console.warn('[blob]', e)
-      }
-      try {
-        await postFormToN8n('submit', body)
-      } catch (e) {
-        setAsyncFlow({
-          phase: 'error',
-          message: `הנתונים נשמרו בדפדפן; השליחה ל-n8n נכשלה: ${e?.message || 'שגיאה'}`,
-        })
-        return
-      }
-      setAsyncFlow({ phase: 'idle', message: 'הטופס נשמר בדפדפן ונשלח ל-n8n.' })
-      console.log('Submitted to n8n:', body)
-    } catch (e) {
-      setAsyncFlow({
-        phase: 'error',
-        message: e?.message || 'שגיאה בשליחת הטופס',
-      })
     }
   }
 
@@ -2799,70 +2778,100 @@ export default function DS160IsraelForm({
     return missing
   }
 
-  function downloadAutofillFile(text) {
-    const source = String(text || '').trim()
-    if (!source) return
-    const values = getValues()
-    const autofillText = source.startsWith('# DS160_FORM_ID=')
-      ? source
-      : `# DS160_FORM_ID=${storageFormId}\n${source}`
-    const blob = new Blob([autofillText], { type: 'text/plain;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = autofillDownloadFileName({
-      firstName: values.firstNameEnglish || values.firstName,
-      lastName: values.lastNameEnglish || values.lastName,
-      translatedText: source,
-    })
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    URL.revokeObjectURL(url)
-  }
-
-  async function startAutofillFromTranslation(text, { downloadAlways = false } = {}) {
-    const source = String(text || '').trim()
-    if (!source) return
-    setLocalFillNote('')
-    const values = getValues()
-    const result = await startLocalAutofill({
-      text: source,
-      formId: storageFormId,
-      fileName: autofillDownloadFileName({
-        firstName: values.firstNameEnglish || values.firstName,
-        lastName: values.lastNameEnglish || values.lastName,
-        translatedText: source,
-      }),
-    })
-    if (result.started) {
-      setLocalFillNote(result.alreadyRunning
-        ? 'המילוי כבר רץ בחלון המקומי במחשב הזה.'
-        : 'המילוי התחיל בחלון המקומי במחשב הזה.')
-    }
-    if (downloadAlways || !result.started) downloadAutofillFile(source)
-  }
-
-  async function handleGrokBotFill() {
+  async function handlePreviewSubmit() {
     const source = String(translateUi.text || '').trim()
     if (!source || grokFillBusy) return
     setGrokFillBusy(true)
     setGrokFillNote('')
     setGrokFillFailed(false)
     const values = getValues()
+    const formKey = formUUIDRef.current || storageFormId
     const result = await startGrokBotFill({
-      formId: formUUIDRef.current || storageFormId,
+      formId: formKey,
       reviewText: source,
       firstName: values.firstNameEnglish || values.firstName,
       lastName: values.lastNameEnglish || values.lastName,
     })
-    setGrokFillBusy(false)
-    if (result.started) {
-      setGrokFillNote('Grok ממלא את הטופס ברקע. אחרי ההגשה, הקבצים יופיעו כאן.')
+    if (!result.started) {
+      setGrokFillBusy(false)
+      setGrokFillFailed(true)
+      setGrokFillNote(result.error || 'המילוי לא התחיל.')
       return
     }
-    setGrokFillFailed(true)
-    setGrokFillNote(result.error || 'המילוי לא התחיל.')
+    try {
+      const saved = await setApplicantStatus(formKey, 'submitted_for_autofill', { restart: true })
+      applyApplicantStatus(saved.fillStatus || 'submitted_for_autofill', saved.fillStatusAt, saved.fillDetail)
+    } catch (e) {
+      console.warn('[fill status]', e)
+      applyApplicantStatus('submitted_for_autofill', new Date().toISOString())
+    }
+    let pdf = String(translateUi.pdfBase64 || '').trim()
+    if (!pdf) {
+      try {
+        pdf = String(await fetchTranslationPdfBase64(storageFormId) || '').trim()
+      } catch (e) {
+        console.warn('[translation pdf] load failed', e)
+      }
+    }
+    setGrokFillBusy(false)
+    setTranslateUi((state) => ({ ...state, open: false }))
+    setAsyncFlow({
+      phase: 'idle',
+      message: 'נשלח למילוי אוטומטי. הקבצים יופיעו כאן כש-Grok יסיים.',
+    })
+    if (pdf) {
+      uploadTranslationToMonday(pdf).catch(() => {})
+    }
+  }
+
+  async function handleRerunAutofill() {
+    if (rerunBusy || applicantStatus !== 'finished_failure') return
+    setRerunBusy(true)
+    setAsyncFlow({ phase: 'working', message: '' })
+    try {
+      let source = String(translateUi.text || translationRef.current?.translated || '').trim()
+      if (!source) {
+        const cached = await loadTranslationCache(storageFormId).catch(() => null)
+        source = String(cached?.translated || '').trim()
+      }
+      if (!source) {
+        setAsyncFlow({ phase: 'error', message: 'אין תרגום שמור להרצה מחדש. שלחו את הטופס שוב.' })
+        return
+      }
+      const values = getValues()
+      const formKey = formUUIDRef.current || storageFormId
+      const result = await startGrokBotFill({
+        formId: formKey,
+        reviewText: source,
+        firstName: values.firstNameEnglish || values.firstName,
+        lastName: values.lastNameEnglish || values.lastName,
+      })
+      if (!result.started) {
+        setAsyncFlow({ phase: 'error', message: result.error || 'ההרצה מחדש לא התחילה.' })
+        return
+      }
+      const saved = await setApplicantStatus(formKey, 'submitted_for_autofill', { restart: true })
+      applyApplicantStatus(saved.fillStatus || 'submitted_for_autofill', saved.fillStatusAt)
+      setAsyncFlow({ phase: 'idle', message: 'נשלח שוב למילוי אוטומטי.' })
+    } catch (e) {
+      setAsyncFlow({ phase: 'error', message: e?.message || 'ההרצה מחדש נכשלה.' })
+    } finally {
+      setRerunBusy(false)
+    }
+  }
+
+  function handleSubmitForAutofill() {
+    const missing = validateForTranslation(getValues())
+    if (missing.size > 0) {
+      setTranslationErrors(missing)
+      setTranslateUi((state) => ({ ...state, loading: false, error: '' }))
+      const firstField = [...missing][0]
+      setTimeout(() => {
+        document.getElementById(`field-${firstField}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }, 50)
+      return
+    }
+    void handleTranslateToEnglish({ withSave: true })
   }
 
   const packedAddressGroups = {
@@ -2913,7 +2922,7 @@ export default function DS160IsraelForm({
     repairPackedUsAddress('stay')
   }
 
-  async function handleTranslateToEnglish({ withSave = false, downloadAndRun = false } = {}) {
+  async function handleTranslateToEnglish({ withSave = false } = {}) {
     repairPackedUsAddresses()
     if (ocrReview) {
       setTranslateUi((state) => ({
@@ -2971,7 +2980,6 @@ export default function DS160IsraelForm({
           ))
         })
         .catch((e) => console.warn('[translation pdf] load failed', e))
-      if (downloadAndRun) void startAutofillFromTranslation(cached.translated, { downloadAlways: true })
       if (!translationPersistedRef.current) {
         try {
           await saveFormBlobPayload(
@@ -3035,7 +3043,6 @@ export default function DS160IsraelForm({
         error: '',
         reused: false,
       })
-      if (downloadAndRun) void startAutofillFromTranslation(translated, { downloadAlways: true })
     } catch (e) {
       setTranslateUi((s) => ({ ...s, loading: false, error: e?.message || 'שגיאת תרגום' }))
     }
@@ -3116,46 +3123,6 @@ export default function DS160IsraelForm({
       throw e
     }
   }
-
-  useEffect(() => {
-    const pdf = String(translateUi.pdfBase64 || '').trim()
-    if (!pdf) return undefined
-    const values = getValues()
-    const fingerprint = normalizeStoredTranslation(translationRef.current)?.fingerprint || ''
-    if (fingerprint && String(values.mondayTranslationFingerprint || '') === fingerprint) {
-      setMondayUi((s) => (
-        s.uploadSuccess ? s : {
-          ...s,
-          searching: false,
-          uploading: false,
-          uploadSuccess: true,
-          uploadItemId: String(values.mondayItemId || ''),
-          uploadIsNew: false,
-        }
-      ))
-      return undefined
-    }
-    const phone = `${String(pdfPhoneCode || '').trim()}${String(pdfPhoneNumber || '').trim()}`
-    const email = String(pdfEmail || '').trim()
-    const hasPhone = phone.replace(/\D/g, '').length >= 7
-    const hasEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-    if (!hasPhone && !hasEmail) return undefined
-    const attemptKey = `${mondayTranslationRetry}|${fingerprint}|${phone}|${email}|${pdf.length}`
-    if (mondayTranslationAttemptRef.current === attemptKey) return undefined
-    mondayTranslationAttemptRef.current = attemptKey
-    let active = true
-    ;(async () => {
-      try {
-        await uploadTranslationToMonday(pdf)
-      } catch {
-        if (mondayTranslationAttemptRef.current === attemptKey) mondayTranslationAttemptRef.current = ''
-        if (!active) return
-      }
-    })()
-    return () => {
-      active = false
-    }
-  }, [translateUi.pdfBase64, pdfPhoneCode, pdfPhoneNumber, pdfEmail, mondayTranslationRetry, getValues])
 
   const w = {
     firstName: watch('firstName'),
@@ -3393,10 +3360,23 @@ export default function DS160IsraelForm({
       {/* Sticky action bar */}
       <div className="sticky top-0 z-40 bg-white border-b border-gray-200 shadow-sm">
         <div className="max-w-4xl mx-auto px-4 py-2 flex items-center justify-between gap-2">
-          <span className="text-sm font-medium text-gray-600 truncate">
-            {w.firstName || w.lastName
-              ? `${w.firstName || ''} ${w.lastName || ''}`.trim()
-              : 'DS-160'}
+          <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-gray-800">
+            <span className="truncate">
+              {w.firstName || w.lastName
+                ? `${w.firstName || ''} ${w.lastName || ''}`.trim()
+                : 'DS-160'}
+            </span>
+            <ApplicantStatusBadge status={applicantStatus} detail={applicantDetail} />
+            {applicantStatus === 'finished_failure' && (
+              <button
+                type="button"
+                disabled={rerunBusy}
+                onClick={() => { void handleRerunAutofill() }}
+                className="shrink-0 rounded-full border border-red-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+              >
+                {rerunBusy ? 'שולח…' : 'הרץ שוב'}
+              </button>
+            )}
           </span>
           <div className="flex gap-2 shrink-0">
             <button
@@ -3404,6 +3384,7 @@ export default function DS160IsraelForm({
               onClick={() => void onSaveDraft()}
               disabled={
                 asyncFlow.phase === 'working' ||
+                translateUi.loading ||
                 !String(w.firstName || '').trim() ||
                 !String(w.lastName || '').trim()
               }
@@ -3412,9 +3393,17 @@ export default function DS160IsraelForm({
                   ? 'יש למלא שם פרטי ושם משפחה כדי לשמור'
                   : undefined
               }
+              className="px-3 py-1.5 text-xs font-semibold rounded-md border border-blue-600 text-blue-700 hover:bg-blue-50 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              שמור
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSubmitForAutofill()}
+              disabled={asyncFlow.phase === 'working' || translateUi.loading}
               className="px-3 py-1.5 text-xs font-semibold rounded-md bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              שמור טיוטה
+              {translateUi.loading ? 'מתרגם…' : 'שליחה'}
             </button>
             {onExitToHome && (
               <button
@@ -3473,7 +3462,12 @@ export default function DS160IsraelForm({
       </nav>
 
       <div className="max-w-4xl mx-auto bg-white shadow-xl rounded-xl overflow-hidden mt-4">
-        <form onSubmit={handleSubmit(onSubmit)} className="p-8 space-y-10">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+          }}
+          className="p-8 space-y-10"
+        >
 
           <section id="section-personal" className="space-y-4">
             <h2 className="text-2xl font-bold border-b pb-2 text-gray-800">שם הלקוח ומידע אישי</h2>
@@ -6177,7 +6171,7 @@ export default function DS160IsraelForm({
                     <>
                       {missingCount > 0 && (
                         <span className="block">
-                          יש למלא {missingCount} שד{missingCount === 1 ? 'ה' : 'ות'} חובה המסומנ{missingCount === 1 ? 'ות' : 'ות'} באדום לפני התרגום.
+                          יש למלא {missingCount} שד{missingCount === 1 ? 'ה' : 'ות'} חובה המסומנ{missingCount === 1 ? 'ות' : 'ות'} באדום לפני השליחה.
                         </span>
                       )}
                       {overlongCount > 0 && (
@@ -6208,43 +6202,24 @@ export default function DS160IsraelForm({
               )}
               <button
                 type="button"
-                disabled={asyncFlow.phase === 'working' || translateUi.loading}
-                onClick={() => {
-                  const missing = validateForTranslation(getValues())
-                  if (missing.size > 0) {
-                    setTranslationErrors(missing)
-                    const firstField = [...missing][0]
-                    setTimeout(() => {
-                      document.getElementById(`field-${firstField}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-                    }, 50)
-                    return
-                  }
-                  setSaveBeforeTranslatePrompt(true)
-                }}
-                className="px-6 py-2 border border-slate-700 text-slate-800 font-semibold rounded-md hover:bg-slate-50 transition disabled:opacity-40"
-              >
-                {translateUi.loading ? 'מתרגם…' : 'תרגם לאנגלית (ChatGPT)'}
-              </button>
-              <button
-                type="button"
                 disabled={
                   asyncFlow.phase === 'working' ||
+                  translateUi.loading ||
                   !String(w.firstName || '').trim() ||
                   !String(w.lastName || '').trim()
                 }
                 onClick={() => void onSaveDraft()}
                 className="px-6 py-2 border border-blue-600 text-blue-600 font-semibold rounded-md hover:bg-blue-50 transition disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
               >
-                שמור טיוטה
+                שמור
               </button>
               <button
-                type="submit"
-                disabled={asyncFlow.phase === 'working'}
-                className="hidden px-6 py-2 bg-blue-600 text-white font-semibold rounded-md hover:bg-blue-700 transition shadow-md disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-blue-600"
-                aria-hidden="true"
-                tabIndex={-1}
+                type="button"
+                disabled={asyncFlow.phase === 'working' || translateUi.loading}
+                onClick={() => handleSubmitForAutofill()}
+                className="px-6 py-2 bg-blue-600 text-white font-semibold rounded-md hover:bg-blue-700 transition shadow-md disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                שלח טופס
+                {translateUi.loading ? 'מתרגם…' : 'שליחה'}
               </button>
             </div>
           </div>
@@ -6307,56 +6282,6 @@ export default function DS160IsraelForm({
         </div>
       )}
 
-      {saveBeforeTranslatePrompt && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="bg-white rounded-xl shadow-2xl max-w-sm w-full p-6 flex flex-col gap-4" dir="rtl">
-            <h2 className="text-lg font-bold text-gray-800">לפני התרגום</h2>
-            <p className="text-sm text-gray-600">האם ברצונך לשמור טיוטה לפני שמתחילים לתרגם?</p>
-            <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-gray-800">
-              <input
-                type="checkbox"
-                className="mt-1 rounded"
-                checked={downloadAndRunAutofill}
-                onChange={(event) => setDownloadAndRunAutofill(event.target.checked)}
-              />
-              <span>
-                התחל מילוי אוטומטי של הקובץ עם סיום התרגום
-              </span>
-            </label>
-            <div className="flex flex-col gap-2">
-              <button
-                className="px-4 py-2 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition"
-                onClick={() => {
-                  setSaveBeforeTranslatePrompt(false)
-                  void handleTranslateToEnglish({ withSave: true, downloadAndRun: downloadAndRunAutofill })
-                }}
-              >
-                שמור וצא לתרגום
-              </button>
-              <button
-                className="px-4 py-2 border border-gray-300 text-gray-700 font-semibold rounded-lg hover:bg-gray-50 transition"
-                onClick={() => {
-                  setSaveBeforeTranslatePrompt(false)
-                  void handleTranslateToEnglish({ withSave: false, downloadAndRun: downloadAndRunAutofill })
-                }}
-              >
-                תרגם ללא שמירה
-              </button>
-              <button
-                className="px-4 py-2 text-sm text-gray-400 hover:text-gray-600 transition"
-                onClick={() => setSaveBeforeTranslatePrompt(false)}
-              >
-                ביטול
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {translateUi.open && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
@@ -6364,181 +6289,47 @@ export default function DS160IsraelForm({
           aria-modal="true"
           aria-labelledby="translate-title"
         >
-          <div className="max-w-3xl w-full max-h-[85vh] bg-white rounded-xl shadow-2xl flex flex-col overflow-hidden" dir="ltr">
-            <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
+          <div className="max-w-3xl w-full max-h-[85vh] bg-white rounded-xl shadow-2xl flex flex-col overflow-hidden" dir="rtl">
+            <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
               <div>
                 <h2 id="translate-title" className="text-lg font-bold text-gray-900">
-                  English translation
+                  תצוגה מקדימה
                 </h2>
-                {translateUi.reused ? (
-                  <p className="text-xs text-gray-500">Saved translation — the form has not changed.</p>
-                ) : null}
+                <p className="text-xs text-gray-500">תוצאת התרגום לאנגלית</p>
                 {grokFillNote ? (
-                  <p className={`text-xs mt-1 ${grokFillFailed ? 'text-red-700' : 'text-emerald-700'}`} dir="rtl">{grokFillNote}</p>
+                  <p className={`text-xs mt-1 ${grokFillFailed ? 'text-red-700' : 'text-emerald-700'}`}>{grokFillNote}</p>
                 ) : null}
               </div>
-              <div className="flex gap-2 flex-wrap items-center" dir="rtl">
-                {translateUi.text ? (
-                  <button
-                    type="button"
-                    disabled={grokFillBusy}
-                    title="ימולא על ידי Grok מאחורי הקלעים"
-                    className="text-sm px-3 py-1.5 rounded-md border border-violet-600 text-violet-700 hover:bg-violet-50 disabled:opacity-50"
-                    onClick={() => { void handleGrokBotFill() }}
-                  >
-                    {grokFillBusy ? 'מתחיל…' : 'מלא טופס אוטומטית'}
-                  </button>
-                ) : null}
-                {translateUi.text ? (
-                  <button
-                    type="button"
-                    disabled={downloadingPdf}
-                    className="text-sm px-3 py-1.5 rounded-md border border-blue-600 text-blue-700 hover:bg-blue-50 disabled:opacity-50"
-                    onClick={async () => {
-                      setDownloadingPdf(true)
-                      try {
-                        let savedPdf = translateUi.pdfBase64
-                        if (!savedPdf) {
-                          savedPdf = await fetchTranslationPdfBase64(storageFormId)
-                          if (savedPdf) setTranslateUi((state) => ({ ...state, pdfBase64: savedPdf }))
-                        }
-                        if (savedPdf && downloadPdfBase64(savedPdf)) return
-                        const { buildTranslationPdf } = await import('./lib/buildTranslationPdf.js')
-                        const DOC_FIELDS = [
-                          'passportScan', 'photoScan', 'existingVisaScan', 'socialSecurityScan',
-                          'americanLicenseScan', 'extraDocumentScan1', 'extraDocumentScan2', 'extraDocumentScan3',
-                        ]
-                        const formValues = getValues()
-                        const s3ApiBase = getS3UploadApiBase()
-                        const binaries = (
-                          await Promise.all(
-                            DOC_FIELDS.map(async (field) => {
-                              // Prefer in-browser File
-                              const file = firstFile(formValues[field])
-                              if (file) {
-                                const bytes = new Uint8Array(await file.arrayBuffer())
-                                return { field, fileName: file.name, mimeType: file.type || 'application/octet-stream', bytes }
-                              }
-                              // Fallback: fetch from S3 if we have a key
-                              if (s3ApiBase) {
-                                const s3Doc = s3DocumentsRef.current.find((d) => d.field === field)
-                                if (s3Doc?.key) {
-                                  try {
-                                    const u = new URL(s3ApiBase, window.location.origin)
-                                    u.searchParams.set('key', s3Doc.key)
-                                    const res = await fetch(u.toString())
-                                    if (res.ok) {
-                                      const blob = await res.blob()
-                                      const fileName = s3Doc.key.includes('/') ? s3Doc.key.slice(s3Doc.key.lastIndexOf('/') + 1) : s3Doc.key
-                                      const bytes = new Uint8Array(await blob.arrayBuffer())
-                                      return { field, fileName, mimeType: blob.type || 'application/octet-stream', bytes }
-                                    }
-                                  } catch { /* skip on error */ }
-                                }
-                              }
-                              return null
-                            })
-                          )
-                        ).filter(Boolean)
-                        const pdfBytes = await buildTranslationPdf(translateUi.text, binaries)
-                        const blob = new Blob([pdfBytes], { type: 'application/pdf' })
-                        const url = URL.createObjectURL(blob)
-                        const a = document.createElement('a')
-                        a.href = url
-                        a.download = 'ds160-english-summary.pdf'
-                        a.click()
-                        URL.revokeObjectURL(url)
-                      } catch {
-                        /* ignore */
-                      } finally {
-                        setDownloadingPdf(false)
-                      }
-                    }}
-                  >
-                    {downloadingPdf ? 'מוריד…' : 'הורד pdf'}
-                  </button>
-                ) : null}
+              <div className="flex gap-2 shrink-0">
                 <button
                   type="button"
-                  aria-label="סגור"
-                  className="text-sm px-2 py-1.5 rounded-md text-gray-500 hover:bg-gray-100"
+                  disabled={grokFillBusy}
+                  className="text-sm px-3 py-1.5 rounded-md border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                   onClick={() => {
                     resetMondayUi()
-                    setTranslateUi((s) => ({ ...s, open: false }))
+                    setGrokFillNote('')
+                    setGrokFillFailed(false)
+                    setTranslateUi((state) => ({ ...state, open: false }))
                   }}
                 >
-                  ×
+                  חזרה לעריכה
+                </button>
+                <button
+                  type="button"
+                  disabled={grokFillBusy || !translateUi.text}
+                  className="text-sm px-3 py-1.5 rounded-md bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
+                  onClick={() => { void handlePreviewSubmit() }}
+                >
+                  {grokFillBusy ? 'שולח…' : 'שליחה'}
                 </button>
               </div>
             </div>
-
-            {/* ── Monday.com integration panel ── */}
-            {translateUi.pdfBase64 && (
-              <div className="px-4 py-3 border-b text-sm" dir="rtl">
-                <p className="font-semibold text-gray-700 mb-2">Monday.com</p>
-
-                {/* Upload result */}
-                {mondayUi.uploadSuccess ? (
-                  <div className="flex flex-wrap items-center gap-2 text-green-700">
-                    <span>
-                      {mondayUi.uploadIsNew
-                        ? <>✅ נוצר פריט חדש — מזהה: <span className="font-mono">{mondayUi.uploadItemId}</span></>
-                        : <>✅ PDF נוסף לפריט — מזהה: <span className="font-mono">{mondayUi.uploadItemId}</span></>
-                      }
-                    </span>
-                    {mondayUi.uploadItemUrl && (
-                      <a href={mondayUi.uploadItemUrl} target="_blank" rel="noopener noreferrer"
-                        className="text-blue-600 underline underline-offset-2 hover:text-blue-800">
-                        פתח ב-Monday ↗
-                      </a>
-                    )}
-                  </div>
-                ) : mondayUi.uploading ? (
-                  <p className="text-gray-500">⏳ מעלה PDF…</p>
-                ) : mondayUi.searching ? (
-                  <p className="text-gray-500">🔍 מחפש…</p>
-                ) : (
-                  <>
-                    {mondayUi.searchResult === 'not_found' ? (
-                      <div className="flex flex-wrap items-center gap-3">
-                        <span className="text-red-600">❌ לא נמצא הלקוח במערכת — לא ניתן לשלוח</span>
-                        <button type="button"
-                          className="px-2 py-1 rounded-md border border-gray-300 text-gray-500 hover:bg-gray-50 text-xs"
-                          onClick={() => {
-                            mondayTranslationAttemptRef.current = ''
-                            setMondayUi((s) => ({ ...s, searchResult: null, searchError: '', uploadError: '' }))
-                            setMondayTranslationRetry((n) => n + 1)
-                          }}>
-                          נסה שוב
-                        </button>
-                      </div>
-                    ) : mondayUi.uploadError ? (
-                      <div className="flex flex-wrap items-center gap-3">
-                        <span className="text-red-600">{mondayUi.uploadError}</span>
-                        <button type="button"
-                          className="px-2 py-1 rounded-md border border-gray-300 text-gray-500 hover:bg-gray-50 text-xs"
-                          onClick={() => {
-                            mondayTranslationAttemptRef.current = ''
-                            setMondayUi((s) => ({ ...s, uploadError: '', searchError: '' }))
-                            setMondayTranslationRetry((n) => n + 1)
-                          }}>
-                          נסה שוב
-                        </button>
-                      </div>
-                    ) : (
-                      <p className="text-gray-500">מכין שליחה ל-Monday…</p>
-                    )}
-
-                  </>
-                )}
-              </div>
-            )}
             {translateUi.attachmentLabels?.length > 0 && (
               <p className="px-4 pt-3 text-xs text-gray-600 border-b pb-2 text-left" dir="ltr">
                 Analyzed documents: {translateUi.attachmentLabels.join(', ')}
               </p>
             )}
-            <div className="p-4 overflow-y-auto text-sm text-gray-800 font-sans text-left">
+            <div className="p-4 overflow-y-auto text-sm text-gray-800 font-sans text-left" dir="ltr">
               {renderTranslatedText(translateUi.text)}
             </div>
           </div>

@@ -7,6 +7,7 @@ import {
   DS160_SECURITY_QUESTION,
   verifyGrokCallbackToken,
   verifyGrokPayloadToken,
+  verifyGrokStatusToken,
 } from '../lib/grokBotFill.js'
 
 const SECRET = 'webhook-key-not-in-the-body'
@@ -38,6 +39,28 @@ test('webhook post is a pointer and the stored document keeps the review', () =>
     'nira_biton_ds160-application.pdf',
   ])
   assert.equal(built.stored.callbackUrl, 'https://js-visa.vercel.app/api/upload?grok=result')
+  assert.equal(built.stored.statusUpdate.url, 'https://js-visa.vercel.app/api/upload?grok=status')
+  assert.equal(built.stored.statusUpdate.method, 'POST')
+  assert.deepEqual(built.stored.statusUpdate.statuses, [
+    'querying_request',
+    'starting_request',
+    'finished_success',
+    'finished_failure',
+  ])
+  assert.match(built.stored.statusUpdate.instruction, /querying_request/)
+  assert.match(built.stored.statusUpdate.instruction, /starting_request/)
+  assert.match(built.stored.statusUpdate.instruction, /finished_success/)
+  assert.match(built.stored.statusUpdate.instruction, /finished_failure/)
+  assert.equal(verifyGrokStatusToken(built.stored.statusUpdate.token, {
+    secret: SECRET,
+    formId: 'form-1',
+    now: 1_700_000_000_000,
+  }).ok, true)
+  assert.equal(verifyGrokStatusToken(built.post.payloadToken, {
+    secret: SECRET,
+    formId: 'form-1',
+    now: 1_700_000_000_000,
+  }).ok, false)
   assert.deepEqual(built.stored.securityQuestion, {
     select: DS160_SECURITY_QUESTION,
     answer: DS160_SECURITY_ANSWER,

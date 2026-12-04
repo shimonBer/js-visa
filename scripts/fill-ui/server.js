@@ -32,16 +32,12 @@ import {
   forgetApplicationId,
 } from './status.js'
 import { emailFillEvent, logExcerpt } from './email.js'
-import { publishFillRun } from './cloud-runs.js'
 import {
   extractRunScreenshot,
   fileStem,
-  groupFillRuns,
   intakeForPrior,
   isAutofillSourceName,
   isTodoItem,
-  portalStatus,
-  readFillEvents,
   shouldAutoPlayDownload,
   reviveQueueItem,
   selectionAfterStatus,
@@ -113,32 +109,6 @@ function json(res, status, body, { cors = false } = {}) {
   }
   res.writeHead(status, headers)
   res.end(JSON.stringify(body))
-}
-
-function historyRuns() {
-  return groupFillRuns(readFillEvents(repoRoot)).slice(0, 120).map((run) => ({
-    ...run,
-    shotUrl: run.shotFile ? `/api/shot?id=${encodeURIComponent(run.id)}` : '',
-  }))
-}
-
-function serveShot(res, id) {
-  if (!/^[0-9a-f-]{36}$/i.test(String(id || ''))) {
-    json(res, 400, { error: 'Invalid run id' }, { cors: true })
-    return
-  }
-  const file = path.join(shotsDir(), `${id}.jpg`)
-  if (!file.startsWith(shotsDir()) || !fs.existsSync(file)) {
-    json(res, 404, { error: 'Screenshot not found' }, { cors: true })
-    return
-  }
-  res.writeHead(200, {
-    'Content-Type': 'image/jpeg',
-    'Cache-Control': 'no-store',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Private-Network': 'true',
-  })
-  fs.createReadStream(file).pipe(res)
 }
 
 function readBody(req) {
@@ -272,7 +242,7 @@ function record(item, status, extra = {}) {
       formId: item.formId,
     })
   }
-  const shotPath = status === 'filling' ? '' : rememberShot(item, extra.logText)
+  if (status !== 'filling') rememberShot(item, extra.logText)
   const event = {
     name: item.name,
     status,
@@ -296,16 +266,6 @@ function record(item, status, extra = {}) {
   }
   postFillWebhook(event)
   emailFillEvent({ ...event, logText: extra.logText || '' }).catch(() => {})
-  if (!item.runId) return
-  publishFillRun({
-    ...event,
-    id: item.runId,
-    ts: new Date().toISOString(),
-    portalStatus: portalStatus(status),
-    hasShot: Boolean(shotPath),
-  }, { shotPath }).catch((err) => {
-    console.error('[fill-ui] portal history', err?.message || err)
-  })
 }
 
 function chooseFilesMac() {
@@ -801,7 +761,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
       return serveIndex(res)
     }
-    if (req.method === 'OPTIONS' && ['/api/runs', '/api/shot', '/api/health', '/api/add-uploads', '/api/play'].includes(url.pathname)) {
+    if (req.method === 'OPTIONS' && ['/api/health', '/api/add-uploads', '/api/play'].includes(url.pathname)) {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Private-Network': 'true',
@@ -817,12 +777,6 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && url.pathname === '/api/state') {
       return json(res, 200, publicState())
-    }
-    if (req.method === 'GET' && url.pathname === '/api/runs') {
-      return json(res, 200, { runs: historyRuns() }, { cors: true })
-    }
-    if (req.method === 'GET' && url.pathname === '/api/shot') {
-      return serveShot(res, url.searchParams.get('id'))
     }
     if (req.method === 'POST' && url.pathname === '/api/pick-files') {
       const picked = chooseFiles()
