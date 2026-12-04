@@ -8,6 +8,7 @@ import {
   setApplicantFillStatus,
 } from '../lib/formStatusIndex.js'
 import { calculateCompleteness } from '../src/lib/formCompleteness.js'
+import { mondayItemIdForSave } from '../lib/mondayTarget.js'
 import { hasDs160AutofillSuccess } from '../lib/ds160SubmittedPdfs.js'
 import { resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
 
@@ -20,6 +21,31 @@ function blobToken() {
 
 function storedParentId(data) {
   return String(data?.parentId || '').trim().slice(0, 80)
+}
+
+function mondayItemOnIndex(statusIndex, formId) {
+  const id = String(formId || '').trim()
+  if (!id) return ''
+  for (const [path, row] of Object.entries(statusIndex || {})) {
+    if (parseListEntry(path).formId !== id) continue
+    return typeof row?.mondayItemId === 'string' ? row.mondayItemId.trim() : ''
+  }
+  return ''
+}
+
+function copyMondayItemToChildren(statusIndex, leaderFormId, mondayItemId, nowIso) {
+  const leaderId = String(leaderFormId || '').trim()
+  const itemId = String(mondayItemId || '').trim()
+  if (!leaderId || !itemId) return
+  for (const [path, row] of Object.entries(statusIndex || {})) {
+    if (String(row?.parentId || '').trim() !== leaderId) continue
+    if (row.mondayItemId === itemId) continue
+    statusIndex[path] = {
+      ...row,
+      mondayItemId: itemId,
+      mondaySentAt: row.mondaySentAt || nowIso,
+    }
+  }
 }
 
 /** slug for path segment: spaces → underscores; strip unsafe chars (keep Hebrew/Latin letters, digits, underscore) */
@@ -413,6 +439,13 @@ export default async function handler(req, res) {
       const nowIso = new Date().toISOString()
       const statusIndex = await readStatusIndex(token)
       const prev = statusIndex[pathname] || {}
+      const parentId = storedParentId(formData)
+      const mondayItemId = mondayItemIdForSave(
+        typeof formData.mondayItemId === 'string' ? formData.mondayItemId.trim() : '',
+        parentId ? mondayItemOnIndex(statusIndex, parentId) : '',
+        Boolean(parentId),
+      ) || (typeof prev.mondayItemId === 'string' ? prev.mondayItemId.trim() : '')
+      if (mondayItemId) formData.mondayItemId = mondayItemId
       const createdAt = resolveCreatedAt(prev, payload, nowIso)
       const updatedAt = nowIso
       const enriched = { ...payload, completeness, createdAt, updatedAt }
@@ -425,7 +458,6 @@ export default async function handler(req, res) {
         allowOverwrite: true,
       })
 
-      const mondayItemId = typeof formData.mondayItemId === 'string' ? formData.mondayItemId.trim() : ''
       const formKey =
         (typeof formData.formUUID === 'string' && formData.formUUID.trim()) ||
         (typeof payload.formId === 'string' && payload.formId.trim()) ||
@@ -456,6 +488,9 @@ export default async function handler(req, res) {
         parentId: storedParentId(formData),
         createdAt,
         updatedAt,
+      }
+      if (!parentId && mondayItemId) {
+        copyMondayItemToChildren(statusIndex, parseListEntry(pathname).formId, mondayItemId, nowIso)
       }
       await writeStatusIndex(token, statusIndex)
 

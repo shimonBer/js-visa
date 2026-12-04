@@ -6,6 +6,7 @@ import {
   contactFromReview,
   submittedPdfUpdateBody,
 } from '../lib/grokMondayUpload.js'
+import { mondayContactForMember, mondayItemIdForSave } from '../lib/mondayTarget.js'
 
 const REVIEW = `
 Surname: BITON
@@ -36,6 +37,39 @@ test('form contact wins the same fields the translation upload sends', () => {
   assert.equal(contact.email, 'nira@example.com')
   assert.equal(contact.applicantName, 'Nira Biton')
   assert.deepEqual(contact.uploadedKeys, ['form-1/nira_biton_ds160-confirmation.pdf'])
+})
+
+test('a linked form uploads Monday files to the group leader', () => {
+  const child = {
+    parentId: 'parent',
+    phoneCountryCode: '+972',
+    phoneNumber: '501111111',
+    email: 'child@example.com',
+    mondayItemId: 'child-card',
+    mondayDs160PdfKeys: 'child/file.pdf',
+  }
+  const leader = {
+    phoneCountryCode: '+972',
+    phoneNumber: '502222222',
+    email: 'leader@example.com',
+    mondayItemId: 'leader-card',
+  }
+  const routed = mondayContactForMember(child, leader)
+  assert.equal(routed.routedToLeader, true)
+  assert.equal(routed.mondayItemId, 'leader-card')
+  assert.equal(routed.phone, '972502222222')
+  assert.equal(routed.email, 'leader@example.com')
+  assert.deepEqual(routed.uploadedKeys, ['child/file.pdf'])
+
+  const alone = mondayContactForMember({ ...child, parentId: '' }, null)
+  assert.equal(alone.routedToLeader, false)
+  assert.equal(alone.mondayItemId, 'child-card')
+})
+
+test('a child keeps its parent Monday item id', () => {
+  assert.equal(mondayItemIdForSave('child-card', 'leader-card', true), 'leader-card')
+  assert.equal(mondayItemIdForSave('', 'leader-card', true), 'leader-card')
+  assert.equal(mondayItemIdForSave('own-card', '', false), 'own-card')
 })
 
 test('each submitted pdf gets its own Monday update label', () => {

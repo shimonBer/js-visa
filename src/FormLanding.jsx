@@ -299,6 +299,16 @@ export default function FormLanding({
             <span className="flex items-center gap-1.5 font-medium text-gray-900">
               <span className="truncate">{f.displayName}</span>
               <ApplicantStatusBadge record={f} />
+              <span
+                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ${
+                  String(f.mondayItemId || '').trim()
+                    ? 'bg-emerald-50 text-emerald-800'
+                    : 'bg-gray-100 text-gray-500'
+                }`}
+                title={String(f.mondayItemId || '').trim() ? 'מחובר ל-Monday' : 'לא מחובר ל-Monday'}
+              >
+                {String(f.mondayItemId || '').trim() ? 'Monday' : 'ללא Monday'}
+              </span>
             </span>
             <span className="font-mono text-[11px] text-gray-500" dir="ltr">
               {opening ? 'טוען…' : (f.formId || '—')}

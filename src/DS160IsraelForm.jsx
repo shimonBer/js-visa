@@ -5,7 +5,7 @@ import { saveFormDraftToBrowser, loadFormDraftFromBrowser } from './lib/formStor
 import { serializeFormValuesForJson } from './lib/serializeFormPayload.js'
 import { firstFile, uploadFormDocumentsToS3 } from './lib/uploadFormDocuments.js'
 import { buildFormId } from './lib/formId.js'
-import { fetchFillStatus, listFormBlobsFromApi, saveFormBlobPayload, setApplicantStatus } from './lib/formBlob.js'
+import { fetchFillStatus, fetchFormBlobPayload, listFormBlobsFromApi, saveFormBlobPayload, setApplicantStatus } from './lib/formBlob.js'
 import { calculateCompleteness } from './lib/formCompleteness.js'
 import {
   cityTooLongMessage,
@@ -41,6 +41,7 @@ import {
   submittedPdfsFromDocuments,
 } from './lib/ds160SubmittedPdfs.js'
 import { sendPdfToMonday, searchMondayItem } from './lib/monday.js'
+import { mondayContactForMember } from '../lib/mondayTarget.js'
 import CopyFromFormButton, { SectionCopyHeader } from './CopyFromFormButton.jsx'
 import OcrReviewDialog from './OcrReviewDialog.jsx'
 import { compareOcrPasses, runTwoPassOcr } from './lib/ocrReview.js'
@@ -2248,6 +2249,113 @@ export default function DS160IsraelForm({
   const pdfPhoneCode = watch('phoneCountryCode')
   const pdfPhoneNumber = watch('phoneNumber')
   const pdfEmail = watch('email')
+  const pdfParentId = watch('parentId')
+  const mondayItemIdWatch = watch('mondayItemId')
+
+  async function persistMondayItemQuietly() {
+    if (hydratingRef.current || asyncFlow.phase === 'working') return
+    const values = getValues()
+    if (!String(values.firstName || '').trim() || !String(values.lastName || '').trim()) return
+    try {
+      const blobResult = await saveFormBlobPayload(
+        buildN8nBody('draft', values, s3DocumentsRef.current),
+        loadedBlobKeyRef.current ?? undefined,
+      )
+      if (blobResult?.pathname && typeof blobResult.pathname === 'string') {
+        loadedBlobKeyRef.current = blobResult.pathname
+      }
+      lastSavedSnapshotRef.current = getSerializableSnapshot()
+      window.dispatchEvent(new CustomEvent('ds160-forms-changed'))
+    } catch {
+      /* background Monday link stays in the form until the next save */
+    }
+  }
+
+  useEffect(() => {
+    const parentId = String(pdfParentId || '').trim()
+    if (parentId) return undefined
+    const phone = `${String(pdfPhoneCode || '')}${String(pdfPhoneNumber || '')}`.replace(/\D/g, '')
+    if (phone.length < 7) return undefined
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      if (hydratingRef.current) return
+      void (async () => {
+        try {
+          const found = await searchMondayItem({ phone })
+          if (cancelled || !found.found) return
+          if (String(getValues('mondayItemId') || '').trim() === found.itemId) return
+          setValue('mondayItemId', found.itemId, { shouldDirty: true })
+          await persistMondayItemQuietly()
+        } catch {
+          /* lookup stays quiet */
+        }
+      })()
+    }, 1000)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [pdfPhoneCode, pdfPhoneNumber, pdfParentId, getValues, setValue])
+
+  useEffect(() => {
+    const parentId = String(pdfParentId || '').trim()
+    if (!parentId) return undefined
+    let cancelled = false
+    void (async () => {
+      try {
+        const listed = await listFormBlobsFromApi()
+        if (cancelled) return
+        const parent = (Array.isArray(listed.forms) ? listed.forms : [])
+          .find((form) => form.formId === parentId)
+        const itemId = String(parent?.mondayItemId || '').trim()
+        if (!itemId || String(getValues('mondayItemId') || '').trim() === itemId) return
+        setValue('mondayItemId', itemId, { shouldDirty: true })
+        await persistMondayItemQuietly()
+      } catch {
+        /* copy stays quiet */
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [pdfParentId, getValues, setValue])
+
+  async function loadMondayContact() {
+    const values = getValues()
+    const parentId = String(values.parentId || '').trim()
+    let parentData = null
+    let leaderPathname = ''
+    let leaderPayload = null
+    if (parentId) {
+      try {
+        const listed = await listFormBlobsFromApi()
+        const row = (Array.isArray(listed.forms) ? listed.forms : [])
+          .find((form) => form.formId === parentId && !String(form.parentId || '').trim())
+        if (row?.pathname) {
+          const loaded = await fetchFormBlobPayload(row.pathname)
+          leaderPayload = loaded?.payload && typeof loaded.payload === 'object' ? loaded.payload : null
+          parentData = leaderPayload?.data && typeof leaderPayload.data === 'object' ? leaderPayload.data : null
+          leaderPathname = row.pathname
+        }
+      } catch {
+        parentData = null
+      }
+    }
+    return { ...mondayContactForMember(values, parentData), leaderPathname, leaderPayload }
+  }
+
+  async function rememberMondayCard(destination, itemId) {
+    setValue('mondayItemId', itemId, { shouldDirty: false })
+    if (!destination?.routedToLeader) return
+    if (!destination.leaderPathname || !destination.leaderPayload) return
+    const data = destination.leaderPayload.data && typeof destination.leaderPayload.data === 'object'
+      ? destination.leaderPayload.data
+      : {}
+    await saveFormBlobPayload({
+      ...destination.leaderPayload,
+      data: { ...data, mondayItemId: itemId },
+    }, destination.leaderPathname)
+  }
 
   useEffect(() => {
     if (submittedPdfs.length === 0) return undefined
@@ -2257,35 +2365,41 @@ export default function DS160IsraelForm({
     )
     const pending = submittedPdfs.filter((doc) => doc?.key && !uploaded.has(doc.key))
     if (pending.length === 0) return undefined
-    const phone = `${String(pdfPhoneCode || '').trim()}${String(pdfPhoneNumber || '').trim()}`
-    const email = String(pdfEmail || '').trim()
-    const hasPhone = phone.replace(/\D/g, '').length >= 7
-    const hasEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-    if (!hasPhone && !hasEmail) return undefined
-    const attemptKey = `${mondayPdfRetry}|${phone}|${email}|${pending.map((doc) => doc.key).sort().join('|')}`
+    const attemptKey = `${mondayPdfRetry}|${String(pdfParentId || '')}|${pending.map((doc) => doc.key).sort().join('|')}`
     if (mondayPdfAttemptRef.current === attemptKey) return undefined
     mondayPdfAttemptRef.current = attemptKey
     let active = true
     ;(async () => {
       if (active) setSubmittedPdfMonday({ status: 'uploading', itemId: '', message: '' })
       try {
-        const found = await searchMondayItem({ phone, email })
-        if (!found.found) {
+        const destination = await loadMondayContact()
+        const hasPhone = destination.phone.length >= 7
+        const hasEmail = Boolean(destination.email)
+        if (destination.leaderMissing || (!destination.mondayItemId && !hasPhone && !hasEmail)) {
           if (active) setSubmittedPdfMonday({ status: 'not_found', itemId: '', message: '' })
           return
+        }
+        let itemId = destination.mondayItemId
+        if (!itemId) {
+          const found = await searchMondayItem({ phone: destination.phone, email: destination.email })
+          if (!found.found) {
+            if (active) setSubmittedPdfMonday({ status: 'not_found', itemId: '', message: '' })
+            return
+          }
+          itemId = found.itemId
         }
         for (const doc of pending) {
           const pdfBase64 = await fetchS3FormDocumentBase64(doc.key)
           await sendPdfToMonday({
             applicantName: '',
             pdfBase64,
-            mondayItemId: found.itemId,
+            mondayItemId: itemId,
             fileName: submittedPdfDownloadName(doc),
             updateBody: submittedPdfUpdateBody(doc),
           })
           uploaded.add(doc.key)
         }
-        setValue('mondayItemId', found.itemId, { shouldDirty: false })
+        await rememberMondayCard(destination, itemId)
         setValue('mondayDs160PdfKeys', [...uploaded].join('\n'), { shouldDirty: false })
         try {
           await saveFormBlobPayload(
@@ -2295,7 +2409,7 @@ export default function DS160IsraelForm({
         } catch (e) {
           console.warn('[monday pdfs] persist failed', e)
         }
-        if (active) setSubmittedPdfMonday({ status: 'uploaded', itemId: found.itemId, message: '' })
+        if (active) setSubmittedPdfMonday({ status: 'uploaded', itemId, message: '' })
       } catch (e) {
         if (mondayPdfAttemptRef.current === attemptKey) mondayPdfAttemptRef.current = ''
         if (!active) return
@@ -2309,7 +2423,7 @@ export default function DS160IsraelForm({
     return () => {
       active = false
     }
-  }, [submittedPdfs, pdfPhoneCode, pdfPhoneNumber, pdfEmail, pdfFirstName, pdfLastName, pdfFirstNameHe, pdfLastNameHe, mondayPdfRetry, getValues, setValue])
+  }, [submittedPdfs, pdfPhoneCode, pdfPhoneNumber, pdfEmail, pdfParentId, pdfFirstName, pdfLastName, pdfFirstNameHe, pdfLastNameHe, mondayPdfRetry, getValues, setValue])
 
   /** Controlled by VITE_I94_ENABLED env var. Defaults to enabled when not set. */
   const i94Enabled = import.meta.env.VITE_I94_ENABLED !== 'false'
@@ -3134,24 +3248,33 @@ export default function DS160IsraelForm({
       }))
       return
     }
-    const phone = `${String(values.phoneCountryCode || '').trim()}${String(values.phoneNumber || '').trim()}`
-    const email = String(values.email || '').trim()
     setMondayUi((s) => ({ ...s, searching: true, searchError: '', searchResult: null, uploadError: '', uploadSuccess: false }))
     try {
-      const found = await searchMondayItem({ phone, email })
-      if (!found.found) {
+      const destination = await loadMondayContact()
+      const hasPhone = destination.phone.length >= 7
+      const hasEmail = Boolean(destination.email)
+      if (destination.leaderMissing || (!destination.mondayItemId && !hasPhone && !hasEmail)) {
         setMondayUi((s) => ({ ...s, searching: false, searchResult: 'not_found' }))
         return
+      }
+      let itemId = destination.mondayItemId
+      if (!itemId) {
+        const found = await searchMondayItem({ phone: destination.phone, email: destination.email })
+        if (!found.found) {
+          setMondayUi((s) => ({ ...s, searching: false, searchResult: 'not_found' }))
+          return
+        }
+        itemId = found.itemId
       }
       setMondayUi((s) => ({ ...s, searching: false, uploading: true }))
       const result = await sendPdfToMonday({
         applicantName: '',
         pdfBase64: pdf,
-        mondayItemId: found.itemId,
+        mondayItemId: itemId,
         fileName: translationMondayFileName(),
         updateBody: 'Translation Form',
       })
-      setValue('mondayItemId', result.itemId, { shouldDirty: false })
+      await rememberMondayCard(destination, result.itemId)
       if (fingerprint) setValue('mondayTranslationFingerprint', fingerprint, { shouldDirty: false })
       try {
         await saveFormBlobPayload(
@@ -3424,6 +3547,16 @@ export default function DS160IsraelForm({
                   : 'DS-160'}
               </span>
               <ApplicantStatusBadge status={applicantStatus} detail={applicantDetail} />
+              <span
+                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
+                  String(mondayItemIdWatch || '').trim()
+                    ? 'bg-emerald-50 text-emerald-800'
+                    : 'bg-gray-100 text-gray-500'
+                }`}
+                title={String(mondayItemIdWatch || '').trim() ? 'מחובר ל-Monday' : 'לא מחובר ל-Monday'}
+              >
+                {String(mondayItemIdWatch || '').trim() ? 'Monday' : 'ללא Monday'}
+              </span>
               {applicantStatus === 'finished_failure' && (
                 <button
                   type="button"
