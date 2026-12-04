@@ -27,7 +27,7 @@ export default function FormLanding({
   onOpenForm,
   onLogout,
   selectedPathname = null,
-  onCanLeave,
+  onSaveBeforeLeave,
 }) {
   const [forms, setForms] = useState([])
   const [searchQuery, setSearchQuery] = useState('')
@@ -140,7 +140,10 @@ export default function FormLanding({
 
   async function handleContinue(pathname) {
     if (pathname === selectedPathname) return
-    if (typeof onCanLeave === 'function' && !onCanLeave()) return
+    if (typeof onSaveBeforeLeave === 'function') {
+      const ok = await onSaveBeforeLeave()
+      if (!ok) return
+    }
     setError('')
     setNotice('')
     setOpeningPathname(pathname)
@@ -154,8 +157,11 @@ export default function FormLanding({
     }
   }
 
-  function handleNewForm() {
-    if (typeof onCanLeave === 'function' && !onCanLeave()) return
+  async function handleNewForm() {
+    if (typeof onSaveBeforeLeave === 'function') {
+      const ok = await onSaveBeforeLeave()
+      if (!ok) return
+    }
     onNewForm()
   }
 
@@ -489,28 +495,13 @@ export default function FormLanding({
             if (row.type === 'group') {
               return (
                 <li key={row.key} className="space-y-1 rounded-md border border-indigo-200 bg-indigo-50/50 p-1.5">
-                  <div className="flex items-start justify-between gap-2 px-1 py-0.5">
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-indigo-950">
-                        {row.surname || 'טפסים מקושרים'}
-                      </p>
-                      <p className="text-[11px] text-indigo-700">
-                        {row.mondaySent}/{row.members.length} נשלחו ל-Monday
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        if (typeof onCanLeave === 'function' && !onCanLeave()) return
-                        const leader = row.members.find((member) => member.formId === row.parentId)
-                        onNewForm(row.parentId, leader?.displayName || '')
-                      }}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50 disabled:opacity-40"
-                    >
-                      <span aria-hidden className="text-sm leading-none">+</span>
-                      קשר טופס חדש
-                    </button>
+                  <div className="px-1 py-0.5">
+                    <p className="truncate text-xs font-semibold text-indigo-950">
+                      {row.surname || 'טפסים מקושרים'}
+                    </p>
+                    <p className="text-[11px] text-indigo-700">
+                      {row.mondaySent}/{row.members.length} נשלחו ל-Monday
+                    </p>
                   </div>
                   <ul className="space-y-1">
                     {row.members.map((member) => renderApplicantCard(member))}
@@ -519,9 +510,14 @@ export default function FormLanding({
                     type="button"
                     disabled={busy}
                     onClick={() => {
-                      if (typeof onCanLeave === 'function' && !onCanLeave()) return
-                      const leader = row.members.find((member) => member.formId === row.parentId)
-                      onNewForm(row.parentId, leader?.displayName || '')
+                      void (async () => {
+                        if (typeof onSaveBeforeLeave === 'function') {
+                          const ok = await onSaveBeforeLeave()
+                          if (!ok) return
+                        }
+                        const leader = row.members.find((member) => member.formId === row.parentId)
+                        onNewForm(row.parentId, leader?.displayName || '')
+                      })()
                     }}
                     className="inline-flex w-full items-center justify-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50 disabled:opacity-40"
                   >

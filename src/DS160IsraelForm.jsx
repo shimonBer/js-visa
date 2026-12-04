@@ -1022,6 +1022,7 @@ export default function DS160IsraelForm({
   formUUID = null,
   onExitToHome = null,
   onBindUnsavedCheck = null,
+  onBindSave = null,
   initialParentId = '',
   initialParentName = '',
   onOpenFamilyMember = null,
@@ -1711,12 +1712,23 @@ export default function DS160IsraelForm({
   }
   const hasUnsavedChangesRef = useRef(hasUnsavedChanges)
   hasUnsavedChangesRef.current = hasUnsavedChanges
+  const onSaveDraftRef = useRef(async () => false)
 
   useEffect(() => {
     if (typeof onBindUnsavedCheck !== 'function') return undefined
     onBindUnsavedCheck(() => hasUnsavedChangesRef.current())
     return () => onBindUnsavedCheck(() => false)
   }, [onBindUnsavedCheck])
+
+  useEffect(() => {
+    if (typeof onBindSave !== 'function') return undefined
+    onBindSave(async (options) => {
+      if (hydratingRef.current && !options?.force) return true
+      if (!options?.force && !hasUnsavedChangesRef.current()) return true
+      return onSaveDraftRef.current()
+    })
+    return () => onBindSave(async () => true)
+  }, [onBindSave])
 
   /** Latest uploaded S3 keys per field — sent with translate so server can fetch bytes for GPT + PDF appendix. */
   const s3DocumentsRef = useRef(/** @type {{ field: string, key: string, bucket?: string }[]} */ ([]))
@@ -1975,6 +1987,7 @@ export default function DS160IsraelForm({
       return false
     }
   }
+  onSaveDraftRef.current = onSaveDraft
 
   const onLoadLocalDraft = async () => {
     const snap = loadFormDraftFromBrowser(storageFormId)
@@ -3480,7 +3493,7 @@ export default function DS160IsraelForm({
             {onExitToHome && (
               <button
                 type="button"
-                onClick={() => hasUnsavedChanges() ? setShowExitConfirm(true) : onExitToHome()}
+                onClick={() => { void onExitToHome() }}
                 className="px-3 py-1.5 text-xs font-semibold rounded-md bg-white text-gray-700 hover:bg-gray-50 border border-gray-300"
               >
                 ← סגור טופס

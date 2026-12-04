@@ -43,15 +43,24 @@ export default function App() {
   const [guestToken, setGuestToken] = useState(null)
   const didInitRef = useRef(false)
   const unsavedCheckRef = useRef(() => false)
+  const saveFormRef = useRef(async () => true)
 
   const bindUnsavedCheck = useCallback((fn) => {
     unsavedCheckRef.current = typeof fn === 'function' ? fn : () => false
   }, [])
 
-  const confirmLeaveForm = useCallback(() => {
+  const bindSaveForm = useCallback((fn) => {
+    saveFormRef.current = typeof fn === 'function' ? fn : async () => true
+  }, [])
+
+  const saveBeforeLeave = useCallback(async (options) => {
     if (!formOpen) return true
-    if (!unsavedCheckRef.current()) return true
-    return window.confirm('יש שינויים שלא נשמרו. להחליף טופס?')
+    try {
+      const ok = await saveFormRef.current(options)
+      return ok !== false
+    } catch {
+      return false
+    }
   }, [formOpen])
 
   const applyLoadedForm = useCallback((pathname, payload, uuid) => {
@@ -138,10 +147,11 @@ export default function App() {
     applyLoadedForm(null, null, uuid)
   }, [applyLoadedForm])
 
-  const openLinkedForm = useCallback((parentId, parentName) => {
-    if (!confirmLeaveForm()) return
+  const openLinkedForm = useCallback(async (parentId, parentName) => {
+    const ok = await saveBeforeLeave({ force: true })
+    if (!ok) return
     openNewForm(parentId, parentName)
-  }, [confirmLeaveForm, openNewForm])
+  }, [saveBeforeLeave, openNewForm])
 
   const openFormFromBlob = useCallback((pathname, payload) => {
     setSeedParentId('')
@@ -158,24 +168,26 @@ export default function App() {
 
   const openFamilyMember = useCallback(async (pathname) => {
     if (!pathname || pathname === loadedBlobKey) return
-    if (!confirmLeaveForm()) return
+    const ok = await saveBeforeLeave()
+    if (!ok) return
     try {
       const { payload } = await fetchFormBlobPayload(pathname)
       openFormFromBlob(pathname, payload)
     } catch (e) {
       setPortalError(e?.message || 'טעינת הטופס נכשלה')
     }
-  }, [loadedBlobKey, confirmLeaveForm, openFormFromBlob])
+  }, [loadedBlobKey, saveBeforeLeave, openFormFromBlob])
 
-  const clearSelectedForm = useCallback(() => {
-    if (!confirmLeaveForm()) return
+  const clearSelectedForm = useCallback(async () => {
+    const ok = await saveBeforeLeave()
+    if (!ok) return
     setFormOpen(false)
     setLoadedBlob(null)
     setLoadedBlobKey(null)
     setFormUUID(null)
     unsavedCheckRef.current = () => false
     window.history.pushState({}, '', '/')
-  }, [confirmLeaveForm])
+  }, [saveBeforeLeave])
 
   // Handle browser back/forward
   useEffect(() => {
@@ -244,7 +256,7 @@ export default function App() {
             onOpenForm={openFormFromBlob}
             onLogout={handleLogout}
             selectedPathname={loadedBlobKey}
-            onCanLeave={confirmLeaveForm}
+            onSaveBeforeLeave={saveBeforeLeave}
           />
         </aside>
         <main className="min-w-0 flex-1 overflow-y-auto md:h-screen">
@@ -263,6 +275,7 @@ export default function App() {
               onAddLinkedForm={openLinkedForm}
               onExitToHome={clearSelectedForm}
               onBindUnsavedCheck={bindUnsavedCheck}
+              onBindSave={bindSaveForm}
               onOpenFamilyMember={openFamilyMember}
             />
           ) : (
