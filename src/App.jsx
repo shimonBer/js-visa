@@ -39,6 +39,7 @@ export default function App() {
   const [openingPathname, setOpeningPathname] = useState('')
   const [portalError, setPortalError] = useState('')
   const [seedParentId, setSeedParentId] = useState('')
+  const [seedParentName, setSeedParentName] = useState('')
   const [guestToken, setGuestToken] = useState(null)
   const didInitRef = useRef(false)
   const unsavedCheckRef = useRef(() => false)
@@ -130,19 +131,21 @@ export default function App() {
     setScreen('login')
   }, [])
 
-  const openNewForm = useCallback((parentId) => {
+  const openNewForm = useCallback((parentId, parentName) => {
     setSeedParentId(String(parentId || '').trim())
+    setSeedParentName(String(parentName || '').trim())
     const uuid = generateFormUUID()
     applyLoadedForm(null, null, uuid)
   }, [applyLoadedForm])
 
-  const openLinkedForm = useCallback((parentId) => {
+  const openLinkedForm = useCallback((parentId, parentName) => {
     if (!confirmLeaveForm()) return
-    openNewForm(parentId)
+    openNewForm(parentId, parentName)
   }, [confirmLeaveForm, openNewForm])
 
   const openFormFromBlob = useCallback((pathname, payload) => {
     setSeedParentId('')
+    setSeedParentName('')
     const uuid =
       (typeof payload?.data?.formUUID === 'string' && payload.data.formUUID.trim()
         ? payload.data.formUUID.trim()
@@ -256,6 +259,7 @@ export default function App() {
               initialBlobKey={loadedBlobKey}
               formUUID={formUUID}
               initialParentId={seedParentId}
+              initialParentName={seedParentName}
               onAddLinkedForm={openLinkedForm}
               onExitToHome={clearSelectedForm}
               onBindUnsavedCheck={bindUnsavedCheck}

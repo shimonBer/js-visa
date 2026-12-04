@@ -1023,6 +1023,7 @@ export default function DS160IsraelForm({
   onExitToHome = null,
   onBindUnsavedCheck = null,
   initialParentId = '',
+  initialParentName = '',
   onOpenFamilyMember = null,
   onAddLinkedForm = null,
 } = {}) {
@@ -1442,7 +1443,6 @@ export default function DS160IsraelForm({
 
   const passportIdWatch = watch('passportId')
   const passportScanWatch = watch('passportScan')
-  const photoScanWatch = watch('photoScan')
   const existingVisaScanWatch = watch('existingVisaScan')
   const socialSecurityScanWatch = watch('socialSecurityScan')
   const americanLicenseScanWatch = watch('americanLicenseScan')
@@ -1503,6 +1503,18 @@ export default function DS160IsraelForm({
   const parentIdWatch = watch('parentId')
   const [familyMembers, setFamilyMembers] = useState([])
   const linkedToParent = String(parentIdWatch || '').trim()
+  const parentLinkName = linkedToParent
+    ? (initialParentName || familyMembers.find((member) => member.formId === linkedToParent)?.displayName || '')
+    : ''
+
+  useEffect(() => {
+    if (!linkedToParent) return undefined
+    const timer = window.setTimeout(() => {
+      document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' })
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [linkedToParent])
 
   useEffect(() => {
     const selfId = String(formUUID || '').trim()
@@ -3410,6 +3422,11 @@ export default function DS160IsraelForm({
                 </button>
               )}
             </span>
+            {linkedToParent && (
+              <p className="mt-1 inline-flex max-w-full truncate rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-900">
+                מקושר אל {parentLinkName || 'טופס אחר'}
+              </p>
+            )}
             {familyMembers.length > 1 && (
               <div className="mt-1 flex flex-wrap gap-1">
                 {familyMembers.map((member) => {
@@ -3434,15 +3451,6 @@ export default function DS160IsraelForm({
             )}
           </div>
           <div className="flex gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={!!linkedToParent || asyncFlow.phase === 'working' || translateUi.loading}
-              title={linkedToParent ? 'טופס מקושר לא יכול להיות הורה של טופס נוסף' : 'הוסף טופס שמקושר לטופס הזה'}
-              onClick={() => onAddLinkedForm?.(formUUID)}
-              className="px-3 py-1.5 text-xs font-semibold rounded-md border border-indigo-300 text-indigo-800 hover:bg-indigo-50 disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              טופס מקושר
-            </button>
             <button
               type="button"
               onClick={() => void onSaveDraft()}
@@ -6142,21 +6150,17 @@ export default function DS160IsraelForm({
           </section>
           )}
 
-          <section className="space-y-4">
-            <h2 className="text-2xl font-bold border-b pb-2 text-gray-800">תמונת המבקש</h2>
-            <p className="text-sm text-gray-600">תמונת פנים ברורה של מבקש הוויזה (פורמט JPEG/PNG מומלץ).</p>
-            <DocumentFileSlot
-              label="העלאת תמונה"
-              name="photoScan"
-              register={register}
-              setValue={setValue}
-              getFieldError={getFieldError}
-              watchedValue={photoScanWatch}
-              accept="image/*"
-              onFilePicked={(f) => {
-                void uploadDocumentImmediately('photoScan', f)
-              }}
-            />
+          <section className="space-y-3">
+            <button
+              type="button"
+              disabled={!!linkedToParent || asyncFlow.phase === 'working' || translateUi.loading}
+              title={linkedToParent ? 'טופס שמקושר לאחר לא יכול לקשר טופס חדש' : 'פתח טופס חדש שמקושר לטופס הזה'}
+              onClick={() => onAddLinkedForm?.(formUUID, `${w.firstName || ''} ${w.lastName || ''}`.trim())}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-indigo-300 bg-indigo-50 px-4 py-8 text-base font-semibold text-indigo-800 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-indigo-600 text-xl font-bold leading-none text-white" aria-hidden>+</span>
+              קשר טופס חדש
+            </button>
           </section>
 
           {submittedPdfs.length > 0 && (
@@ -6256,15 +6260,6 @@ export default function DS160IsraelForm({
               <p className="text-sm text-green-700 max-w-xl text-right">{asyncFlow.message}</p>
             )}
             <div className="flex flex-wrap justify-end gap-4">
-              <button
-                type="button"
-                disabled={!!linkedToParent || asyncFlow.phase === 'working' || translateUi.loading}
-                title={linkedToParent ? 'טופס מקושר לא יכול להיות הורה של טופס נוסף' : 'הוסף טופס שמקושר לטופס הזה'}
-                onClick={() => onAddLinkedForm?.(formUUID)}
-                className="px-6 py-2 border border-indigo-300 text-indigo-800 font-semibold rounded-md hover:bg-indigo-50 transition disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                טופס מקושר
-              </button>
               <button
                 type="button"
                 disabled={

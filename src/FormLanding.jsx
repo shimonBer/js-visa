@@ -503,11 +503,13 @@ export default function FormLanding({
                       disabled={busy}
                       onClick={() => {
                         if (typeof onCanLeave === 'function' && !onCanLeave()) return
-                        onNewForm(row.parentId)
+                        const leader = row.members.find((member) => member.formId === row.parentId)
+                        onNewForm(row.parentId, leader?.displayName || '')
                       }}
-                      className="shrink-0 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50 disabled:opacity-40"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50 disabled:opacity-40"
                     >
-                      טופס מקושר
+                      <span aria-hidden className="text-sm leading-none">+</span>
+                      קשר טופס חדש
                     </button>
                   </div>
                   <ul className="space-y-1">
@@ -518,11 +520,13 @@ export default function FormLanding({
                     disabled={busy}
                     onClick={() => {
                       if (typeof onCanLeave === 'function' && !onCanLeave()) return
-                      onNewForm(row.parentId)
+                      const leader = row.members.find((member) => member.formId === row.parentId)
+                      onNewForm(row.parentId, leader?.displayName || '')
                     }}
-                    className="w-full rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50 disabled:opacity-40"
+                    className="inline-flex w-full items-center justify-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50 disabled:opacity-40"
                   >
-                    טופס מקושר
+                    <span aria-hidden className="text-sm leading-none">+</span>
+                    קשר טופס חדש
                   </button>
                 </li>
               )
