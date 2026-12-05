@@ -17,13 +17,18 @@ export default function MondayLogo({ size = 14, className = '' }) {
   )
 }
 
-/** Replace the word Monday (and monday.com) with the logo, leaving the rest of the sentence. */
+/** Keep the word Monday (and monday.com) and place the logo immediately beside it. */
 export function MondayText({ children, logoSize = 14 }) {
   const text = String(children ?? '')
   const parts = text.split(/(monday(?:\.com)?)/i)
   return parts.map((part, index) => (
     /^monday(?:\.com)?$/i.test(part)
-      ? <MondayLogo key={index} size={logoSize} className="mx-0.5 align-[-2px]" />
+      ? (
+        <span key={index} dir="ltr" className="inline-flex items-center gap-1 whitespace-nowrap align-[-2px]">
+          <MondayLogo size={logoSize} />
+          <span>{part}</span>
+        </span>
+      )
       : <span key={index}>{part}</span>
   ))
 }

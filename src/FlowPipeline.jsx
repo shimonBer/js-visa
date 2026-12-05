@@ -49,7 +49,7 @@ export default function FlowPipeline({
               title={`${stage.title}: ${STATE_LABEL[stage.state]}`}
             >
               <span className={`block h-1.5 rounded-full ${BAR[stage.state]}`} />
-              <span className="sr-only">{stage.id === 'monday' ? 'Monday' : stage.label} {STATE_LABEL[stage.state]}</span>
+              <span className="sr-only">{stage.label} {STATE_LABEL[stage.state]}</span>
             </li>
           ))}
         </ol>
@@ -74,7 +74,12 @@ export default function FlowPipeline({
               stage.state === 'upcoming' ? 'text-slate-400' : 'text-ink'
             }`}>
               {stage.id === 'monday'
-                ? <><MondayLogo size={16} className={stage.state === 'upcoming' ? 'opacity-40' : ''} /><span className="sr-only">Monday</span></>
+                ? (
+                  <span dir="ltr" className={`inline-flex items-center gap-1 ${stage.state === 'upcoming' ? 'opacity-40' : ''}`}>
+                    <MondayLogo size={14} />
+                    <span>Monday</span>
+                  </span>
+                )
                 : stage.label}
             </p>
             <p className={`text-[11px] leading-tight ${

@@ -5,7 +5,7 @@ import { listFormBlobsFromApi, fetchFormBlobPayload, deleteFormFromCloud, fetchP
 import { startGrokBotFill } from './lib/grokBotFill.js'
 import { authHeaders } from './lib/auth.js'
 import FlowPipeline from './FlowPipeline.jsx'
-import MondayLogo, { MondayText } from './MondayLogo.jsx'
+import { MondayText } from './MondayLogo.jsx'
 import { assignGroupTab, buildFormRows, formsMatchingQuery } from './lib/leadGroups.js'
 
 function formatWhen(iso) {
@@ -303,8 +303,9 @@ export default function FormLanding({
                 }`}
                 title={linkedMonday ? 'מחובר ל-Monday' : 'לא מחובר ל-Monday'}
               >
-                {linkedMonday ? <MondayLogo size={13} /> : <><span>ללא</span> <MondayLogo size={13} className="opacity-40" /></>}
-                <span className="sr-only">{linkedMonday ? 'Monday' : 'ללא Monday'}</span>
+                {linkedMonday
+                  ? <MondayText logoSize={12}>Monday</MondayText>
+                  : <span className="inline-flex items-center gap-1">ללא <MondayText logoSize={12}>Monday</MondayText></span>}
               </span>
             </span>
             <FlowPipeline variant="compact" record={f} />
@@ -400,7 +401,7 @@ export default function FormLanding({
         <div>
           <h1 className="text-lg font-semibold text-ink">בקשות</h1>
           <p className="mt-1 text-xs leading-5 text-slate-500">
-            כל בקשה מראה באיזה שלב היא נמצאת: מילוי, תרגום, מילוי רשמי, <MondayLogo size={12} className="align-[-2px]" /><span className="sr-only">Monday</span>.
+            <MondayText logoSize={12}>כל בקשה מראה באיזה שלב היא נמצאת: מילוי, תרגום, מילוי רשמי, Monday.</MondayText>
           </p>
         </div>
 

@@ -49,7 +49,7 @@ import { applicantFilePrefix } from './lib/translatedFileName.js'
 import { startGrokBotFill } from './lib/grokBotFill.js'
 import ApplicantStatusBadge from './ApplicantStatusBadge.jsx'
 import FlowPipeline from './FlowPipeline.jsx'
-import MondayLogo, { MondayText } from './MondayLogo.jsx'
+import { MondayText } from './MondayLogo.jsx'
 import { splitUsStayAddress } from '../lib/usStayAddress.js'
 import {
   fetchTranslationPdfBase64,
@@ -3587,9 +3587,8 @@ export default function DS160IsraelForm({
                   title={String(mondayItemIdWatch || '').trim() ? 'מחובר ל-Monday' : 'לא מחובר ל-Monday'}
                 >
                   {String(mondayItemIdWatch || '').trim()
-                    ? <MondayLogo size={13} />
-                    : <><span>ללא</span> <MondayLogo size={13} className="opacity-40" /></>}
-                  <span className="sr-only">{String(mondayItemIdWatch || '').trim() ? 'Monday' : 'ללא Monday'}</span>
+                    ? <MondayText logoSize={12}>Monday</MondayText>
+                    : <span className="inline-flex items-center gap-1">ללא <MondayText logoSize={12}>Monday</MondayText></span>}
                 </span>
                 {applicantStatus === 'finished_failure' && (
                   <button
