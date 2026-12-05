@@ -3,7 +3,7 @@ import ErrorNotice from './ErrorNotice.jsx'
 import BrandMark from './BrandMark.jsx'
 import { setToken } from './lib/auth.js'
 import { FLOW_STAGE_DEFS } from './lib/flowStages.js'
-import { MondayText } from './MondayLogo.jsx'
+import MondayLogo from './MondayLogo.jsx'
 
 export default function LoginPage({ onLogin }) {
   const [userId, setUserId] = useState('')
@@ -49,8 +49,11 @@ export default function LoginPage({ onLogin }) {
                   {index + 1}
                 </span>
                 <span>
-                  <span className="block text-sm font-semibold"><MondayText>{stage.title}</MondayText></span>
-                  <span className="mt-0.5 block text-xs leading-5 text-white/65"><MondayText>{stage.description}</MondayText></span>
+                  <span className="flex items-center gap-1 text-sm font-semibold">
+                    {stage.id === 'monday' ? <MondayLogo size={14} /> : null}
+                    {stage.title}
+                  </span>
+                  <span className="mt-0.5 block text-xs leading-5 text-white/65">{stage.description}</span>
                 </span>
               </li>
             ))}

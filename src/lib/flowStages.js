@@ -26,8 +26,8 @@ export const FLOW_STAGE_DEFS = [
   {
     id: 'monday',
     label: 'Monday',
-    title: 'שליחה ל-Monday',
-    description: 'התוצאה נשמרת בכרטיס ב-monday.com.',
+    title: 'שליחה',
+    description: 'התוצאה נשמרת בכרטיס.',
   },
 ]
 
@@ -86,7 +86,7 @@ export function describeApplicationFlow(record = {}, options = {}) {
         nowDetail: waiting
           ? 'מלאו את השדות למטה. אצלכם מופיע רק החלק שנשאר להשלים.'
           : 'אפשר לעדכן את הפרטים ולשלוח שוב.',
-        nextText: 'התרגום, המילוי הרשמי והשליחה ל-Monday מטופלים אחר כך על ידי הסוכנות.',
+        nextText: 'התרגום והמילוי הרשמי מטופלים אחר כך על ידי הסוכנות.',
       },
     )
   }
@@ -113,9 +113,9 @@ export function describeApplicationFlow(record = {}, options = {}) {
       status,
       currentId: null,
       failed: false,
-      summary: 'נשלח ל-Monday',
-      nowTitle: 'נשלח ל-Monday',
-      nowDetail: 'התוצאה נשלחה לכרטיס ב-Monday.',
+      summary: 'נשלח',
+      nowTitle: 'הכל הושלם',
+      nowDetail: 'התוצאה נשלחה.',
       nextText: 'אין שלב פתוח.',
     })
   }
@@ -125,10 +125,10 @@ export function describeApplicationFlow(record = {}, options = {}) {
       status,
       currentId: null,
       failed: false,
-      summary: 'הוגש · לא נשלח ל-Monday',
-      nowTitle: 'שליחה ל-Monday',
-      nowDetail: 'הטופס הרשמי הוגש, ולא נרשמה שליחה ל-Monday.',
-      nextText: 'השליחה מתבצעת כשהקבצים חוזרים מהאתר הרשמי. אין המתנה.',
+      summary: 'הוגש',
+      nowTitle: 'הטופס הוגש',
+      nowDetail: 'הטופס הרשמי הוגש.',
+      nextText: '',
     })
   }
 
@@ -152,7 +152,7 @@ export function describeApplicationFlow(record = {}, options = {}) {
       summary: activeLabel || 'מילוי רשמי בתהליך',
       nowTitle: 'מילוי באתר הרשמי',
       nowDetail: activeLabel,
-      nextText: 'השלב הבא: שליחה ל-Monday כשההגשה מסתיימת.',
+      nextText: 'כשההגשה מסתיימת, השלב האחרון רץ לבד.',
     })
   }
 
@@ -164,7 +164,7 @@ export function describeApplicationFlow(record = {}, options = {}) {
       summary: 'התרגום מוכן לשליחה',
       nowTitle: 'מילוי באתר הרשמי',
       nowDetail: 'התרגום מוכן. נשאר לאשר אותו ולשלוח למילוי באתר CEAC.',
-      nextText: 'השלב הבא: שליחה ל-Monday אחרי ההגשה.',
+      nextText: 'אחרי האישור מתחיל המילוי הרשמי.',
     })
   }
 

@@ -3560,8 +3560,8 @@ export default function DS160IsraelForm({
       <LoadingOverlay
         message={
           translateUi.loading ? 'מתרגם את הטופס… עשוי לקחת עד דקה' :
-          mondayUi.uploading ? 'מעלה PDF ל-Monday…' :
-          mondayUi.searching ? 'מחפש פריט ב-Monday…' :
+          mondayUi.uploading ? 'מעלה PDF…' :
+          mondayUi.searching ? 'מחפש את הכרטיס…' :
           asyncFlow.phase === 'working' ? (asyncFlow.message || 'שומר…') :
           null
         }
@@ -6345,14 +6345,14 @@ export default function DS160IsraelForm({
                 דף האישור והטופס המלא שנשמרו ל-S3 אחרי מילוי CEAC. אפשר להוריד אותם מכאן.
               </p>
               {submittedPdfMonday.status === 'uploading' ? (
-                <p className="text-sm text-gray-500"><MondayText>מעלה את הקבצים לכרטיס ב-Monday…</MondayText></p>
+                <p className="text-sm text-gray-500">מעלה את הקבצים…</p>
               ) : null}
               {submittedPdfMonday.status === 'uploaded' ? (
-                <p className="text-sm text-green-700"><MondayText>הקבצים הועלו לכרטיס ב-Monday.</MondayText></p>
+                <p className="text-sm text-green-700">הקבצים הועלו.</p>
               ) : null}
               {submittedPdfMonday.status === 'not_found' ? (
                 <div className="flex flex-wrap items-center gap-2 text-sm text-red-600">
-                  <span><MondayText>לא נמצא הלקוח ב-Monday — הקבצים לא הועלו.</MondayText></span>
+                  <span>לא נמצא הכרטיס — הקבצים לא הועלו.</span>
                   <button
                     type="button"
                     className="rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-600 hover:bg-white"
@@ -6367,7 +6367,7 @@ export default function DS160IsraelForm({
               ) : null}
               {submittedPdfMonday.status === 'error' ? (
                 <div className="flex flex-wrap items-center gap-2 text-sm text-red-600">
-                  <span><MondayText>{submittedPdfMonday.message || 'העלאה ל-Monday נכשלה'}</MondayText></span>
+                  <span>{submittedPdfMonday.message || 'ההעלאה נכשלה'}</span>
                   <button
                     type="button"
                     className="rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-600 hover:bg-white"

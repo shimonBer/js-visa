@@ -7,7 +7,7 @@ import LoginPage from './LoginPage.jsx'
 import MiniFormGuest from './MiniFormGuest.jsx'
 import SessionExpiryGuard from './SessionExpiryGuard.jsx'
 import { FLOW_STAGE_DEFS } from './lib/flowStages.js'
-import { MondayText } from './MondayLogo.jsx'
+import MondayLogo from './MondayLogo.jsx'
 import { generateFormUUID } from './lib/formId.js'
 import { listFormBlobsFromApi, fetchFormBlobPayload } from './lib/formBlob.js'
 import { isAuthenticated, clearToken } from './lib/auth.js'
@@ -305,8 +305,11 @@ export default function App() {
                         {index + 1}
                       </span>
                       <span>
-                        <span className="block text-sm font-semibold text-ink"><MondayText>{stage.title}</MondayText></span>
-                        <span className="mt-0.5 block text-sm leading-5 text-slate-600"><MondayText>{stage.description}</MondayText></span>
+                        <span className="flex items-center gap-1 text-sm font-semibold text-ink">
+                          {stage.id === 'monday' ? <MondayLogo size={14} /> : null}
+                          {stage.title}
+                        </span>
+                        <span className="mt-0.5 block text-sm leading-5 text-slate-600">{stage.description}</span>
                       </span>
                     </li>
                   ))}

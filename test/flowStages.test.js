@@ -88,7 +88,7 @@ test('Monday closes every stage', () => {
   const flow = describeApplicationFlow({ fillStatus: 'sent_to_monday', isComplete: true })
   assert.equal(flow.currentId, null)
   assert.deepEqual(states({ fillStatus: 'sent_to_monday' }), ['done', 'done', 'done', 'done'])
-  assert.match(flow.summary, /Monday/)
+  assert.match(flow.summary, /נשלח/)
   assert.match(flow.nextText, /אין שלב/)
 })
 

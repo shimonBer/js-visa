@@ -401,7 +401,7 @@ export default function FormLanding({
         <div>
           <h1 className="text-lg font-semibold text-ink">בקשות</h1>
           <p className="mt-1 text-xs leading-5 text-slate-500">
-            <MondayText logoSize={12}>כל בקשה מראה באיזה שלב היא נמצאת: מילוי, תרגום, מילוי רשמי, Monday.</MondayText>
+            כל בקשה מראה באיזה שלב היא נמצאת.
           </p>
         </div>
 
@@ -477,7 +477,7 @@ export default function FormLanding({
           <div className="rounded-xl border border-dashed border-line px-4 py-10 text-center">
             <p className="text-sm font-semibold text-ink">עדיין אין בקשות</p>
             <p className="mx-auto mt-1 max-w-[16rem] text-sm leading-5 text-slate-500">
-              <MondayText>טופס חדש מתחיל בשלב המילוי. אחר כך מגיעים תרגום, מילוי רשמי ושליחה ל-Monday.</MondayText>
+              טופס חדש מתחיל בשלב המילוי. אחר כך מגיעים תרגום, מילוי רשמי, ושליחה.
             </p>
           </div>
         )}
@@ -501,7 +501,7 @@ export default function FormLanding({
                       {row.surname || 'טפסים מקושרים'}
                     </p>
                     <p className="text-[11px] text-indigo-700">
-                      <MondayText>{`${row.mondaySent}/${row.members.length} נשלחו ל-Monday`}</MondayText>
+                      {row.mondaySent}/{row.members.length} נשלחו
                     </p>
                   </div>
                   <ul className="space-y-2">

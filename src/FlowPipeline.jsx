@@ -95,7 +95,9 @@ export default function FlowPipeline({
         {flow.nowDetail ? (
           <p className="mt-0.5 text-sm leading-5 text-slate-700"><MondayText>{flow.nowDetail}</MondayText></p>
         ) : null}
-        <p className="mt-1 text-xs leading-5 text-slate-500"><MondayText>{flow.nextText}</MondayText></p>
+        {flow.nextText ? (
+          <p className="mt-1 text-xs leading-5 text-slate-500"><MondayText>{flow.nextText}</MondayText></p>
+        ) : null}
       </div>
     </div>
   )
