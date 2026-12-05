@@ -60,12 +60,28 @@ test('a failed official filling does not advance to Monday', () => {
   assert.match(flow.nextText, /שוב/)
 })
 
-test('a successful CEAC filing waits on Monday, including a legacy stamp', () => {
+test('a successful CEAC filing is not painted as waiting for Monday', () => {
   const flow = describeApplicationFlow({ fillStatus: 'finished_success' })
-  assert.equal(flow.currentId, 'monday')
-  assert.deepEqual(states({ fillStatus: 'finished_success' }), ['done', 'done', 'done', 'current'])
+  assert.equal(flow.currentId, null)
+  assert.deepEqual(states({ fillStatus: 'finished_success' }), ['done', 'done', 'done', 'upcoming'])
+  assert.doesNotMatch(flow.summary, /ממתין/)
   const legacy = describeApplicationFlow({ ds160FilledAt: '2026-01-01T00:00:00.000Z' })
-  assert.equal(legacy.currentId, 'monday')
+  assert.equal(legacy.currentId, null)
+  assert.equal(legacy.stages[3].state, 'upcoming')
+})
+
+test('a CEAC filing that already has a Monday card fills the whole bar', () => {
+  const flow = describeApplicationFlow({ fillStatus: 'finished_success', mondayItemId: '88421' })
+  assert.equal(flow.currentId, null)
+  assert.deepEqual(states({ fillStatus: 'finished_success', mondayItemId: '88421' }), [
+    'done', 'done', 'done', 'done',
+  ])
+  assert.match(flow.summary, /נשלח/)
+  const stamped = describeApplicationFlow({
+    ds160FilledAt: '2026-01-01T00:00:00.000Z',
+    mondaySentAt: '2026-01-02T00:00:00.000Z',
+  })
+  assert.equal(stamped.stages[3].state, 'done')
 })
 
 test('Monday closes every stage', () => {

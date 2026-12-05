@@ -43,6 +43,16 @@ function missingCountOf(record) {
   return Number.isFinite(count) ? count : null
 }
 
+/** The result was pushed to a Monday card. A linked card after CEAC counts; a card found earlier does not. */
+function mondayWasSent(record, status) {
+  if (status === 'sent_to_monday') return true
+  if (status !== 'finished_success') return false
+  const itemId = String(record?.mondayItemId || '').trim()
+  const sentAt = String(record?.mondaySentAt || '').trim()
+  const pdfKeys = String(record?.mondayDs160PdfKeys || '').trim()
+  return Boolean(itemId || sentAt || pdfKeys)
+}
+
 function build(states, extra) {
   const stages = FLOW_STAGE_DEFS.map((stage, index) => ({
     ...stage,
@@ -94,7 +104,7 @@ export function describeApplicationFlow(record = {}, options = {}) {
   }
 
   const officialDone = status === 'finished_success' || status === 'sent_to_monday'
-  const mondayDone = status === 'sent_to_monday'
+  const mondayDone = mondayWasSent(record, status)
   const officialActive = OFFICIAL_ACTIVE.has(status)
   const officialFailed = status === 'finished_failure'
 
@@ -103,22 +113,22 @@ export function describeApplicationFlow(record = {}, options = {}) {
       status,
       currentId: null,
       failed: false,
-      summary: 'הושלם ונשלח ל-Monday',
-      nowTitle: 'כל ארבעת השלבים הושלמו',
-      nowDetail: 'הבקשה נשמרה ב-Monday.',
+      summary: 'נשלח ל-Monday',
+      nowTitle: 'נשלח ל-Monday',
+      nowDetail: 'התוצאה נשלחה לכרטיס ב-Monday.',
       nextText: 'אין שלב פתוח.',
     })
   }
 
   if (officialDone) {
-    return build(['done', 'done', 'done', 'current'], {
+    return build(['done', 'done', 'done', 'upcoming'], {
       status,
-      currentId: 'monday',
+      currentId: null,
       failed: false,
-      summary: 'הוגש · ממתין ל-Monday',
+      summary: 'הוגש · לא נשלח ל-Monday',
       nowTitle: 'שליחה ל-Monday',
-      nowDetail: 'הטופס הרשמי הוגש. הרשומה עדיין לא נשמרה ב-Monday.',
-      nextText: 'השלב הבא: שמירת התוצאה בכרטיס monday.com.',
+      nowDetail: 'הטופס הרשמי הוגש, ולא נרשמה שליחה ל-Monday.',
+      nextText: 'השליחה מתבצעת כשהקבצים חוזרים מהאתר הרשמי. אין המתנה.',
     })
   }
 

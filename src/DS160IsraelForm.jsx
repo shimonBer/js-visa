@@ -3530,6 +3530,8 @@ export default function DS160IsraelForm({
     fillDetail: applicantDetail,
     isComplete: completeness.isComplete,
     missingCount: completeness.missingFields.length,
+    mondayItemId: mondayItemIdWatch,
+    mondayDs160PdfKeys: watch('mondayDs160PdfKeys'),
   }
   const hasTranslation = translationReady || Boolean(String(translateUi.text || '').trim())
   const sectionNav = [
