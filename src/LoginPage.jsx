@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import ErrorNotice from './ErrorNotice.jsx'
+import BrandMark from './BrandMark.jsx'
 import { setToken } from './lib/auth.js'
+import { FLOW_STAGE_DEFS } from './lib/flowStages.js'
 
 export default function LoginPage({ onLogin }) {
   const [userId, setUserId] = useState('')
@@ -33,17 +35,37 @@ export default function LoginPage({ onLogin }) {
   }
 
   return (
-    <div dir="rtl" className="min-h-screen bg-gray-100 flex items-center justify-center px-4 font-sans">
+    <div dir="rtl" className="min-h-screen bg-paper font-sans md:grid md:grid-cols-[minmax(0,22rem)_1fr]">
       <ErrorNotice message={error} onClose={() => setError('')} />
-      <div className="w-full max-w-sm bg-white shadow-xl rounded-xl p-8 space-y-6">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold text-gray-900">כניסה למערכת</h1>
-          <p className="mt-1 text-sm text-gray-500">DS-160 ניהול טפסי</p>
+      <section className="flex flex-col justify-between bg-ink px-6 py-8 text-white md:px-8 md:py-10">
+        <BrandMark light />
+        <div className="mt-10 md:mt-0">
+          <h1 className="text-2xl font-semibold leading-snug">הגשת ויזה, שלב אחרי שלב</h1>
+          <ol className="mt-6 space-y-3">
+            {FLOW_STAGE_DEFS.map((stage, index) => (
+              <li key={stage.id} className="flex items-start gap-3">
+                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 text-xs font-semibold">
+                  {index + 1}
+                </span>
+                <span>
+                  <span className="block text-sm font-semibold">{stage.title}</span>
+                  <span className="mt-0.5 block text-xs leading-5 text-white/65">{stage.description}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
         </div>
+      </section>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+      <section className="flex items-center justify-center px-4 py-10">
+        <form onSubmit={handleSubmit} className="w-full max-w-sm space-y-5">
           <div>
-            <label htmlFor="userId" className="block text-sm font-medium text-gray-700 mb-1">
+            <h2 className="text-xl font-semibold text-ink">כניסה למערכת</h2>
+            <p className="mt-1 text-sm text-slate-500">לצוות הסוכנות</p>
+          </div>
+
+          <div>
+            <label htmlFor="userId" className="mb-1 block text-sm font-medium text-slate-700">
               שם משתמש
             </label>
             <input
@@ -54,13 +76,13 @@ export default function LoginPage({ onLogin }) {
               value={userId}
               onChange={(e) => setUserId(e.target.value)}
               disabled={loading}
-              className="w-full rounded-md border border-gray-300 px-3 py-2 text-right focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:opacity-50"
+              className="w-full rounded-xl border border-line bg-white px-3 py-2.5 text-right focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-50"
               placeholder="user_id"
             />
           </div>
 
           <div>
-            <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="password" className="mb-1 block text-sm font-medium text-slate-700">
               סיסמה
             </label>
             <input
@@ -71,19 +93,19 @@ export default function LoginPage({ onLogin }) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               disabled={loading}
-              className="w-full rounded-md border border-gray-300 px-3 py-2 text-right focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:opacity-50"
+              className="w-full rounded-xl border border-line bg-white px-3 py-2.5 text-right focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-50"
             />
           </div>
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3 px-4 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 transition disabled:opacity-50"
+            className="w-full rounded-xl bg-brand px-4 py-3 font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
           >
             {loading ? 'מתחבר…' : 'כניסה'}
           </button>
         </form>
-      </div>
+      </section>
     </div>
   )
 }

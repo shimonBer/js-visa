@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { describeApplicationFlow } from '../src/lib/flowStages.js'
+
+function states(record, options) {
+  return describeApplicationFlow(record, options).stages.map((stage) => stage.state)
+}
+
+test('an incomplete draft stays on filling and names the missing fields', () => {
+  const flow = describeApplicationFlow({ fillStatus: 'draft', isComplete: false, missingCount: 4 })
+  assert.equal(flow.currentId, 'filling')
+  assert.deepEqual(states(flow && { fillStatus: 'draft', isComplete: false, missingCount: 4 }), [
+    'current', 'upcoming', 'upcoming', 'upcoming',
+  ])
+  assert.match(flow.summary, /4/)
+  assert.match(flow.nextText, /תרגום/)
+})
+
+test('a complete questionnaire is ready for translation', () => {
+  const flow = describeApplicationFlow({ isComplete: true, fillStatus: 'draft' })
+  assert.equal(flow.currentId, 'translation')
+  assert.deepEqual(states({ isComplete: true }), ['done', 'current', 'upcoming', 'upcoming'])
+  assert.equal(flow.summary, 'מוכן לתרגום')
+})
+
+test('a stored translation is done and the official filling is next', () => {
+  const flow = describeApplicationFlow({ fillStatus: 'draft', isComplete: false }, { hasTranslation: true })
+  assert.equal(flow.currentId, 'official')
+  assert.deepEqual(states({ fillStatus: 'draft' }, { hasTranslation: true }), [
+    'done', 'done', 'current', 'upcoming',
+  ])
+  assert.match(flow.summary, /תרגום/)
+})
+
+test('official filling keeps its live status until Monday', () => {
+  for (const fillStatus of ['submitted_for_autofill', 'querying_request', 'starting_request']) {
+    const flow = describeApplicationFlow({ fillStatus, isComplete: true })
+    assert.equal(flow.currentId, 'official', fillStatus)
+    assert.equal(flow.stages[2].state, 'current')
+    assert.equal(flow.stages[3].state, 'upcoming')
+    assert.equal(flow.failed, false)
+  }
+  const checking = describeApplicationFlow({ fillStatus: 'querying_request' })
+  assert.equal(checking.summary, 'בודק את הבקשה')
+})
+
+test('a failed official filling does not advance to Monday', () => {
+  const flow = describeApplicationFlow({
+    fillStatus: 'finished_failure',
+    fillDetail: 'captcha',
+    isComplete: true,
+  })
+  assert.equal(flow.currentId, 'official')
+  assert.equal(flow.failed, true)
+  assert.deepEqual(states({ fillStatus: 'finished_failure', fillDetail: 'captcha' }), [
+    'done', 'done', 'failed', 'upcoming',
+  ])
+  assert.match(flow.summary, /captcha/)
+  assert.match(flow.nextText, /שוב/)
+})
+
+test('a successful CEAC filing waits on Monday, including a legacy stamp', () => {
+  const flow = describeApplicationFlow({ fillStatus: 'finished_success' })
+  assert.equal(flow.currentId, 'monday')
+  assert.deepEqual(states({ fillStatus: 'finished_success' }), ['done', 'done', 'done', 'current'])
+  const legacy = describeApplicationFlow({ ds160FilledAt: '2026-01-01T00:00:00.000Z' })
+  assert.equal(legacy.currentId, 'monday')
+})
+
+test('Monday closes every stage', () => {
+  const flow = describeApplicationFlow({ fillStatus: 'sent_to_monday', isComplete: true })
+  assert.equal(flow.currentId, null)
+  assert.deepEqual(states({ fillStatus: 'sent_to_monday' }), ['done', 'done', 'done', 'done'])
+  assert.match(flow.summary, /Monday/)
+  assert.match(flow.nextText, /אין שלב/)
+})
+
+test('the translation review focuses the translation stage', () => {
+  const flow = describeApplicationFlow({ fillStatus: 'draft', isComplete: true }, { focus: 'translation-review' })
+  assert.equal(flow.currentId, 'translation')
+  assert.equal(flow.stages[1].state, 'current')
+  assert.equal(flow.stages[2].state, 'upcoming')
+})
+
+test('a guest only sees the filling stage as theirs', () => {
+  const open = describeApplicationFlow({ missingCount: 2 }, { focus: 'guest' })
+  assert.equal(open.currentId, 'filling')
+  assert.equal(open.stages[1].state, 'upcoming')
+  assert.match(open.nextText, /סוכנות/)
+  const done = describeApplicationFlow({ missingCount: 0 }, { focus: 'guest' })
+  assert.equal(done.currentId, null)
+  assert.equal(done.stages[0].state, 'done')
+  assert.equal(done.stages[1].state, 'upcoming')
+})

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import ErrorNotice from './ErrorNotice.jsx'
+import BrandMark from './BrandMark.jsx'
 import DS160IsraelForm from './DS160IsraelForm.jsx'
 import FormLanding from './FormLanding.jsx'
 import LoginPage from './LoginPage.jsx'
 import MiniFormGuest from './MiniFormGuest.jsx'
 import SessionExpiryGuard from './SessionExpiryGuard.jsx'
+import { FLOW_STAGE_DEFS } from './lib/flowStages.js'
 import { generateFormUUID } from './lib/formId.js'
 import { listFormBlobsFromApi, fetchFormBlobPayload } from './lib/formBlob.js'
 import { isAuthenticated, clearToken } from './lib/auth.js'
@@ -227,8 +229,8 @@ export default function App() {
 
   if (screen === 'loading') {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-gray-100">
-        <p className="text-sm text-gray-500">טוען…</p>
+      <div dir="rtl" className="flex min-h-screen items-center justify-center bg-paper font-sans">
+        <p className="text-sm text-slate-500">טוען…</p>
       </div>
     )
   }
@@ -245,48 +247,73 @@ export default function App() {
     <>
       <ErrorNotice message={portalError} onClose={() => setPortalError('')} />
       <SessionExpiryGuard onExpiredLogout={handleLogout} />
-      <div dir="rtl" className="min-h-screen bg-gray-100 font-sans md:flex">
-        <aside
-          className={`flex flex-col overflow-hidden border-b border-gray-200 bg-white md:sticky md:top-0 md:h-screen md:w-[22rem] md:shrink-0 md:border-b-0 md:border-s lg:w-[26rem] ${
-            formOpen ? 'h-[42vh] md:h-screen' : 'min-h-[70vh] md:min-h-0'
-          }`}
-        >
-          <FormLanding
-            onNewForm={openNewForm}
-            onOpenForm={openFormFromBlob}
-            onLogout={handleLogout}
-            selectedPathname={loadedBlobKey}
-            onSaveBeforeLeave={saveBeforeLeave}
-          />
-        </aside>
-        <main className="min-w-0 flex-1 overflow-y-auto md:h-screen">
-          {openingPathname && !formOpen ? (
-            <div className="flex min-h-[40vh] items-center justify-center text-sm text-gray-500">
-              טוען טופס…
-            </div>
-          ) : formOpen ? (
-            <DS160IsraelForm
-              key={formMountKey}
-              initialBlob={loadedBlob}
-              initialBlobKey={loadedBlobKey}
-              formUUID={formUUID}
-              initialParentId={seedParentId}
-              initialParentName={seedParentName}
-              onAddLinkedForm={openLinkedForm}
-              onExitToHome={clearSelectedForm}
-              onBindUnsavedCheck={bindUnsavedCheck}
-              onBindSave={bindSaveForm}
-              onOpenFamilyMember={openFamilyMember}
+      <div dir="rtl" className="flex h-screen flex-col overflow-hidden bg-paper font-sans text-ink">
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 bg-ink px-4 text-white">
+          <BrandMark light />
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="rounded-lg px-2 py-1 text-xs text-white/80 hover:bg-white/10 hover:text-white"
+          >
+            יציאה
+          </button>
+        </header>
+        <div className="flex min-h-0 flex-1">
+          <aside
+            className={`${formOpen ? 'hidden md:flex' : 'flex'} h-full min-h-0 w-full flex-col overflow-hidden border-line bg-white md:w-[26rem] md:shrink-0 md:border-e lg:w-[28rem]`}
+          >
+            <FormLanding
+              onNewForm={openNewForm}
+              onOpenForm={openFormFromBlob}
+              selectedPathname={loadedBlobKey}
+              onSaveBeforeLeave={saveBeforeLeave}
             />
-          ) : (
-            <div className="flex min-h-[50vh] flex-col items-center justify-center gap-2 px-6 py-16 text-center text-gray-500 md:min-h-full">
-              <p className="text-base font-medium text-gray-700">בחרו טופס מהרשימה</p>
-              <p className="max-w-sm text-sm">
-                הטופס נטען רק אחרי לחיצה על שם. במסך רחב הרשימה נשארת בצד ימין.
-              </p>
-            </div>
-          )}
-        </main>
+          </aside>
+          <main className={`${formOpen ? 'block' : 'hidden md:block'} min-h-0 min-w-0 flex-1 overflow-y-auto`}>
+            {openingPathname && !formOpen ? (
+              <div className="flex min-h-[40vh] items-center justify-center text-sm text-slate-500">
+                טוען טופס…
+              </div>
+            ) : formOpen ? (
+              <DS160IsraelForm
+                key={formMountKey}
+                initialBlob={loadedBlob}
+                initialBlobKey={loadedBlobKey}
+                formUUID={formUUID}
+                initialParentId={seedParentId}
+                initialParentName={seedParentName}
+                onAddLinkedForm={openLinkedForm}
+                onExitToHome={clearSelectedForm}
+                onBindUnsavedCheck={bindUnsavedCheck}
+                onBindSave={bindSaveForm}
+                onOpenFamilyMember={openFamilyMember}
+              />
+            ) : (
+              <div className="mx-auto flex min-h-full max-w-lg flex-col justify-center gap-6 px-6 py-16">
+                <div>
+                  <p className="text-xs font-semibold tracking-wide text-brand">איך בקשה מתקדמת</p>
+                  <h2 className="mt-1 text-2xl font-semibold text-ink">בחרו בקשה כדי לראות איפה היא עומדת</h2>
+                  <p className="mt-2 text-sm leading-6 text-slate-600">
+                    כל בקשה עוברת ארבעה שלבים. הרשימה מימין מראה מה כבר נעשה ומה השלב הבא.
+                  </p>
+                </div>
+                <ol className="space-y-3">
+                  {FLOW_STAGE_DEFS.map((stage, index) => (
+                    <li key={stage.id} className="flex items-start gap-3 rounded-2xl border border-line bg-white px-4 py-3">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-semibold text-brand">
+                        {index + 1}
+                      </span>
+                      <span>
+                        <span className="block text-sm font-semibold text-ink">{stage.title}</span>
+                        <span className="mt-0.5 block text-sm leading-5 text-slate-600">{stage.description}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+          </main>
+        </div>
       </div>
     </>
   )

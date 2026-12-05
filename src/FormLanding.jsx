@@ -4,7 +4,7 @@ import Fuse from 'fuse.js'
 import { listFormBlobsFromApi, fetchFormBlobPayload, deleteFormFromCloud, fetchPipelineStatuses, setApplicantStatus } from './lib/formBlob.js'
 import { startGrokBotFill } from './lib/grokBotFill.js'
 import { authHeaders } from './lib/auth.js'
-import ApplicantStatusBadge from './ApplicantStatusBadge.jsx'
+import FlowPipeline from './FlowPipeline.jsx'
 import { assignGroupTab, buildFormRows, formsMatchingQuery } from './lib/leadGroups.js'
 
 function formatWhen(iso) {
@@ -25,7 +25,6 @@ function formatWhen(iso) {
 export default function FormLanding({
   onNewForm,
   onOpenForm,
-  onLogout,
   selectedPathname = null,
   onSaveBeforeLeave,
 }) {
@@ -283,95 +282,91 @@ export default function FormLanding({
     const isCompleted = f.isComplete === true
     const selected = f.pathname === selectedPathname
     const opening = openingPathname === f.pathname
+    const linkedMonday = Boolean(String(f.mondayItemId || '').trim())
     return (
-      <li key={f.pathname} className="space-y-1">
-        <div className="flex items-stretch gap-1.5">
+      <li key={f.pathname} className="space-y-2">
+        <div className={`overflow-hidden rounded-xl border bg-white ${
+          selected ? 'border-brand ring-2 ring-brand/15' : 'border-line'
+        }`}>
           <button
             type="button"
             disabled={busy}
             onClick={() => void handleContinue(f.pathname)}
-            className={`flex min-w-0 flex-1 flex-col gap-0.5 rounded-md border bg-white px-2.5 py-2 text-right disabled:opacity-40 ${
-              selected
-                ? 'border-blue-400 bg-blue-50'
-                : 'border-gray-200 hover:bg-gray-50'
-            }`}
+            className="flex w-full flex-col gap-1.5 px-3 py-3 text-right disabled:opacity-40"
           >
-            <span className="flex items-center gap-1.5 font-medium text-gray-900">
-              <span className="truncate">{f.displayName}</span>
-              <ApplicantStatusBadge record={f} />
+            <span className="flex items-center justify-between gap-2">
+              <span className="truncate font-semibold text-ink">{f.displayName}</span>
               <span
-                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ${
-                  String(f.mondayItemId || '').trim()
-                    ? 'bg-emerald-50 text-emerald-800'
-                    : 'bg-gray-100 text-gray-500'
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none ${
+                  linkedMonday ? 'bg-brand-soft text-brand-dark' : 'bg-slate-100 text-slate-500'
                 }`}
-                title={String(f.mondayItemId || '').trim() ? 'מחובר ל-Monday' : 'לא מחובר ל-Monday'}
+                title={linkedMonday ? 'מחובר ל-Monday' : 'לא מחובר ל-Monday'}
               >
-                {String(f.mondayItemId || '').trim() ? 'Monday' : 'ללא Monday'}
+                {linkedMonday ? 'Monday' : 'ללא Monday'}
               </span>
             </span>
-            <span className="font-mono text-[11px] text-gray-500" dir="ltr">
+            <FlowPipeline variant="compact" record={f} />
+            <span className="font-mono text-[11px] text-slate-400" dir="ltr">
               {opening ? 'טוען…' : (f.formId || '—')}
             </span>
             {(f.createdAt || f.updatedAt) && (
-              <span className="text-[11px] leading-snug text-gray-500">
+              <span className="text-[11px] leading-snug text-slate-500">
                 {f.createdAt ? <span>נוצר {formatWhen(f.createdAt)}</span> : null}
                 {f.createdAt && f.updatedAt ? <span> · </span> : null}
                 {f.updatedAt ? <span>עודכן {formatWhen(f.updatedAt)}</span> : null}
               </span>
             )}
             {!isCompleted && f.isComplete === false && (
-              <span className="text-[11px] text-red-600">
-                חסרים {f.missingCount ?? '?'} שדות
+              <span className="text-[11px] font-medium text-red-600">
+                חסרים {f.missingCount ?? '?'} שדות בשאלון
               </span>
             )}
           </button>
 
-          {f.fillStatus === 'finished_failure' && (
+          <div className="flex flex-wrap items-center gap-1 border-t border-line px-2 py-1.5">
+            {f.fillStatus === 'finished_failure' && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => { void handleRerun(f) }}
+                className="rounded-lg px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-40"
+              >
+                {rerunPathname === f.pathname ? 'שולח…' : 'הרץ שוב'}
+              </button>
+            )}
+            {!isCompleted && (
+              <button
+                type="button"
+                disabled={busy || panel?.loading}
+                onClick={() => void handleGenerateGuestLink(f)}
+                className="rounded-lg px-2 py-1 text-xs font-semibold text-brand hover:bg-brand-soft disabled:opacity-40"
+              >
+                {panel?.loading ? 'יוצר קישור…' : 'קישור למבקש'}
+              </button>
+            )}
             <button
               type="button"
               disabled={busy}
-              onClick={() => { void handleRerun(f) }}
-              className="shrink-0 rounded-md border border-red-300 bg-white px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-40"
+              onClick={() => void handleDeleteForm(f)}
+              className="mr-auto rounded-lg px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
+              aria-label={`מחק ${f.displayName}`}
             >
-              {rerunPathname === f.pathname ? '…' : 'הרץ שוב'}
+              {deletingPathname === f.pathname ? 'מוחק…' : 'מחק'}
             </button>
-          )}
-
-          {!isCompleted && (
-            <button
-              type="button"
-              disabled={busy || panel?.loading}
-              onClick={() => void handleGenerateGuestLink(f)}
-              title="צור קישור אישי ללקוח"
-              className="flex shrink-0 flex-col items-center justify-center rounded-md border border-blue-200 bg-white px-2 py-1 text-blue-700 hover:bg-blue-50 disabled:opacity-40"
-            >
-              <span className="text-sm">{panel?.loading ? '…' : '📤'}</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleDeleteForm(f)}
-            className="shrink-0 rounded-md border border-red-200 bg-white px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
-            aria-label={`מחק ${f.displayName}`}
-          >
-            {deletingPathname === f.pathname ? '…' : 'מחק'}
-          </button>
+          </div>
         </div>
 
         {panel?.guestLink && (
-          <div className="space-y-1.5 rounded-md border border-blue-100 bg-blue-50 px-2.5 py-2 text-sm">
-            <p className="text-xs font-medium text-blue-800">קישור אישי ללקוח:</p>
+          <div className="space-y-1.5 rounded-xl border border-brand/20 bg-brand-soft px-3 py-2 text-sm">
+            <p className="text-xs font-medium text-brand-dark">קישור אישי למבקש, לשלב המילוי:</p>
             <div className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 truncate rounded border border-blue-200 bg-white px-2 py-1 font-mono text-xs text-gray-600" dir="ltr">
+              <span className="min-w-0 flex-1 truncate rounded-lg border border-line bg-white px-2 py-1 font-mono text-xs text-slate-600" dir="ltr">
                 {panel.guestLink}
               </span>
               <button
                 type="button"
                 onClick={() => void handleCopyLink(panel.guestLink)}
-                className="shrink-0 rounded bg-blue-600 px-2 py-1 text-xs font-medium text-white hover:bg-blue-700"
+                className="shrink-0 rounded-lg bg-brand px-2 py-1 text-xs font-semibold text-white hover:bg-brand-dark"
               >
                 העתק
               </button>
@@ -399,38 +394,25 @@ export default function FormLanding({
           }))
         }}
       />
-      <div className="shrink-0 space-y-3 border-b border-gray-200 p-4">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <h1 className="text-lg font-bold text-gray-900">טפסי DS-160</h1>
-            <p className="mt-1 text-xs text-gray-500">
-              לחיצה פותחת את הטופס בצד השני.
-            </p>
-          </div>
-          <div className="mt-0.5 flex shrink-0 items-center gap-2">
-            {onLogout && (
-              <button
-                type="button"
-                onClick={onLogout}
-                className="text-xs text-gray-500 underline hover:text-gray-800"
-              >
-                יציאה
-              </button>
-            )}
-          </div>
+      <div className="shrink-0 space-y-3 border-b border-line p-4">
+        <div>
+          <h1 className="text-lg font-semibold text-ink">בקשות</h1>
+          <p className="mt-1 text-xs leading-5 text-slate-500">
+            כל בקשה מראה באיזה שלב היא נמצאת: מילוי, תרגום, מילוי רשמי, Monday.
+          </p>
         </div>
 
         <button
           type="button"
           onClick={handleNewForm}
           disabled={busy}
-          className="w-full rounded-lg bg-blue-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
+          className="w-full rounded-xl bg-brand px-3 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-40"
         >
-          מלא טופס חדש
+          טופס חדש
         </button>
 
         <div>
-          <label htmlFor="form-search" className="mb-1 block text-sm font-medium text-gray-700">
+          <label htmlFor="form-search" className="mb-1 block text-sm font-medium text-slate-700">
             חיפוש לפי שם
           </label>
           <input
@@ -439,24 +421,23 @@ export default function FormLanding({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="הקלד שם…"
-            className="w-full rounded-md border border-gray-300 px-3 py-2 text-right focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+            className="w-full rounded-xl border border-line bg-white px-3 py-2 text-right text-sm focus:border-brand focus:ring-2 focus:ring-brand/20"
             disabled={loading}
           />
         </div>
 
-        <div className="-mx-4 -mb-4 flex px-4">
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
           <button
             type="button"
             onClick={() => setActiveTab('incomplete')}
-            className={`flex-1 py-2 text-sm font-medium transition-colors ${
-              activeTab === 'incomplete'
-                ? 'border-b-2 border-blue-600 text-blue-600'
-                : 'text-gray-500 hover:text-gray-700'
+            aria-pressed={activeTab === 'incomplete'}
+            className={`rounded-lg px-2 py-1.5 text-sm font-medium ${
+              activeTab === 'incomplete' ? 'bg-white text-ink shadow-sm' : 'text-slate-500 hover:text-slate-700'
             }`}
           >
-            🔴 לא הושלמו
+            למילוי
             {!loading && (
-              <span className="mr-1.5 text-xs bg-gray-100 text-gray-600 rounded-full px-1.5 py-0.5">
+              <span className="mr-1.5 rounded-full bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">
                 {searchQuery.trim() ? incompleteForms.length : totalIncomplete}
               </span>
             )}
@@ -464,39 +445,46 @@ export default function FormLanding({
           <button
             type="button"
             onClick={() => setActiveTab('completed')}
-            className={`flex-1 py-2 text-sm font-medium transition-colors ${
-              activeTab === 'completed'
-                ? 'border-b-2 border-green-600 text-green-600'
-                : 'text-gray-500 hover:text-gray-700'
+            aria-pressed={activeTab === 'completed'}
+            className={`rounded-lg px-2 py-1.5 text-sm font-medium ${
+              activeTab === 'completed' ? 'bg-white text-ink shadow-sm' : 'text-slate-500 hover:text-slate-700'
             }`}
           >
-            🟢 הושלמו
+            שאלון מלא
             {!loading && (
-              <span className="mr-1.5 text-xs bg-gray-100 text-gray-600 rounded-full px-1.5 py-0.5">
+              <span className="mr-1.5 rounded-full bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">
                 {searchQuery.trim() ? completedForms.length : totalCompleted}
               </span>
             )}
           </button>
         </div>
+        <p className="-mt-1 text-[11px] leading-4 text-slate-400">
+          הלשוניות לפי מצב השאלון. ההתקדמות המלאה מופיעה על כל בקשה.
+        </p>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
-        {loading && <p className="text-sm text-gray-500">טוען רשימה…</p>}
+        {loading && <p className="text-sm text-slate-500">טוען בקשות…</p>}
         {notice && (
-          <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800" role="status">
+          <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
             {notice}
           </p>
         )}
         {!loading && forms.length === 0 && !error && (
-          <p className="text-sm text-gray-500">אין טפסים שמורים עדיין.</p>
+          <div className="rounded-xl border border-dashed border-line px-4 py-10 text-center">
+            <p className="text-sm font-semibold text-ink">עדיין אין בקשות</p>
+            <p className="mx-auto mt-1 max-w-[16rem] text-sm leading-5 text-slate-500">
+              טופס חדש מתחיל בשלב המילוי. אחר כך מגיעים תרגום, מילוי רשמי ושליחה ל-Monday.
+            </p>
+          </div>
         )}
         {!loading && forms.length > 0 && activeList.length === 0 && (
-          <p className="text-sm text-gray-500">
+          <p className="rounded-xl border border-dashed border-line px-4 py-8 text-center text-sm text-slate-500">
             {searchQuery.trim()
               ? 'לא נמצאו תוצאות לחיפוש בלשונית זו.'
               : activeTab === 'completed'
-                ? 'אין טפסים שהושלמו עדיין.'
-                : 'אין טפסים שלא הושלמו.'}
+                ? 'אין שאלונים מלאים עדיין.'
+                : 'אין בקשות שממתינות למילוי.'}
           </p>
         )}
 
@@ -504,16 +492,16 @@ export default function FormLanding({
           {pagedRows.map((row) => {
             if (row.type === 'group') {
               return (
-                <li key={row.key} className="space-y-1 rounded-md border border-indigo-200 bg-indigo-50/50 p-1.5">
-                  <div className="px-1 py-0.5">
-                    <p className="truncate text-xs font-semibold text-indigo-950">
+                <li key={row.key} className="space-y-2 rounded-xl border border-indigo-200 bg-indigo-50/60 p-2">
+                  <div className="px-1">
+                    <p className="truncate text-sm font-semibold text-indigo-950">
                       {row.surname || 'טפסים מקושרים'}
                     </p>
                     <p className="text-[11px] text-indigo-700">
                       {row.mondaySent}/{row.members.length} נשלחו ל-Monday
                     </p>
                   </div>
-                  <ul className="space-y-1">
+                  <ul className="space-y-2">
                     {row.members.map((member) => renderApplicantCard(member))}
                   </ul>
                   <button
@@ -529,7 +517,7 @@ export default function FormLanding({
                         onNewForm(row.parentId, leader?.displayName || '')
                       })()
                     }}
-                    className="inline-flex w-full items-center justify-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50 disabled:opacity-40"
+                    className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-white px-2 py-1.5 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50 disabled:opacity-40"
                   >
                     <span aria-hidden className="text-sm leading-none">+</span>
                     קשר טופס חדש
@@ -543,25 +531,25 @@ export default function FormLanding({
       </div>
 
       {totalPages > 1 && (
-        <div className="flex shrink-0 items-center justify-between border-t border-gray-100 px-3 py-2">
+        <div className="flex shrink-0 items-center justify-between border-t border-line px-3 py-2">
           <button
             type="button"
             onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
             disabled={safePage === 1}
-            className="rounded-md border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+            className="rounded-lg border border-line px-2 py-1 text-xs text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            ← הקודם
+            הקודם
           </button>
-          <span className="text-xs text-gray-500">
+          <span className="text-xs text-slate-500">
             {safePage} / {totalPages}
           </span>
           <button
             type="button"
             onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
             disabled={safePage === totalPages}
-            className="rounded-md border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+            className="rounded-lg border border-line px-2 py-1 text-xs text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            הבא →
+            הבא
           </button>
         </div>
       )}

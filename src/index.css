@@ -2,7 +2,68 @@
 @tailwind components;
 @tailwind utilities;
 
+@font-face {
+  font-family: Heebo;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/heebo-hebrew.woff2') format('woff2');
+  unicode-range: U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F;
+}
+
+@font-face {
+  font-family: Heebo;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/heebo-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2190-21FF, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
+  background: #f4f6f8;
+  color: #122033;
+}
+
+::selection {
+  background: #cfe7e5;
+}
+
+:focus-visible {
+  outline: 2px solid #0f6e6b;
+  outline-offset: 2px;
+}
+
+.jvisa-form h2 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #122033;
+  border-color: #e6e9ef;
+}
+
+.jvisa-form h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  color: #122033;
+}
+
+.jvisa-form label {
+  font-weight: 500;
+}
+
+.jvisa-form input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='hidden']),
+.jvisa-form select,
+.jvisa-form textarea {
+  border-radius: 0.7rem;
+}
+
+.jvisa-form input:focus,
+.jvisa-form select:focus,
+.jvisa-form textarea:focus {
+  outline: none;
+  border-color: #0f6e6b;
+  box-shadow: 0 0 0 3px rgba(15, 110, 107, 0.16);
 }

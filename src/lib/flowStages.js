@@ -1,0 +1,183 @@
+/**
+ * Display-only map from the stored fill status onto the four stages
+ * applicants and agents actually move through. It does not write status.
+ */
+import { FILL_STATUS_META, resolveShownFillStatus } from '../../lib/applicantFillStatus.js'
+
+export const FLOW_STAGE_DEFS = [
+  {
+    id: 'filling',
+    label: 'מילוי',
+    title: 'מילוי השאלון',
+    description: 'המבקש או הסוכן ממלאים את השאלון בעברית.',
+  },
+  {
+    id: 'translation',
+    label: 'תרגום',
+    title: 'תרגום לאנגלית',
+    description: 'התשובות מתורגמות מעברית לאנגלית ונבדקות לפני השליחה.',
+  },
+  {
+    id: 'official',
+    label: 'מילוי רשמי',
+    title: 'מילוי באתר הרשמי',
+    description: 'הטופס DS-160 ממולא ומוגש באתר CEAC.',
+  },
+  {
+    id: 'monday',
+    label: 'Monday',
+    title: 'שליחה ל-Monday',
+    description: 'התוצאה נשמרת בכרטיס ב-monday.com.',
+  },
+]
+
+const OFFICIAL_ACTIVE = new Set([
+  'submitted_for_autofill',
+  'querying_request',
+  'starting_request',
+])
+
+function missingCountOf(record) {
+  if (record == null || record.missingCount == null || record.missingCount === '') return null
+  const count = Number(record.missingCount)
+  return Number.isFinite(count) ? count : null
+}
+
+function build(states, extra) {
+  const stages = FLOW_STAGE_DEFS.map((stage, index) => ({
+    ...stage,
+    state: states[index],
+  }))
+  return { stages, ...extra }
+}
+
+/**
+ * @param {object} [record]
+ * @param {{ hasTranslation?: boolean, focus?: 'translation-review' | 'guest' }} [options]
+ */
+export function describeApplicationFlow(record = {}, options = {}) {
+  const status = resolveShownFillStatus(record)
+  const hasTranslation = options.hasTranslation === true
+  const complete = record?.isComplete === true
+  const missingCount = missingCountOf(record)
+  const failureNote = status === 'finished_failure' ? String(record?.fillDetail || '').trim() : ''
+  const activeLabel = FILL_STATUS_META[status]?.label || ''
+
+  if (options.focus === 'guest') {
+    const waiting = (missingCount ?? 0) > 0
+    return build(
+      waiting ? ['current', 'upcoming', 'upcoming', 'upcoming'] : ['done', 'upcoming', 'upcoming', 'upcoming'],
+      {
+        status,
+        currentId: waiting ? 'filling' : null,
+        failed: false,
+        summary: waiting ? `נשארו ${missingCount} שדות` : 'הפרטים שביקשנו נשמרו',
+        nowTitle: 'מילוי השאלון',
+        nowDetail: waiting
+          ? 'מלאו את השדות למטה. אצלכם מופיע רק החלק שנשאר להשלים.'
+          : 'אפשר לעדכן את הפרטים ולשלוח שוב.',
+        nextText: 'התרגום, המילוי הרשמי והשליחה ל-Monday מטופלים אחר כך על ידי הסוכנות.',
+      },
+    )
+  }
+
+  if (options.focus === 'translation-review') {
+    return build(['done', 'current', 'upcoming', 'upcoming'], {
+      status,
+      currentId: 'translation',
+      failed: false,
+      summary: 'בדיקת תרגום',
+      nowTitle: 'תרגום לאנגלית',
+      nowDetail: 'בדקו את התרגום לפני שהוא נשלח למילוי הרשמי.',
+      nextText: 'אחרי האישור הבקשה עוברת למילוי ולהגשה באתר CEAC.',
+    })
+  }
+
+  const officialDone = status === 'finished_success' || status === 'sent_to_monday'
+  const mondayDone = status === 'sent_to_monday'
+  const officialActive = OFFICIAL_ACTIVE.has(status)
+  const officialFailed = status === 'finished_failure'
+
+  if (mondayDone) {
+    return build(['done', 'done', 'done', 'done'], {
+      status,
+      currentId: null,
+      failed: false,
+      summary: 'הושלם ונשלח ל-Monday',
+      nowTitle: 'כל ארבעת השלבים הושלמו',
+      nowDetail: 'הבקשה נשמרה ב-Monday.',
+      nextText: 'אין שלב פתוח.',
+    })
+  }
+
+  if (officialDone) {
+    return build(['done', 'done', 'done', 'current'], {
+      status,
+      currentId: 'monday',
+      failed: false,
+      summary: 'הוגש · ממתין ל-Monday',
+      nowTitle: 'שליחה ל-Monday',
+      nowDetail: 'הטופס הרשמי הוגש. הרשומה עדיין לא נשמרה ב-Monday.',
+      nextText: 'השלב הבא: שמירת התוצאה בכרטיס monday.com.',
+    })
+  }
+
+  if (officialFailed) {
+    return build(['done', 'done', 'failed', 'upcoming'], {
+      status,
+      currentId: 'official',
+      failed: true,
+      summary: failureNote ? `נכשל · ${failureNote}` : 'המילוי הרשמי נכשל',
+      nowTitle: 'מילוי באתר הרשמי',
+      nowDetail: failureNote || 'המילוי הרשמי נכשל לפני ההגשה.',
+      nextText: 'אפשר להריץ את המילוי הרשמי שוב מאותו תרגום.',
+    })
+  }
+
+  if (officialActive) {
+    return build(['done', 'done', 'current', 'upcoming'], {
+      status,
+      currentId: 'official',
+      failed: false,
+      summary: activeLabel || 'מילוי רשמי בתהליך',
+      nowTitle: 'מילוי באתר הרשמי',
+      nowDetail: activeLabel,
+      nextText: 'השלב הבא: שליחה ל-Monday כשההגשה מסתיימת.',
+    })
+  }
+
+  if (hasTranslation) {
+    return build(['done', 'done', 'current', 'upcoming'], {
+      status,
+      currentId: 'official',
+      failed: false,
+      summary: 'התרגום מוכן לשליחה',
+      nowTitle: 'מילוי באתר הרשמי',
+      nowDetail: 'התרגום מוכן. נשאר לאשר אותו ולשלוח למילוי באתר CEAC.',
+      nextText: 'השלב הבא: שליחה ל-Monday אחרי ההגשה.',
+    })
+  }
+
+  if (complete) {
+    return build(['done', 'current', 'upcoming', 'upcoming'], {
+      status,
+      currentId: 'translation',
+      failed: false,
+      summary: 'מוכן לתרגום',
+      nowTitle: 'תרגום לאנגלית',
+      nowDetail: 'השאלון מלא. השליחה מתרגמת את התשובות ובודקת אותן.',
+      nextText: 'השלב הבא: מילוי והגשה באתר הרשמי.',
+    })
+  }
+
+  const missingText = missingCount > 0 ? `חסרים ${missingCount} שדות` : ''
+  return build(['current', 'upcoming', 'upcoming', 'upcoming'], {
+    status,
+    currentId: 'filling',
+    failed: false,
+    summary: missingText ? `מילוי השאלון · ${missingText}` : 'מילוי השאלון',
+    nowTitle: 'מילוי השאלון',
+    nowDetail: missingText ? `${missingText} חובה.` : 'השלימו את פרטי המבקש.',
+    nextText: 'השלב הבא: תרגום התשובות מעברית לאנגלית.',
+  })
+}
