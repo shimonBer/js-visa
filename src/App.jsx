@@ -261,7 +261,7 @@ export default function App() {
         </header>
         <div className="flex min-h-0 flex-1">
           <aside
-            className={`${formOpen ? 'hidden md:flex' : 'flex'} h-full min-h-0 w-full flex-col overflow-hidden border-line bg-white md:w-[26rem] md:shrink-0 md:border-e lg:w-[28rem]`}
+            className={`${formOpen ? 'hidden md:flex' : 'flex'} h-full min-h-0 w-full shrink-0 flex-col overflow-hidden border-line bg-white md:w-[26rem] md:max-w-[28rem] md:border-e lg:w-[28rem]`}
           >
             <FormLanding
               onNewForm={openNewForm}

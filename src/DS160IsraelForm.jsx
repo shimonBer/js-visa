@@ -906,6 +906,28 @@ function MissingFieldsPanel({ values }) {
   )
 }
 
+/** Scroll a questionnaire section to the top of the form pane, just under the sticky bar. */
+function scrollToFormSection(id) {
+  const section = document.getElementById(id)
+  if (!section) return
+  const scroller = section.closest('main')
+  if (!scroller) {
+    section.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    return
+  }
+  const sticky = scroller.querySelector('[data-form-sticky]')
+  const spacer = scroller.querySelector('[data-form-end]')
+  const offset = (sticky?.getBoundingClientRect().height || 0) + 12
+  if (spacer) spacer.style.height = '0px'
+  const top = section.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - offset
+  let max = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+  if (spacer && top > max) {
+    spacer.style.height = `${Math.ceil(top - max)}px`
+    max = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+  }
+  scroller.scrollTo({ top: Math.min(Math.max(0, top), max), behavior: 'smooth' })
+}
+
 /** Full-screen loading overlay with spinner and optional message. */
 function LoadingOverlay({ message }) {
   if (!message) return null
@@ -3555,7 +3577,7 @@ export default function DS160IsraelForm({
     : 'בקשה חדשה'
 
   return (
-    <div dir="rtl" className="min-h-full bg-paper pb-10 font-sans text-right lg:pl-56">
+    <div dir="rtl" className="bg-paper font-sans text-right lg:pl-56">
       <ErrorNotice message={activeFailure?.message || ''} onClose={() => activeFailure?.dismiss()} />
       <LoadingOverlay
         message={
@@ -3573,7 +3595,7 @@ export default function DS160IsraelForm({
       />
       <MissingFieldsPanel values={allFormValues} />
 
-      <div className="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">
+      <div data-form-sticky className="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-4xl flex-col gap-3 px-4 py-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
@@ -3676,7 +3698,7 @@ export default function DS160IsraelForm({
               <button
                 key={section.id}
                 type="button"
-                onClick={() => document.getElementById(section.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                onClick={() => scrollToFormSection(section.id)}
                 className="shrink-0 rounded-full border border-line bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
               >
                 {section.label}
@@ -3699,7 +3721,7 @@ export default function DS160IsraelForm({
             <button
               key={section.id}
               type="button"
-              onClick={() => document.getElementById(section.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              onClick={() => scrollToFormSection(section.id)}
               className="rounded-lg px-2 py-1.5 text-right text-[12px] font-medium text-slate-700 hover:bg-brand-soft hover:text-brand-dark"
             >
               {section.label}
@@ -3708,7 +3730,7 @@ export default function DS160IsraelForm({
         </div>
       </nav>
 
-      <div className="mx-auto mt-4 max-w-4xl overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
+      <div className="mx-auto mt-4 max-w-4xl rounded-2xl border border-line bg-white shadow-sm">
         <form
           onSubmit={(event) => {
             event.preventDefault()
@@ -6574,6 +6596,7 @@ export default function DS160IsraelForm({
           </div>
         </div>
       )}
+      <div data-form-end aria-hidden="true" />
     </div>
   )
 }

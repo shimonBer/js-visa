@@ -36,6 +36,10 @@ body {
   outline-offset: 2px;
 }
 
+.jvisa-form section[id] {
+  scroll-margin-top: 1rem;
+}
+
 .jvisa-form h2 {
   font-size: 1.125rem;
   font-weight: 600;
