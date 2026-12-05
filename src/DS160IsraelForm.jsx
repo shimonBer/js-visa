@@ -49,6 +49,7 @@ import { applicantFilePrefix } from './lib/translatedFileName.js'
 import { startGrokBotFill } from './lib/grokBotFill.js'
 import ApplicantStatusBadge from './ApplicantStatusBadge.jsx'
 import FlowPipeline from './FlowPipeline.jsx'
+import MondayLogo, { MondayText } from './MondayLogo.jsx'
 import { splitUsStayAddress } from '../lib/usStayAddress.js'
 import {
   fetchTranslationPdfBase64,
@@ -915,7 +916,9 @@ function LoadingOverlay({ message }) {
           <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
           <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
         </svg>
-        <p className="text-gray-800 font-semibold text-center text-sm leading-relaxed">{message}</p>
+        <p className="text-center text-sm font-semibold leading-relaxed text-gray-800">
+          {typeof message === 'string' ? <MondayText>{message}</MondayText> : message}
+        </p>
       </div>
     </div>
   )
@@ -3576,14 +3579,17 @@ export default function DS160IsraelForm({
                 <h1 className="truncate text-base font-semibold text-ink">{applicantName}</h1>
                 <ApplicantStatusBadge status={applicantStatus} detail={applicantDetail} />
                 <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ${
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ${
                     String(mondayItemIdWatch || '').trim()
                       ? 'bg-brand-soft text-brand-dark'
                       : 'bg-slate-100 text-slate-500'
                   }`}
                   title={String(mondayItemIdWatch || '').trim() ? 'מחובר ל-Monday' : 'לא מחובר ל-Monday'}
                 >
-                  {String(mondayItemIdWatch || '').trim() ? 'Monday' : 'ללא Monday'}
+                  {String(mondayItemIdWatch || '').trim()
+                    ? <MondayLogo size={13} />
+                    : <><span>ללא</span> <MondayLogo size={13} className="opacity-40" /></>}
+                  <span className="sr-only">{String(mondayItemIdWatch || '').trim() ? 'Monday' : 'ללא Monday'}</span>
                 </span>
                 {applicantStatus === 'finished_failure' && (
                   <button
@@ -6338,14 +6344,14 @@ export default function DS160IsraelForm({
                 דף האישור והטופס המלא שנשמרו ל-S3 אחרי מילוי CEAC. אפשר להוריד אותם מכאן.
               </p>
               {submittedPdfMonday.status === 'uploading' ? (
-                <p className="text-sm text-gray-500">מעלה את הקבצים לכרטיס ב-Monday…</p>
+                <p className="text-sm text-gray-500"><MondayText>מעלה את הקבצים לכרטיס ב-Monday…</MondayText></p>
               ) : null}
               {submittedPdfMonday.status === 'uploaded' ? (
-                <p className="text-sm text-green-700">הקבצים הועלו לכרטיס ב-Monday.</p>
+                <p className="text-sm text-green-700"><MondayText>הקבצים הועלו לכרטיס ב-Monday.</MondayText></p>
               ) : null}
               {submittedPdfMonday.status === 'not_found' ? (
                 <div className="flex flex-wrap items-center gap-2 text-sm text-red-600">
-                  <span>לא נמצא הלקוח ב-Monday — הקבצים לא הועלו.</span>
+                  <span><MondayText>לא נמצא הלקוח ב-Monday — הקבצים לא הועלו.</MondayText></span>
                   <button
                     type="button"
                     className="rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-600 hover:bg-white"
@@ -6360,7 +6366,7 @@ export default function DS160IsraelForm({
               ) : null}
               {submittedPdfMonday.status === 'error' ? (
                 <div className="flex flex-wrap items-center gap-2 text-sm text-red-600">
-                  <span>{submittedPdfMonday.message || 'העלאה ל-Monday נכשלה'}</span>
+                  <span><MondayText>{submittedPdfMonday.message || 'העלאה ל-Monday נכשלה'}</MondayText></span>
                   <button
                     type="button"
                     className="rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-600 hover:bg-white"

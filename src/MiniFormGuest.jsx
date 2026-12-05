@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import ErrorNotice from './ErrorNotice.jsx'
 import BrandMark from './BrandMark.jsx'
 import FlowPipeline from './FlowPipeline.jsx'
+import { MondayText } from './MondayLogo.jsx'
 import { toHebrewError } from './lib/hebrewError.js'
 
 /**
@@ -192,7 +193,7 @@ export default function MiniFormGuest({ guestToken }) {
           <BrandMark subtitle="" />
           <p className="text-xl font-semibold text-ink">הפרטים נשמרו</p>
           <p className="text-sm leading-6 text-slate-600">
-            תודה. הסוכנות תמשיך לתרגום, למילוי הרשמי ולשליחה ל-Monday.
+            <MondayText>תודה. הסוכנות תמשיך לתרגום, למילוי הרשמי ולשליחה ל-Monday.</MondayText>
           </p>
         </div>
       </div>

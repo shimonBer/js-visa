@@ -5,6 +5,7 @@ import { listFormBlobsFromApi, fetchFormBlobPayload, deleteFormFromCloud, fetchP
 import { startGrokBotFill } from './lib/grokBotFill.js'
 import { authHeaders } from './lib/auth.js'
 import FlowPipeline from './FlowPipeline.jsx'
+import MondayLogo, { MondayText } from './MondayLogo.jsx'
 import { assignGroupTab, buildFormRows, formsMatchingQuery } from './lib/leadGroups.js'
 
 function formatWhen(iso) {
@@ -297,12 +298,13 @@ export default function FormLanding({
             <span className="flex items-center justify-between gap-2">
               <span className="truncate font-semibold text-ink">{f.displayName}</span>
               <span
-                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none ${
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none ${
                   linkedMonday ? 'bg-brand-soft text-brand-dark' : 'bg-slate-100 text-slate-500'
                 }`}
                 title={linkedMonday ? 'מחובר ל-Monday' : 'לא מחובר ל-Monday'}
               >
-                {linkedMonday ? 'Monday' : 'ללא Monday'}
+                {linkedMonday ? <MondayLogo size={13} /> : <><span>ללא</span> <MondayLogo size={13} className="opacity-40" /></>}
+                <span className="sr-only">{linkedMonday ? 'Monday' : 'ללא Monday'}</span>
               </span>
             </span>
             <FlowPipeline variant="compact" record={f} />
@@ -398,7 +400,7 @@ export default function FormLanding({
         <div>
           <h1 className="text-lg font-semibold text-ink">בקשות</h1>
           <p className="mt-1 text-xs leading-5 text-slate-500">
-            כל בקשה מראה באיזה שלב היא נמצאת: מילוי, תרגום, מילוי רשמי, Monday.
+            כל בקשה מראה באיזה שלב היא נמצאת: מילוי, תרגום, מילוי רשמי, <MondayLogo size={12} className="align-[-2px]" /><span className="sr-only">Monday</span>.
           </p>
         </div>
 
@@ -474,7 +476,7 @@ export default function FormLanding({
           <div className="rounded-xl border border-dashed border-line px-4 py-10 text-center">
             <p className="text-sm font-semibold text-ink">עדיין אין בקשות</p>
             <p className="mx-auto mt-1 max-w-[16rem] text-sm leading-5 text-slate-500">
-              טופס חדש מתחיל בשלב המילוי. אחר כך מגיעים תרגום, מילוי רשמי ושליחה ל-Monday.
+              <MondayText>טופס חדש מתחיל בשלב המילוי. אחר כך מגיעים תרגום, מילוי רשמי ושליחה ל-Monday.</MondayText>
             </p>
           </div>
         )}
@@ -498,7 +500,7 @@ export default function FormLanding({
                       {row.surname || 'טפסים מקושרים'}
                     </p>
                     <p className="text-[11px] text-indigo-700">
-                      {row.mondaySent}/{row.members.length} נשלחו ל-Monday
+                      <MondayText>{`${row.mondaySent}/${row.members.length} נשלחו ל-Monday`}</MondayText>
                     </p>
                   </div>
                   <ul className="space-y-2">
