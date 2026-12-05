@@ -62,8 +62,8 @@ export default function OcrReviewDialog({ review, onApprove, onDiscard }) {
               <div key={row.key} className="rounded-lg border border-gray-200 p-3 space-y-2">
                 <p className="font-semibold text-gray-800">{row.label}</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm" dir="ltr">
-                  <div className="rounded bg-blue-50 p-2">
-                    <span className="block text-xs text-blue-600">OCR pass 1</span>
+                  <div className="rounded bg-brand-soft p-2">
+                    <span className="block text-xs text-brand">OCR pass 1</span>
                     <span className="font-mono break-all">{row.firstValue || '—'}</span>
                   </div>
                   <div className="rounded bg-purple-50 p-2">
@@ -99,7 +99,7 @@ export default function OcrReviewDialog({ review, onApprove, onDiscard }) {
             type="button"
             disabled={missingRequired}
             onClick={() => onApprove(values)}
-            className="rounded-md bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-md bg-brand px-4 py-2 font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
           >
             אשר והמשך
           </button>

@@ -188,7 +188,7 @@ export default function CopyFromFormPicker({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="הקלד שם…"
             autoComplete="off"
-            className="w-full rounded-md border border-gray-300 px-3 py-2 text-right focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+            className="w-full rounded-md border border-gray-300 px-3 py-2 text-right focus:border-brand focus:ring-1 focus:ring-brand"
             disabled={loading}
           />
         </div>
@@ -210,7 +210,7 @@ export default function CopyFromFormPicker({
                       type="button"
                       onClick={() => void handleSelectForm(f)}
                       className={`w-full text-right px-3 py-2.5 text-sm transition ${
-                        isActive ? 'bg-blue-50 text-blue-900 font-semibold' : 'hover:bg-gray-50 text-gray-800'
+                        isActive ? 'bg-brand-soft text-brand-dark font-semibold' : 'hover:bg-gray-50 text-gray-800'
                       }`}
                     >
                       {f.displayName || f.pathname}
@@ -241,7 +241,7 @@ export default function CopyFromFormPicker({
             type="button"
             disabled={!preview?.values || previewLoading}
             onClick={handleConfirmCopy}
-            className="px-4 py-2 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-4 py-2 bg-brand text-white font-semibold rounded-lg hover:bg-brand-dark transition disabled:opacity-50 disabled:cursor-not-allowed"
           >
             העתק לסעיף זה
           </button>

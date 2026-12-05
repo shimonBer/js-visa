@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import ErrorNotice from './ErrorNotice.jsx'
+import BrandMark from './BrandMark.jsx'
+import FlowPipeline from './FlowPipeline.jsx'
 import { toHebrewError } from './lib/hebrewError.js'
 
 /**
@@ -7,31 +9,31 @@ import { toHebrewError } from './lib/hebrewError.js'
  */
 function GuestField({ field, label, type, options, value, onChange, isFilled }) {
   const baseInput =
-    'w-full rounded-md border px-3 py-2 text-right focus:outline-none focus:ring-1 focus:ring-blue-500 ' +
-    (isFilled ? 'border-green-400 bg-green-50' : 'border-gray-300 focus:border-blue-500')
+    'w-full rounded-xl border bg-white px-3 py-2.5 text-right text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 ' +
+    (isFilled ? 'border-brand/40 bg-brand-soft' : 'border-line')
 
   const savedBadge = isFilled ? (
-    <span className="text-xs text-green-700 font-medium bg-green-100 px-2 py-0.5 rounded-full">
-      ✓ נשמר
+    <span className="rounded-full bg-brand-soft px-2 py-0.5 text-xs font-medium text-brand-dark">
+      נשמר
     </span>
   ) : null
 
   if (type === 'radio' && Array.isArray(options)) {
     return (
       <fieldset>
-        <legend className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-2">
+        <legend className="mb-2 flex items-center gap-2 text-sm font-medium text-slate-700">
           {label} {savedBadge}
         </legend>
         <div className="flex gap-4 flex-wrap">
           {options.map((opt) => (
-            <label key={opt} className="flex items-center gap-1.5 text-sm text-gray-800 cursor-pointer">
+            <label key={opt} className="flex cursor-pointer items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-sm text-ink has-[:checked]:border-brand has-[:checked]:bg-brand-soft">
               <input
                 type="radio"
                 name={field}
                 value={opt}
                 checked={value === opt}
                 onChange={(e) => onChange(e.target.value)}
-                className="accent-blue-600"
+                className="accent-brand"
               />
               {opt}
             </label>
@@ -44,7 +46,7 @@ function GuestField({ field, label, type, options, value, onChange, isFilled }) 
   if (type === 'select' && Array.isArray(options)) {
     return (
       <div>
-        <label className="flex items-center gap-2 text-sm font-medium text-gray-700 mb-1">
+        <label className="mb-1 flex items-center gap-2 text-sm font-medium text-slate-700">
           {label} {savedBadge}
         </label>
         <select value={value} onChange={(e) => onChange(e.target.value)} className={baseInput}>
@@ -60,7 +62,7 @@ function GuestField({ field, label, type, options, value, onChange, isFilled }) 
   if (type === 'textarea') {
     return (
       <div>
-        <label className="flex items-center gap-2 text-sm font-medium text-gray-700 mb-1">
+        <label className="mb-1 flex items-center gap-2 text-sm font-medium text-slate-700">
           {label} {savedBadge}
         </label>
         <textarea
@@ -75,7 +77,7 @@ function GuestField({ field, label, type, options, value, onChange, isFilled }) 
 
   return (
     <div>
-      <label className="flex items-center gap-2 text-sm font-medium text-gray-700 mb-1">
+      <label className="mb-1 flex items-center gap-2 text-sm font-medium text-slate-700">
         {label} {savedBadge}
       </label>
       <input
@@ -165,19 +167,19 @@ export default function MiniFormGuest({ guestToken }) {
 
   if (phase === 'loading') {
     return (
-      <div dir="rtl" className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <p className="text-gray-500 text-sm">טוען…</p>
+      <div dir="rtl" className="flex min-h-screen items-center justify-center bg-paper font-sans">
+        <p className="text-sm text-slate-500">טוען…</p>
       </div>
     )
   }
 
   if (phase === 'error') {
     return (
-      <div dir="rtl" className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
-        <div className="max-w-sm w-full bg-white shadow-lg rounded-xl p-8 text-center space-y-3">
-          <p className="text-2xl">⚠️</p>
-          <p className="font-semibold text-gray-800">הקישור אינו תקף</p>
-          <p className="text-sm text-gray-500">{toHebrewError(loadError)}</p>
+      <div dir="rtl" className="flex min-h-screen items-center justify-center bg-paper px-4 font-sans">
+        <div className="w-full max-w-sm space-y-3 rounded-2xl border border-line bg-white p-8 text-center">
+          <BrandMark subtitle="" />
+          <p className="font-semibold text-ink">הקישור אינו תקף</p>
+          <p className="text-sm text-slate-500">{toHebrewError(loadError)}</p>
         </div>
       </div>
     )
@@ -185,12 +187,12 @@ export default function MiniFormGuest({ guestToken }) {
 
   if (phase === 'success') {
     return (
-      <div dir="rtl" className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
-        <div className="max-w-sm w-full bg-white shadow-lg rounded-xl p-8 text-center space-y-3">
-          <p className="text-4xl">✅</p>
-          <p className="text-xl font-bold text-gray-900">תודה!</p>
-          <p className="text-sm text-gray-600">
-            הפרטים נשמרו בהצלחה. הנציג שלך יוכל להמשיך את הגשת הבקשה.
+      <div dir="rtl" className="flex min-h-screen items-center justify-center bg-paper px-4 font-sans">
+        <div className="w-full max-w-sm space-y-3 rounded-2xl border border-line bg-white p-8 text-center">
+          <BrandMark subtitle="" />
+          <p className="text-xl font-semibold text-ink">הפרטים נשמרו</p>
+          <p className="text-sm leading-6 text-slate-600">
+            תודה. הסוכנות תמשיך לתרגום, למילוי הרשמי ולשליחה ל-Monday.
           </p>
         </div>
       </div>
@@ -203,24 +205,31 @@ export default function MiniFormGuest({ guestToken }) {
   const allDone = pendingCount === 0
 
   return (
-    <div dir="rtl" className="min-h-screen bg-gray-50 py-10 px-4 font-sans">
-      <div className="max-w-lg mx-auto bg-white shadow-xl rounded-xl p-8 space-y-6">
+    <div dir="rtl" className="min-h-screen bg-paper px-4 py-8 font-sans">
+      <div className="mx-auto max-w-lg space-y-6 rounded-2xl border border-line bg-white p-5 shadow-sm sm:p-8">
+        <BrandMark />
         <div>
-          <h1 className="text-xl font-bold text-gray-900">
+          <h1 className="text-xl font-semibold text-ink">
             השלמת פרטים — {formContext?.name}
           </h1>
-          <p className="mt-1 text-sm text-gray-500">
-            אנא מלא את השדות הנדרשים כדי שנוכל להגיש את בקשת הוויזה שלך.
+          <p className="mt-1 text-sm leading-6 text-slate-500">
+            זה שלב המילוי. מלאו את מה שנשאר כדי שהסוכנות תוכל להמשיך את בקשת הוויזה.
           </p>
+          <div className="mt-4">
+            <FlowPipeline
+              record={{ fillStatus: 'draft', missingCount: pendingCount }}
+              focus="guest"
+            />
+          </div>
           {guestFields.length > 0 && (
-            <div className="mt-3 flex gap-3 text-xs">
+            <div className="mt-3 flex flex-wrap gap-2 text-xs">
               {filledCount > 0 && (
-                <span className="bg-green-100 text-green-700 px-2 py-1 rounded-full font-medium">
-                  ✓ {filledCount} שדות נשמרו
+                <span className="rounded-full bg-brand-soft px-2 py-1 font-medium text-brand-dark">
+                  {filledCount} שדות נשמרו
                 </span>
               )}
               {pendingCount > 0 && (
-                <span className="bg-orange-100 text-orange-700 px-2 py-1 rounded-full font-medium">
+                <span className="rounded-full bg-amber-50 px-2 py-1 font-medium text-amber-800">
                   {pendingCount} שדות ממתינים
                 </span>
               )}
@@ -229,13 +238,13 @@ export default function MiniFormGuest({ guestToken }) {
         </div>
 
         {allDone ? (
-          <p className="text-green-700 text-sm bg-green-50 border border-green-200 rounded-md px-3 py-2">
-            כל הפרטים שהתבקשת למלא כבר נשמרו. תוכל לעדכן אותם ולשלוח שוב אם תרצה.
+          <p className="rounded-xl border border-brand/20 bg-brand-soft px-3 py-2 text-sm text-brand-dark">
+            כל הפרטים שהתבקשת למלא כבר נשמרו. אפשר לעדכן אותם ולשלוח שוב.
           </p>
         ) : null}
 
         {guestFields.length === 0 ? (
-          <p className="text-gray-500 text-sm">אין שדות להשלמה.</p>
+          <p className="text-sm text-slate-500">אין שדות להשלמה.</p>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-5">
             {guestFields.map((f) => (
@@ -256,7 +265,7 @@ export default function MiniFormGuest({ guestToken }) {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full py-3 px-4 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 transition disabled:opacity-50"
+              className="w-full rounded-xl bg-brand px-4 py-3 font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
             >
               {isSubmitting ? 'שולח…' : allDone ? 'עדכן פרטים' : 'שלח פרטים'}
             </button>

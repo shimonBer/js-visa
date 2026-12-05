@@ -154,7 +154,7 @@ export default function SessionExpiryGuard({ onExpiredLogout }) {
                 required
                 autoComplete="current-password"
                 placeholder="הכנס סיסמה"
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-right focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:opacity-50"
+                className="w-full rounded-md border border-gray-300 px-3 py-2 text-right focus:border-brand focus:ring-1 focus:ring-brand disabled:opacity-50"
               />
             </div>
             <ErrorNotice message={loginError} onClose={() => setLoginError('')} />

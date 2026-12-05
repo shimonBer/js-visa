@@ -35,9 +35,8 @@ export default function CopyFromFormButton({
           setNotice('')
           setOpen(true)
         }}
-        className="shrink-0 inline-flex items-center gap-1.5 text-xs font-semibold text-teal-800 border border-teal-600 bg-teal-50 px-2.5 py-1.5 rounded-md hover:bg-teal-100 transition"
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-paper"
       >
-        <span aria-hidden>📋</span>
         העתק מטופס אחר
       </button>
       {notice && (
