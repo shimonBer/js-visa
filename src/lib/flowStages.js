@@ -1,8 +1,13 @@
 /**
- * Display-only map from the stored fill status onto the four stages
+ * Display-only map from the stored fill status onto the stages
  * applicants and agents actually move through. It does not write status.
+ *
+ * US Sign-up stays disabled until SIGNUP_STAGE_ACTIVE is turned on.
  */
 import { FILL_STATUS_META, resolveShownFillStatus } from '../../lib/applicantFillStatus.js'
+
+/** Live sign-up status does not move this stage while this is false. */
+export const SIGNUP_STAGE_ACTIVE = false
 
 export const FLOW_STAGE_DEFS = [
   {
@@ -29,6 +34,13 @@ export const FLOW_STAGE_DEFS = [
     title: 'שליחה',
     description: 'התוצאה נשמרת בכרטיס.',
   },
+  {
+    id: 'signup',
+    label: 'US Sign-up',
+    title: 'US Sign-up',
+    description: 'הרשמה לאתר הוויזה. השלב כבוי עד שיופעל.',
+    disabled: !SIGNUP_STAGE_ACTIVE,
+  },
 ]
 
 const OFFICIAL_ACTIVE = new Set([
@@ -54,10 +66,13 @@ function mondayWasSent(record, status) {
 }
 
 function build(states, extra) {
-  const stages = FLOW_STAGE_DEFS.map((stage, index) => ({
-    ...stage,
-    state: states[index],
-  }))
+  let cursor = 0
+  const stages = FLOW_STAGE_DEFS.map((stage) => {
+    if (stage.disabled) return { ...stage, state: 'disabled' }
+    const state = states[cursor]
+    cursor += 1
+    return { ...stage, state }
+  })
   return { stages, ...extra }
 }
 

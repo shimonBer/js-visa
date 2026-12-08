@@ -413,9 +413,6 @@ export default function FormLanding({
       <div className="shrink-0 space-y-3 border-b border-line p-4">
         <div>
           <h1 className="text-lg font-semibold text-ink">בקשות</h1>
-          <p className="mt-1 text-xs leading-5 text-slate-500">
-            כל בקשה מראה באיזה שלב היא נמצאת.
-          </p>
         </div>
 
         <button

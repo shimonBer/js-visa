@@ -295,19 +295,22 @@ export default function App() {
                   <p className="text-xs font-semibold tracking-wide text-brand">איך בקשה מתקדמת</p>
                   <h2 className="mt-1 text-2xl font-semibold text-ink">בחרו בקשה כדי לראות איפה היא עומדת</h2>
                   <p className="mt-2 text-sm leading-6 text-slate-600">
-                    כל בקשה עוברת ארבעה שלבים. הרשימה מימין מראה מה כבר נעשה ומה השלב הבא.
+                    כל בקשה עוברת ארבעה שלבים פעילים. US Sign-up מוצג וכבוי עד שיופעל. הרשימה מימין מראה מה כבר נעשה ומה השלב הבא.
                   </p>
                 </div>
                 <ol className="space-y-3">
                   {FLOW_STAGE_DEFS.map((stage, index) => (
-                    <li key={stage.id} className="flex items-start gap-3 rounded-2xl border border-line bg-white px-4 py-3">
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-semibold text-brand">
-                        {index + 1}
+                    <li key={stage.id} className={`flex items-start gap-3 rounded-2xl border border-line bg-white px-4 py-3 ${stage.disabled ? 'opacity-60' : ''}`}>
+                      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                        stage.disabled ? 'bg-slate-100 text-slate-400' : 'bg-brand-soft text-brand'
+                      }`}>
+                        {stage.disabled ? '–' : index + 1}
                       </span>
                       <span>
                         <span className="flex items-center gap-1 text-sm font-semibold text-ink">
                           {stage.id === 'monday' ? <MondayLogo size={14} /> : null}
                           {stage.title}
+                          {stage.disabled ? <span className="text-xs font-medium text-slate-400">כבוי</span> : null}
                         </span>
                         <span className="mt-0.5 block text-sm leading-5 text-slate-600">{stage.description}</span>
                       </span>

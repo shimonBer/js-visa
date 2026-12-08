@@ -6,6 +6,7 @@ const STATE_LABEL = {
   current: 'עכשיו',
   upcoming: 'בהמשך',
   failed: 'נכשל',
+  disabled: 'כבוי',
 }
 
 const BAR = {
@@ -13,6 +14,7 @@ const BAR = {
   current: 'bg-amber-500',
   upcoming: 'bg-slate-200',
   failed: 'bg-red-500',
+  disabled: 'bg-slate-100 ring-1 ring-inset ring-slate-300',
 }
 
 function StepMark({ index, state }) {
@@ -25,6 +27,9 @@ function StepMark({ index, state }) {
   }
   if (state === 'current') {
     return <span className={`${base} bg-white text-brand ring-2 ring-brand`}>{index}</span>
+  }
+  if (state === 'disabled') {
+    return <span className={`${base} bg-slate-50 text-slate-300 ring-1 ring-slate-200`}>–</span>
   }
   return <span className={`${base} bg-slate-100 text-slate-400 ring-1 ring-slate-200`}>{index}</span>
 }
@@ -46,6 +51,7 @@ export default function FlowPipeline({
               key={stage.id}
               className="min-w-0 flex-1"
               aria-current={stage.state === 'current' ? 'step' : undefined}
+              aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
               title={`${stage.title}: ${STATE_LABEL[stage.state]}`}
             >
               <span className={`block h-1.5 rounded-full ${BAR[stage.state]}`} />
@@ -60,18 +66,19 @@ export default function FlowPipeline({
 
   return (
     <div data-flow-pipeline="full" className="min-w-0">
-      <ol className="grid grid-cols-4 gap-1" aria-label="שלבי הבקשה">
+      <ol className="grid grid-cols-5 gap-1" aria-label="שלבי הבקשה">
         {flow.stages.map((stage, index) => (
           <li
             key={stage.id}
-            className="min-w-0 text-center"
+            className={`min-w-0 text-center ${stage.state === 'disabled' ? 'opacity-60' : ''}`}
             aria-current={stage.state === 'current' ? 'step' : undefined}
+            aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
           >
             <div className="flex justify-center">
               <StepMark index={index + 1} state={stage.state} />
             </div>
             <p className={`mt-1 flex items-center justify-center text-xs font-semibold leading-tight ${
-              stage.state === 'upcoming' ? 'text-slate-400' : 'text-ink'
+              stage.state === 'upcoming' || stage.state === 'disabled' ? 'text-slate-400' : 'text-ink'
             }`}>
               {stage.id === 'monday'
                 ? (
@@ -80,7 +87,9 @@ export default function FlowPipeline({
                     <span>Monday</span>
                   </span>
                 )
-                : stage.label}
+                : stage.id === 'signup'
+                  ? <span dir="ltr">{stage.label}</span>
+                  : stage.label}
             </p>
             <p className={`text-[11px] leading-tight ${
               stage.state === 'failed' ? 'text-red-600' : 'text-slate-500'
