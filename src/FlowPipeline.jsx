@@ -90,15 +90,6 @@ export default function FlowPipeline({
           </li>
         ))}
       </ol>
-      <div className={`mt-3 rounded-xl px-3 py-2.5 ${flow.failed ? 'bg-red-50' : 'bg-paper'}`}>
-        <p className="text-sm font-semibold text-ink"><MondayText>{flow.nowTitle}</MondayText></p>
-        {flow.nowDetail ? (
-          <p className="mt-0.5 text-sm leading-5 text-slate-700"><MondayText>{flow.nowDetail}</MondayText></p>
-        ) : null}
-        {flow.nextText ? (
-          <p className="mt-1 text-xs leading-5 text-slate-500"><MondayText>{flow.nextText}</MondayText></p>
-        ) : null}
-      </div>
     </div>
   )
 }
