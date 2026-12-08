@@ -7,6 +7,7 @@ import {
   DS160_SECURITY_QUESTION,
   verifyGrokCallbackToken,
   verifyGrokPayloadToken,
+  verifyGrokSignupStatusToken,
   verifyGrokStatusToken,
 } from '../lib/grokBotFill.js'
 
@@ -24,10 +25,40 @@ test('webhook post is a pointer and the stored document keeps the review', () =>
     now: 1_700_000_000_000,
   })
   assert.equal(built.ok, true)
-  assert.deepEqual(Object.keys(built.post).sort(), ['applicantName', 'formId', 'payloadToken', 'payloadUrl'])
+  assert.deepEqual(Object.keys(built.post).sort(), [
+    'applicantName',
+    'formId',
+    'payloadToken',
+    'payloadUrl',
+    'signupStatusUpdate',
+    'statusUpdate',
+  ])
   assert.equal(built.post.formId, 'form-1')
   assert.equal(built.post.applicantName, 'Nira Biton')
   assert.equal(built.post.payloadUrl, 'https://js-visa.vercel.app/api/upload?grok=payload&formId=form-1')
+  assert.deepEqual(Object.keys(built.post.statusUpdate).sort(), ['token', 'url'])
+  assert.equal(built.post.statusUpdate.url, 'https://js-visa.vercel.app/api/upload?grok=status')
+  assert.equal(built.post.signupStatusUpdate.url, 'https://js-visa.vercel.app/api/upload?grok=signup-status')
+  assert.equal(verifyGrokStatusToken(built.post.statusUpdate.token, {
+    secret: SECRET,
+    formId: 'form-1',
+    now: 1_700_000_000_000,
+  }).ok, true)
+  assert.equal(verifyGrokSignupStatusToken(built.post.signupStatusUpdate.token, {
+    secret: SECRET,
+    formId: 'form-1',
+    now: 1_700_000_000_000,
+  }).ok, true)
+  assert.equal(verifyGrokSignupStatusToken(built.post.statusUpdate.token, {
+    secret: SECRET,
+    formId: 'form-1',
+    now: 1_700_000_000_000,
+  }).ok, false)
+  assert.equal(verifyGrokStatusToken(built.post.signupStatusUpdate.token, {
+    secret: SECRET,
+    formId: 'form-1',
+    now: 1_700_000_000_000,
+  }).ok, false)
   assert.equal(JSON.stringify(built.post).includes('UNIQUE_REVIEW_MARKER'), false)
   assert.equal(JSON.stringify(built.post).includes(DS160_SECURITY_ANSWER), false)
   assert.equal(JSON.stringify(built.post).includes(SECRET), false)

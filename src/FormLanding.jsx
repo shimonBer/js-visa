@@ -122,10 +122,23 @@ export default function FormLanding({
         if (cancelled || !data?.statuses) return
         setForms((prev) => prev.map((form) => {
           const row = data.statuses[form.pathname]
-          if (!row?.fillStatus || (form.fillStatus === row.fillStatus && form.fillStatusAt === row.fillStatusAt)) {
-            return form
+          if (!row?.fillStatus) return form
+          const sameFill = form.fillStatus === row.fillStatus
+            && form.fillStatusAt === row.fillStatusAt
+            && (form.fillDetail || '') === (row.fillDetail || '')
+          const sameSignup = (form.signupStatus || '') === (row.signupStatus || '')
+            && (form.signupStatusAt || null) === (row.signupStatusAt || null)
+            && (form.signupDetail || '') === (row.signupDetail || '')
+          if (sameFill && sameSignup) return form
+          return {
+            ...form,
+            fillStatus: row.fillStatus,
+            fillStatusAt: row.fillStatusAt,
+            fillDetail: row.fillDetail || '',
+            signupStatus: row.signupStatus || '',
+            signupStatusAt: row.signupStatusAt || null,
+            signupDetail: row.signupDetail || '',
           }
-          return { ...form, fillStatus: row.fillStatus, fillStatusAt: row.fillStatusAt, fillDetail: row.fillDetail || '' }
         }))
       } catch {
         /* keep the last list */

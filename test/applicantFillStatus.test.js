@@ -6,6 +6,7 @@ import {
   nextFillStatus,
   normalizeFillStatus,
   resolveShownFillStatus,
+  signupStatusFields,
 } from '../lib/applicantFillStatus.js'
 
 test('status names and aliases normalize', () => {
@@ -54,6 +55,16 @@ test('legacy CEAC stamp displays as a successful finish until a newer status is 
     resolveShownFillStatus({ ds160FilledAt: '2026-01-01T00:00:00.000Z', fillStatus: 'sent_to_monday' }),
     'sent_to_monday',
   )
+})
+
+test('sign-up status is stored apart from the DS-160 status', () => {
+  assert.deepEqual(signupStatusFields({ fillStatus: 'starting_request', signupStatus: 'finished_failure', signupDetail: 'portal down', signupStatusAt: 't' }), {
+    signupStatus: 'finished_failure',
+    signupStatusAt: 't',
+    signupDetail: 'portal down',
+  })
+  assert.equal(signupStatusFields({ signupStatus: 'draft' }).signupStatus, '')
+  assert.equal(signupStatusFields({ signupStatus: 'finished_success', signupDetail: 'ignore' }).signupDetail, '')
 })
 
 test('saving a form does not wipe a later status', () => {

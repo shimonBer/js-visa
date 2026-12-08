@@ -1,4 +1,4 @@
-import { FILL_STATUS_META, resolveShownFillStatus } from '../lib/applicantFillStatus.js'
+import { FILL_STATUS_META, normalizeFillStatus, resolveShownFillStatus } from '../lib/applicantFillStatus.js'
 import { MondayText } from './MondayLogo.jsx'
 
 const TONE = {
@@ -11,17 +11,45 @@ const TONE = {
   sent_to_monday: 'bg-brand-soft text-brand-dark',
 }
 
-export default function ApplicantStatusBadge({ status, record, detail = '' }) {
-  const id = resolveShownFillStatus(record || { fillStatus: status })
+function StatusChip({ id, detail, children }) {
   const meta = FILL_STATUS_META[id] || FILL_STATUS_META.draft
-  const note = String(detail || record?.fillDetail || '').trim()
-
+  const note = String(detail || '').trim()
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ${TONE[id] || TONE.draft}`}
+      className={`inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ${TONE[id] || TONE.draft}`}
       title={note || meta.label}
     >
-      <span><MondayText logoSize={12}>{meta.label}</MondayText></span>
+      {children}
+    </span>
+  )
+}
+
+export default function ApplicantStatusBadge({
+  status,
+  record,
+  detail = '',
+  signupStatus = '',
+  signupDetail = '',
+}) {
+  const source = record || { fillStatus: status }
+  const id = resolveShownFillStatus(source)
+  const meta = FILL_STATUS_META[id] || FILL_STATUS_META.draft
+  const note = String(detail || source.fillDetail || '').trim()
+  const signupId = normalizeFillStatus(source.signupStatus || signupStatus)
+  const signupMeta = signupId ? FILL_STATUS_META[signupId] : null
+  const signupNote = String(signupDetail || source.signupDetail || '').trim()
+
+  return (
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
+      <StatusChip id={id} detail={note}>
+        <MondayText logoSize={12}>{meta.label}</MondayText>
+      </StatusChip>
+      {signupMeta ? (
+        <StatusChip id={signupId} detail={signupNote}>
+          <span>US Sign-up</span>
+          <MondayText logoSize={12}>{signupMeta.label}</MondayText>
+        </StatusChip>
+      ) : null}
     </span>
   )
 }

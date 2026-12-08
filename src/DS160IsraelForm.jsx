@@ -1497,8 +1497,11 @@ export default function DS160IsraelForm({
   const mondayPdfAttemptRef = useRef('')
   const [applicantStatus, setApplicantStatusState] = useState('draft')
   const [applicantDetail, setApplicantDetail] = useState('')
+  const [signupStatus, setSignupStatus] = useState('')
+  const [signupDetail, setSignupDetail] = useState('')
   const [rerunBusy, setRerunBusy] = useState(false)
   const applicantStatusAtRef = useRef('')
+  const signupStatusAtRef = useRef('')
 
   function applyApplicantStatus(next, at, detail = '') {
     const status = String(next || '').trim()
@@ -1509,6 +1512,15 @@ export default function DS160IsraelForm({
     setApplicantDetail(status === 'finished_failure' ? String(detail || '') : '')
   }
 
+  function applySignupStatus(next, at, detail = '') {
+    const status = String(next || '').trim()
+    if (!status) return
+    if (at && signupStatusAtRef.current && String(at) < signupStatusAtRef.current) return
+    if (at) signupStatusAtRef.current = String(at)
+    setSignupStatus(status)
+    setSignupDetail(status === 'finished_failure' ? String(detail || '') : '')
+  }
+
   useEffect(() => {
     const formKey = formUUIDRef.current || storageFormId
     if (!formKey || formKey === 'incomplete') return undefined
@@ -1516,7 +1528,10 @@ export default function DS160IsraelForm({
     async function tick() {
       try {
         const row = await fetchFillStatus(formKey)
-        if (!cancelled && row?.fillStatus) applyApplicantStatus(row.fillStatus, row.fillStatusAt, row.fillDetail)
+        if (!cancelled && row?.fillStatus) {
+          applyApplicantStatus(row.fillStatus, row.fillStatusAt, row.fillDetail)
+          applySignupStatus(row.signupStatus, row.signupStatusAt, row.signupDetail)
+        }
       } catch {
         /* status poll is best-effort */
       }
@@ -3601,7 +3616,12 @@ export default function DS160IsraelForm({
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <h1 className="truncate text-base font-semibold text-ink">{applicantName}</h1>
-                <ApplicantStatusBadge status={applicantStatus} detail={applicantDetail} />
+                <ApplicantStatusBadge
+                  status={applicantStatus}
+                  detail={applicantDetail}
+                  signupStatus={signupStatus}
+                  signupDetail={signupDetail}
+                />
                 <span
                   className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ${
                     String(mondayItemIdWatch || '').trim()

@@ -1,6 +1,6 @@
 import { put, list, get } from '@vercel/blob'
 import { verifyRequest } from '../lib/verifyToken.js'
-import { fillStatusOnSave, normalizeFillStatus } from '../lib/applicantFillStatus.js'
+import { fillStatusOnSave, normalizeFillStatus, signupStatusFields } from '../lib/applicantFillStatus.js'
 import {
   pipelineSnapshot,
   readApplicantFillStatus,
@@ -394,6 +394,7 @@ export default async function handler(req, res) {
           fillStatus: status ? fillStatusOnSave(status).fillStatus : 'draft',
           fillStatusAt: status?.fillStatusAt ?? null,
           fillDetail: status ? fillStatusOnSave(status).fillDetail : '',
+          ...signupStatusFields(status),
           parentId: typeof status?.parentId === 'string' ? status.parentId : '',
           createdAt: status?.createdAt ?? null,
           updatedAt: resolveUpdatedAt(status, { uploadedAt: f.uploadedAt }),
@@ -483,6 +484,7 @@ export default async function handler(req, res) {
             fillStatus: kept.fillStatus,
             fillStatusAt: kept.fillStatusAt || nowIso,
             fillDetail: kept.fillDetail,
+            ...signupStatusFields(prev),
           }
         })(),
         parentId: storedParentId(formData),
