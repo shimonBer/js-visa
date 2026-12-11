@@ -21,7 +21,10 @@ import { put, list, get } from '@vercel/blob'
 import { verifyRequest } from '../lib/verifyToken.js'
 import { findStaffUser, verifyPassword } from '../lib/staffAuth.js'
 import { calculateCompleteness } from '../src/lib/formCompleteness.js'
-import { resolveCreatedAt } from '../lib/formTimestamps.js'
+import { resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
+import { fillStatusOnSave, signupStatusFields } from '../lib/applicantFillStatus.js'
+import { mondayIndexFields } from '../lib/mondayFormLink.js'
+import { mergeGuestPayload } from '../lib/guestFormSave.js'
 
 function buildToken(userId, isAdmin) {
   const secret = process.env.JWT_SECRET
@@ -197,6 +200,61 @@ export default async function handler(req, res) {
       return res.status(200).json({ guestLink, guestToken: newToken })
     }
 
+    // ── POST ?action=save  (guest token, full questionnaire) ──────────────
+    if (req.method === 'POST' && action === 'save') {
+      const body = await readBodyJson(req)
+      const saveToken = typeof body.token === 'string' ? body.token.trim() : ''
+      if (!saveToken) return res.status(400).json({ error: 'חסר קישור' })
+      const found = await findPathnameByToken(saveToken, token)
+      if (!found) return res.status(404).json({ error: 'קישור לא תקף' })
+      const stored = await readBlob(found.pathname, token)
+      if (!stored) return res.status(404).json({ error: 'הטופס לא נמצא' })
+      if (!body.payload || typeof body.payload !== 'object') {
+        return res.status(400).json({ error: 'חסרים נתוני הטופס' })
+      }
+
+      const merged = mergeGuestPayload(stored, body.payload)
+      const formData = merged.data && typeof merged.data === 'object' ? merged.data : {}
+      const completeness = calculateCompleteness(formData)
+      const nowIso = new Date().toISOString()
+      const statusIndex = await readStatusIndex(token)
+      const prev = statusIndex[found.pathname] || {}
+      const createdAt = resolveCreatedAt(prev, stored, nowIso)
+      const updated = { ...merged, completeness, createdAt, updatedAt: nowIso }
+      await put(found.pathname, JSON.stringify(updated), {
+        access: 'private',
+        token,
+        contentType: 'application/json',
+        allowOverwrite: true,
+      })
+      const kept = fillStatusOnSave(prev)
+      statusIndex[found.pathname] = {
+        ...prev,
+        isComplete: completeness.isComplete,
+        missingCount: completeness.missingFields.length,
+        guestToken: saveToken,
+        completedAt: completeness.isComplete ? (prev.completedAt || nowIso) : null,
+        mondayItemId: typeof formData.mondayItemId === 'string' && formData.mondayItemId.trim()
+          ? formData.mondayItemId.trim()
+          : (prev.mondayItemId || null),
+        ...mondayIndexFields(formData, prev),
+        fillStatus: kept.fillStatus,
+        fillStatusAt: kept.fillStatusAt || nowIso,
+        fillDetail: kept.fillDetail,
+        ...signupStatusFields(prev),
+        parentId: String(formData.parentId || '').trim().slice(0, 80),
+        createdAt,
+        updatedAt: resolveUpdatedAt(prev, { uploadedAt: nowIso }),
+      }
+      await writeStatusIndex(token, statusIndex)
+      return res.status(200).json({
+        ok: true,
+        pathname: found.pathname,
+        isComplete: completeness.isComplete,
+        missingCount: completeness.missingFields.length,
+      })
+    }
+
     // ── GET ?token=xxx ────────────────────────────────────────────────────
     if (req.method === 'GET' && guestToken) {
       const found = await findPathnameByToken(guestToken, token)
@@ -228,6 +286,8 @@ export default async function handler(req, res) {
         formContext: { name: name || 'לקוח' },
         missingFields: currentMissing,
         guestFields,
+        pathname: found.pathname,
+        payload,
       })
     }
 

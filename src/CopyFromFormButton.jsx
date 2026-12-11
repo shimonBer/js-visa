@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { createContext, useContext, useState } from 'react'
 import CopyFromFormPicker from './CopyFromFormPicker.jsx'
 import { applySectionValues, COPYABLE_SECTIONS } from './lib/copyFromFormSections.js'
 
@@ -75,6 +75,22 @@ export default function CopyFromFormButton({
  *   wrapClassName?: string,
  * }} props
  */
+export const GuestModeContext = createContext(false)
+
+const GUEST_SECTION_HINTS = {
+  address: 'הכתובת שבה אתם גרים עכשיו. כתבו אותה כמו בחשבון או במכתב רשמי.',
+  contact: 'טלפון ודוא"ל שבהם אפשר להשיג אתכם. אלה הפרטים שייכנסו לבקשה.',
+  travel: 'לאן טסים, מתי, לכמה זמן, ומי משלם על הנסיעה.',
+  priorVisits: 'אם ביקרתם בארה"ב בעבר, ציינו את התאריכים. אם לא, סמנו שלא.',
+  usContact: 'אדם או ארגון בארה"ב שאפשר לפנות אליו לגבי הביקור. אם אין, סמנו שלא רלוונטי.',
+  family: 'פרטי בני משפחה כפי שהם מופיעים בתעודות. אם פרט לא ידוע, סמנו זאת במקום להשאיר ריק.',
+  employment: 'העבודה או הלימודים הנוכחיים. אם אתם לא עובדים, בחרו את המצב המתאים והשלימו את מה שמבקשים.',
+  education: 'מקומות הלימוד מאז תיכון, מהחדש לישן.',
+  security: 'ענו כן או לא לפי האמת. אם עניתם כן, הוסיפו הסבר קצר.',
+  social: 'אם יש לכם חשבון ברשת חברתית, ציינו את הפלטפורמה ואת שם המשתמש.',
+  interview: 'בחרו את השגרירות שבה תרצו להתראיין, אם מתבקש.',
+}
+
 export function SectionCopyHeader({
   as: Tag = 'h2',
   title,
@@ -86,25 +102,32 @@ export function SectionCopyHeader({
   onCopied,
   wrapClassName = '',
 }) {
+  const guestMode = useContext(GuestModeContext)
   const defaultTitleClass =
     Tag === 'h2'
       ? 'text-2xl font-bold text-gray-800'
       : Tag === 'h3'
         ? 'font-bold text-lg text-gray-800'
         : 'text-sm font-semibold text-gray-700'
+  const hint = guestMode ? GUEST_SECTION_HINTS[sectionId] : ''
 
   return (
-    <div
-      className={`flex items-start justify-between gap-3 ${Tag === 'h2' ? 'border-b pb-2' : ''} ${wrapClassName}`}
-    >
-      <Tag className={`${titleClassName || defaultTitleClass} pt-0.5`}>{title}</Tag>
-      <CopyFromFormButton
-        sectionId={sectionId}
-        setValue={setValue}
-        excludePathname={excludePathname}
-        excludeFormId={excludeFormId}
-        onCopied={onCopied}
-      />
+    <div className={wrapClassName}>
+      <div
+        className={`flex items-start justify-between gap-3 ${Tag === 'h2' ? 'border-b pb-2' : ''}`}
+      >
+        <Tag className={`${titleClassName || defaultTitleClass} pt-0.5`}>{title}</Tag>
+        {guestMode ? null : (
+          <CopyFromFormButton
+            sectionId={sectionId}
+            setValue={setValue}
+            excludePathname={excludePathname}
+            excludeFormId={excludeFormId}
+            onCopied={onCopied}
+          />
+        )}
+      </div>
+      {hint ? <p className="text-sm leading-6 text-slate-600">{hint}</p> : null}
     </div>
   )
 }

@@ -43,7 +43,7 @@ import {
 } from './lib/ds160SubmittedPdfs.js'
 import { sendPdfToMonday, searchMondayItem } from './lib/monday.js'
 import { mondayContactForMember } from '../lib/mondayTarget.js'
-import CopyFromFormButton, { SectionCopyHeader } from './CopyFromFormButton.jsx'
+import CopyFromFormButton, { GuestModeContext, SectionCopyHeader } from './CopyFromFormButton.jsx'
 import OcrReviewDialog from './OcrReviewDialog.jsx'
 import { compareOcrPasses, runTwoPassOcr } from './lib/ocrReview.js'
 import { applicantFilePrefix } from './lib/translatedFileName.js'
@@ -1132,6 +1132,8 @@ export default function DS160IsraelForm({
   initialParentName = '',
   onOpenFamilyMember = null,
   onAddLinkedForm = null,
+  guestMode = false,
+  guestToken = '',
 } = {}) {
   /** ISO date (YYYY-MM-DD) when this form session started; used for draft/S3 id, not user-editable. */
   const formStartedDateRef = useRef(new Date().toISOString().slice(0, 10))
@@ -1600,6 +1602,7 @@ export default function DS160IsraelForm({
   }
 
   useEffect(() => {
+    if (guestMode) return undefined
     const formKey = formUUIDRef.current || storageFormId
     if (!formKey || formKey === 'incomplete') return undefined
     let cancelled = false
@@ -1620,7 +1623,7 @@ export default function DS160IsraelForm({
       cancelled = true
       clearInterval(timer)
     }
-  }, [storageFormId])
+  }, [storageFormId, guestMode])
 
   const parentIdWatch = watch('parentId')
   const [familyMembers, setFamilyMembers] = useState([])
@@ -1641,7 +1644,7 @@ export default function DS160IsraelForm({
     const selfId = String(formUUID || '').trim()
     const parentId = String(parentIdWatch || '').trim()
     const groupId = parentId || selfId
-    if (!groupId) {
+    if (guestMode || !groupId) {
       setFamilyMembers([])
       return undefined
     }
@@ -2050,7 +2053,7 @@ export default function DS160IsraelForm({
 
   const onSaveDraft = async () => {
     const values = getValues()
-    if (!String(values.firstName || '').trim() || !String(values.lastName || '').trim()) {
+    if (!guestMode && (!String(values.firstName || '').trim() || !String(values.lastName || '').trim())) {
       setAsyncFlow({
         phase: 'error',
         message: 'יש למלא שם פרטי ושם משפחה בעברית כדי לשמור טיוטה.',
@@ -2058,17 +2061,32 @@ export default function DS160IsraelForm({
       return false
     }
     setAsyncFlow({ phase: 'working', message: '' })
+    const persistPayload = async (body) => {
+      if (!guestMode) return saveFormBlobPayload(body, loadedBlobKeyRef.current ?? undefined)
+      const res = await fetch('/api/guest-form?action=save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: guestToken, payload: body }),
+      })
+      const text = await res.text()
+      if (!res.ok) throw new Error(text.slice(0, 300) || 'השמירה נכשלה')
+      try {
+        return JSON.parse(text)
+      } catch {
+        return { ok: true }
+      }
+    }
     try {
       // Quick save: include already-known s3Documents so re-saves never wipe previous refs.
       const quickBody = buildN8nBody('draft', values, s3DocumentsRef.current)
-      saveFormDraftToBrowser(storageFormId, { lastEvent: 'draft', ...quickBody })
-      const blobResult = await saveFormBlobPayload(quickBody, loadedBlobKeyRef.current ?? undefined)
+      if (!guestMode) saveFormDraftToBrowser(storageFormId, { lastEvent: 'draft', ...quickBody })
+      const blobResult = await persistPayload(quickBody)
       // Store the pathname returned by the server so subsequent saves use the same key.
       if (blobResult?.pathname && typeof blobResult.pathname === 'string') {
         loadedBlobKeyRef.current = blobResult.pathname
       }
       lastSavedSnapshotRef.current = getSerializableSnapshot()
-      setAsyncFlow({ phase: 'idle', message: 'Saved successfully' })
+      setAsyncFlow({ phase: 'idle', message: guestMode ? 'הפרטים נשמרו' : 'Saved successfully' })
       window.dispatchEvent(new CustomEvent('ds160-forms-changed'))
       // S3 upload runs after the success message — failures are non-blocking.
       try {
@@ -2096,7 +2114,7 @@ export default function DS160IsraelForm({
             ...cleanSignaturesForFiles(values, uploads.map((item) => item.field)),
           }
           const fullBody = buildN8nBody('draft', values, s3DocumentsRef.current)
-          await saveFormBlobPayload(fullBody, loadedBlobKeyRef.current ?? undefined)
+          await persistPayload(fullBody)
         }
       } catch (s3Err) {
         setAsyncFlow({ phase: 'error', message: `שמירה הצליחה, אבל העלאת הקבצים נכשלה: ${s3Err?.message || 'שגיאה'}` })
@@ -2394,6 +2412,7 @@ export default function DS160IsraelForm({
   }
 
   useEffect(() => {
+    if (guestMode) return undefined
     const parentId = String(pdfParentId || '').trim()
     if (parentId) return undefined
     const phone = `${String(pdfPhoneCode || '')}${String(pdfPhoneNumber || '')}`.replace(/\D/g, '')
@@ -2420,6 +2439,7 @@ export default function DS160IsraelForm({
   }, [pdfPhoneCode, pdfPhoneNumber, pdfParentId, getValues, setValue])
 
   useEffect(() => {
+    if (guestMode) return undefined
     const parentId = String(pdfParentId || '').trim()
     if (!parentId) return undefined
     let cancelled = false
@@ -3671,8 +3691,9 @@ export default function DS160IsraelForm({
     { label: 'ביטחון', id: 'section-security' },
     { label: 'רשתות חברתיות', id: 'section-social' },
     { label: 'ראיון', id: 'section-interview' },
-    ...(submittedPdfs.length > 0 ? [{ label: 'קבצי DS-160', id: 'section-ds160-pdfs' }] : []),
+    ...(!guestMode && submittedPdfs.length > 0 ? [{ label: 'קבצי DS-160', id: 'section-ds160-pdfs' }] : []),
   ]
+  const [guestSent, setGuestSent] = useState(false)
   const formBarRef = useRef(null)
   const sectionNavRef = useRef(null)
   const [formBarHeight, setFormBarHeight] = useState(0)
@@ -3708,8 +3729,24 @@ export default function DS160IsraelForm({
   const applicantName = w.firstName || w.lastName
     ? `${w.firstName || ''} ${w.lastName || ''}`.trim()
     : 'בקשה חדשה'
+  const guestCanSubmit = validateForTranslation(allFormValues).size === 0
+
+  const submitGuestForm = async () => {
+    const missing = validateForTranslation(getValues())
+    setTranslationErrors(missing)
+    if (missing.size > 0) {
+      setAsyncFlow({
+        phase: 'error',
+        message: 'אי אפשר לשלוח עדיין. השדות החסרים מסומנים באדום. אפשר לשמור ולהמשיך אחר כך.',
+      })
+      return
+    }
+    const ok = await onSaveDraft()
+    if (ok) setGuestSent(true)
+  }
 
   return (
+    <GuestModeContext.Provider value={guestMode}>
     <div dir="rtl" className="bg-paper font-sans text-right">
       <ErrorNotice message={activeFailure?.message || ''} onClose={() => activeFailure?.dismiss()} />
       <LoadingOverlay
@@ -3733,14 +3770,15 @@ export default function DS160IsraelForm({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h1 className="truncate text-base font-semibold text-ink">{applicantName}</h1>
-                <ApplicantStatusBadge
+                <h1 className="truncate text-base font-semibold text-ink">{guestMode ? (applicantName === 'בקשה חדשה' ? 'השאלון שלי' : applicantName) : applicantName}</h1>
+                {guestMode ? null : <ApplicantStatusBadge
                   status={applicantStatus}
                   detail={applicantDetail}
                   signupStatus={signupStatus}
                   signupDetail={signupDetail}
                 />
-                <span
+                }
+                {guestMode ? null : <span
                   className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ${
                     String(mondayItemIdWatch || '').trim()
                       ? 'bg-brand-soft text-brand-dark'
@@ -3751,8 +3789,8 @@ export default function DS160IsraelForm({
                   {String(mondayItemIdWatch || '').trim()
                     ? <MondayText logoSize={12}>Monday</MondayText>
                     : <span className="inline-flex items-center gap-1">ללא <MondayText logoSize={12}>Monday</MondayText></span>}
-                </span>
-                {applicantStatus === 'finished_failure' && (
+                </span>}
+                {!guestMode && applicantStatus === 'finished_failure' && (
                   <button
                     type="button"
                     disabled={rerunBusy}
@@ -3764,12 +3802,12 @@ export default function DS160IsraelForm({
                   </button>
                 )}
               </div>
-              {linkedToParent && (
+              {!guestMode && linkedToParent && (
                 <p className="mt-1 inline-flex max-w-full truncate rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-900">
                   מקושר אל {parentLinkName || 'טופס אחר'}
                 </p>
               )}
-              {familyMembers.length > 1 && (
+              {!guestMode && familyMembers.length > 1 && (
                 <div className="mt-1 flex flex-wrap gap-1">
                   {familyMembers.map((member) => {
                     const current = member.pathname === initialBlobKey || member.formId === formUUID
@@ -3799,27 +3837,38 @@ export default function DS160IsraelForm({
                 disabled={
                   asyncFlow.phase === 'working' ||
                   translateUi.loading ||
-                  !String(w.firstName || '').trim() ||
-                  !String(w.lastName || '').trim()
+                  (!guestMode && (!String(w.firstName || '').trim() || !String(w.lastName || '').trim()))
                 }
                 title={
-                  !String(w.firstName || '').trim() || !String(w.lastName || '').trim()
+                  !guestMode && (!String(w.firstName || '').trim() || !String(w.lastName || '').trim())
                     ? 'יש למלא שם פרטי ושם משפחה כדי לשמור'
                     : undefined
                 }
                 className="rounded-lg border border-brand px-3 py-1.5 text-xs font-semibold text-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
               >
-                שמור טיוטה
+                {guestMode ? 'שמירה' : 'שמור טיוטה'}
               </button>
-              <button
-                type="button"
-                onClick={() => handleSubmitForAutofill()}
-                disabled={asyncFlow.phase === 'working' || translateUi.loading}
-                className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {translateUi.loading ? 'מתרגם…' : 'המשך לתרגום'}
-              </button>
-              {onExitToHome && (
+              {guestMode ? (
+                <button
+                  type="button"
+                  onClick={() => { void submitGuestForm() }}
+                  disabled={asyncFlow.phase === 'working' || !guestCanSubmit}
+                  title={guestCanSubmit ? undefined : 'אפשר לשלוח רק אחרי שכל שדות החובה מלאים'}
+                  className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  שליחה
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleSubmitForAutofill()}
+                  disabled={asyncFlow.phase === 'working' || translateUi.loading}
+                  className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {translateUi.loading ? 'מתרגם…' : 'המשך לתרגום'}
+                </button>
+              )}
+              {!guestMode && onExitToHome && (
                 <button
                   type="button"
                   onClick={() => { void onExitToHome() }}
@@ -3830,11 +3879,22 @@ export default function DS160IsraelForm({
               )}
             </div>
           </div>
-          <FlowPipeline
-            record={flowRecord}
-            hasTranslation={hasTranslation}
-            activeStage={translateUi.loading ? 'translation' : ''}
-          />
+          {guestMode ? (
+            <p className="text-sm leading-6 text-slate-600">
+              מלאו את השאלון בעברית. אפשר להעלות צילום של הדרכון ושל שאר המסמכים, והמערכת תנסה למלא מהם את הפרטים. שמרו בכל שלב. שליחה נפתחת רק כשלא חסרים שדות חובה.
+            </p>
+          ) : (
+            <FlowPipeline
+              record={flowRecord}
+              hasTranslation={hasTranslation}
+              activeStage={translateUi.loading ? 'translation' : ''}
+            />
+          )}
+          {guestMode && guestSent && (
+            <p className="rounded-xl border border-brand/20 bg-brand-soft px-3 py-2 text-sm text-brand-dark">
+              השאלון נשלח. אפשר עדיין לעדכן פרטים ולשמור שוב.
+            </p>
+          )}
           <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:hidden">
             {sectionNav.map((section) => (
               <button
@@ -3861,6 +3921,11 @@ export default function DS160IsraelForm({
 
           <section id="section-personal" className="space-y-4">
             <h2 className="text-2xl font-bold border-b pb-2 text-gray-800">שם הלקוח ומידע אישי</h2>
+            {guestMode && (
+              <p className="text-sm leading-6 text-slate-600">
+                מלאו את הפרטים כפי שהם מופיעים בדרכון. העלו צילום של הדרכון, והמערכת תזהה ממנו את השם באנגלית, תאריך הלידה ומספר הדרכון. בדקו שהשדות נכונים לפני שממשיכים.
+              </p>
+            )}
             <input type="hidden" {...register('parentId')} />
             <div className="space-y-6">
 
@@ -6054,6 +6119,11 @@ export default function DS160IsraelForm({
 
             {/* Q: Military service — repeatable */}
             <div id="section-military" className="scroll-mt-24">
+              {guestMode && (
+                <p className="mb-3 text-sm leading-6 text-slate-600">
+                  אם שירתתם בצבא, ציינו את התפקיד והתאריכים. אם לא, סמנו שלא.
+                </p>
+              )}
               <FormRadioGroup register={register} getFieldError={getFieldError}
                 label="האם שירתת בצבא?"
                 name="servedInMilitary"
@@ -6475,7 +6545,7 @@ export default function DS160IsraelForm({
           )}
 
           <section className="space-y-3">
-            <button
+            {!guestMode && <button
               type="button"
               disabled={!!linkedToParent || asyncFlow.phase === 'working' || translateUi.loading}
               title={linkedToParent ? 'טופס שמקושר לאחר לא יכול לקשר טופס חדש' : 'פתח טופס חדש שמקושר לטופס הזה'}
@@ -6484,10 +6554,10 @@ export default function DS160IsraelForm({
             >
               <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-indigo-600 text-xl font-bold leading-none text-white" aria-hidden>+</span>
               קשר טופס חדש
-            </button>
+            </button>}
           </section>
 
-          {submittedPdfs.length > 0 && (
+          {!guestMode && submittedPdfs.length > 0 && (
             <section id="section-ds160-pdfs" className="space-y-3 rounded-xl border border-teal-200 bg-teal-50/60 p-4">
               <h2 className="text-xl font-bold text-gray-800">קבצי DS-160 שהוגשו</h2>
               <p className="text-sm text-gray-600">
@@ -6589,22 +6659,33 @@ export default function DS160IsraelForm({
                 disabled={
                   asyncFlow.phase === 'working' ||
                   translateUi.loading ||
-                  !String(w.firstName || '').trim() ||
-                  !String(w.lastName || '').trim()
+                  (!guestMode && (!String(w.firstName || '').trim() || !String(w.lastName || '').trim()))
                 }
                 onClick={() => void onSaveDraft()}
                 className="rounded-xl border border-brand px-5 py-2 font-semibold text-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
               >
-                שמור טיוטה
+                {guestMode ? 'שמירה' : 'שמור טיוטה'}
               </button>
-              <button
-                type="button"
-                disabled={asyncFlow.phase === 'working' || translateUi.loading}
-                onClick={() => handleSubmitForAutofill()}
-                className="rounded-xl bg-brand px-5 py-2 font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {translateUi.loading ? 'מתרגם…' : 'המשך לתרגום'}
-              </button>
+              {guestMode ? (
+                <button
+                  type="button"
+                  disabled={asyncFlow.phase === 'working' || !guestCanSubmit}
+                  title={guestCanSubmit ? undefined : 'אפשר לשלוח רק אחרי שכל שדות החובה מלאים'}
+                  onClick={() => { void submitGuestForm() }}
+                  className="rounded-xl bg-brand px-5 py-2 font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  שליחה
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={asyncFlow.phase === 'working' || translateUi.loading}
+                  onClick={() => handleSubmitForAutofill()}
+                  className="rounded-xl bg-brand px-5 py-2 font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {translateUi.loading ? 'מתרגם…' : 'המשך לתרגום'}
+                </button>
+              )}
             </div>
           </div>
         </form>
@@ -6751,5 +6832,6 @@ export default function DS160IsraelForm({
         </div>
       )}
     </div>
+    </GuestModeContext.Provider>
   )
 }
