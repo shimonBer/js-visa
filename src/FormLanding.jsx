@@ -519,7 +519,7 @@ export default function FormLanding({
         </p>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
         {loading && <p className="text-sm text-slate-500">טוען בקשות…</p>}
         {notice && (
           <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">

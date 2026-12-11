@@ -948,8 +948,7 @@ function MissingFieldsPanel({ values }) {
   if (isComplete || missingFields.length === 0) return null
 
   function scrollToField(field) {
-    const el = document.getElementById(`field-${field}`)
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    scrollWithinForm(document.getElementById(`field-${field}`), 'center')
     setOpen(false)
   }
 
@@ -986,26 +985,25 @@ function MissingFieldsPanel({ values }) {
   )
 }
 
-/** Scroll a questionnaire section to the top of the form pane, just under the sticky bar. */
-function scrollToFormSection(id) {
-  const section = document.getElementById(id)
-  if (!section) return
-  const scroller = section.closest('main')
-  if (!scroller) {
-    section.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    return
-  }
+/** Scroll inside the form pane only. Does not move the request list or the window. */
+function scrollWithinForm(el, block) {
+  if (!el) return
+  const scroller = el.closest('main')
+  if (!scroller) return
   const sticky = scroller.querySelector('[data-form-sticky]')
-  const spacer = scroller.querySelector('[data-form-end]')
   const offset = (sticky?.getBoundingClientRect().height || 0) + 12
-  if (spacer) spacer.style.height = '0px'
-  const top = section.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - offset
-  let max = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
-  if (spacer && top > max) {
-    spacer.style.height = `${Math.ceil(top - max)}px`
-    max = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
-  }
+  const elRect = el.getBoundingClientRect()
+  const scrollerRect = scroller.getBoundingClientRect()
+  const elTop = elRect.top - scrollerRect.top + scroller.scrollTop
+  const top = block === 'center'
+    ? elTop - (scroller.clientHeight / 2) + (elRect.height / 2)
+    : elTop - offset
+  const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
   scroller.scrollTo({ top: Math.min(Math.max(0, top), max), behavior: 'smooth' })
+}
+
+function scrollToFormSection(id) {
+  scrollWithinForm(document.getElementById(id), 'start')
 }
 
 /** Full-screen loading overlay with spinner and optional message. */
@@ -1635,7 +1633,6 @@ export default function DS160IsraelForm({
     if (!linkedToParent) return undefined
     const timer = window.setTimeout(() => {
       document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' })
-      window.scrollTo({ top: 0, behavior: 'smooth' })
     }, 0)
     return () => window.clearTimeout(timer)
   }, [linkedToParent])
@@ -3170,7 +3167,7 @@ export default function DS160IsraelForm({
       setTranslateUi((state) => ({ ...state, loading: false, error: '' }))
       const firstField = [...missing][0]
       setTimeout(() => {
-        document.getElementById(`field-${firstField}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        scrollWithinForm(document.getElementById(`field-${firstField}`), 'center')
       }, 50)
       return
     }
@@ -3676,12 +3673,44 @@ export default function DS160IsraelForm({
     { label: 'ראיון', id: 'section-interview' },
     ...(submittedPdfs.length > 0 ? [{ label: 'קבצי DS-160', id: 'section-ds160-pdfs' }] : []),
   ]
+  const formBarRef = useRef(null)
+  const sectionNavRef = useRef(null)
+  const [formBarHeight, setFormBarHeight] = useState(0)
+
+  useLayoutEffect(() => {
+    const bar = formBarRef.current
+    if (!bar) return undefined
+    const update = () => setFormBarHeight(Math.ceil(bar.getBoundingClientRect().height))
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(bar)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    const nav = sectionNavRef.current
+    if (!nav) return undefined
+    function onWheel(event) {
+      const list = nav.querySelector('[data-section-nav]')
+      const delta = event.deltaY
+      if (!list || delta === 0) {
+        event.preventDefault()
+        return
+      }
+      const max = list.scrollHeight - list.clientHeight
+      const next = list.scrollTop + delta
+      if (max <= 1 || next < 0 || next > max) event.preventDefault()
+    }
+    nav.addEventListener('wheel', onWheel, { passive: false })
+    return () => nav.removeEventListener('wheel', onWheel)
+  }, [])
+
   const applicantName = w.firstName || w.lastName
     ? `${w.firstName || ''} ${w.lastName || ''}`.trim()
     : 'בקשה חדשה'
 
   return (
-    <div dir="rtl" className="bg-paper font-sans text-right lg:pl-56">
+    <div dir="rtl" className="bg-paper font-sans text-right">
       <ErrorNotice message={activeFailure?.message || ''} onClose={() => activeFailure?.dismiss()} />
       <LoadingOverlay
         message={
@@ -3699,7 +3728,7 @@ export default function DS160IsraelForm({
       />
       <MissingFieldsPanel values={allFormValues} />
 
-      <div data-form-sticky className="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">
+      <div ref={formBarRef} data-form-sticky className="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-4xl flex-col gap-3 px-4 py-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
@@ -3821,29 +3850,8 @@ export default function DS160IsraelForm({
         </div>
       </div>
 
-      <nav
-        className="fixed left-3 top-1/2 z-30 hidden max-h-[70vh] w-44 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-line bg-white lg:flex"
-        dir="rtl"
-        aria-label="ניווט סקשנים"
-      >
-        <div className="bg-ink px-3 py-2.5 text-white">
-          <p className="text-[11px] font-semibold tracking-wide">ניווט בשאלון</p>
-        </div>
-        <div className="flex max-h-[70vh] flex-col gap-0.5 overflow-y-auto p-1.5">
-          {sectionNav.map((section) => (
-            <button
-              key={section.id}
-              type="button"
-              onClick={() => scrollToFormSection(section.id)}
-              className="rounded-lg px-2 py-1.5 text-right text-[12px] font-medium text-slate-700 hover:bg-brand-soft hover:text-brand-dark"
-            >
-              {section.label}
-            </button>
-          ))}
-        </div>
-      </nav>
-
-      <div className="mx-auto mt-4 max-w-4xl rounded-2xl border border-line bg-white shadow-sm">
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_11rem] lg:items-start lg:gap-3 lg:px-3">
+      <div className="mx-auto mt-4 w-full min-w-0 max-w-4xl rounded-2xl border border-line bg-white shadow-sm">
         <form
           onSubmit={(event) => {
             event.preventDefault()
@@ -6601,6 +6609,33 @@ export default function DS160IsraelForm({
           </div>
         </form>
       </div>
+      <nav
+        ref={sectionNavRef}
+        style={{
+          top: formBarHeight + 12,
+          maxHeight: `calc(100dvh - 3.5rem - ${formBarHeight}px - 1.75rem)`,
+        }}
+        className="sticky z-30 mt-4 hidden w-full flex-col self-start overflow-hidden rounded-2xl border border-line bg-white shadow-sm lg:flex"
+        dir="rtl"
+        aria-label="ניווט סקשנים"
+      >
+        <div className="bg-ink px-3 py-2.5 text-white">
+          <p className="text-[11px] font-semibold tracking-wide">ניווט בשאלון</p>
+        </div>
+        <div data-section-nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5">
+          {sectionNav.map((section) => (
+            <button
+              key={section.id}
+              type="button"
+              onClick={() => scrollToFormSection(section.id)}
+              className="rounded-lg px-2 py-1.5 text-right text-[12px] font-medium text-slate-700 hover:bg-brand-soft hover:text-brand-dark"
+            >
+              {section.label}
+            </button>
+          ))}
+        </div>
+      </nav>
+      </div>
 
       {showExitConfirm && (
         <div
@@ -6715,7 +6750,6 @@ export default function DS160IsraelForm({
           </div>
         </div>
       )}
-      <div data-form-end aria-hidden="true" />
     </div>
   )
 }

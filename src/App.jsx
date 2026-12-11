@@ -228,6 +228,21 @@ export default function App() {
     return () => window.removeEventListener('popstate', handler)
   }, [])
 
+  useEffect(() => {
+    if (screen !== 'portal') return undefined
+    const html = document.documentElement
+    const { body } = document
+    const prevHtml = html.style.overflow
+    const prevBody = body.style.overflow
+    html.style.overflow = 'hidden'
+    body.style.overflow = 'hidden'
+    window.scrollTo(0, 0)
+    return () => {
+      html.style.overflow = prevHtml
+      body.style.overflow = prevBody
+    }
+  }, [screen])
+
   if (screen === 'loading') {
     return (
       <div dir="rtl" className="flex min-h-screen items-center justify-center bg-paper font-sans">
@@ -248,7 +263,7 @@ export default function App() {
     <>
       <ErrorNotice message={portalError} onClose={() => setPortalError('')} />
       <SessionExpiryGuard onExpiredLogout={handleLogout} />
-      <div dir="rtl" className="flex h-screen flex-col overflow-hidden bg-paper font-sans text-ink">
+      <div dir="rtl" className="flex h-dvh max-h-dvh flex-col overflow-hidden overscroll-none bg-paper font-sans text-ink">
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 bg-ink px-4 text-white">
           <BrandMark light />
           <button
@@ -261,7 +276,7 @@ export default function App() {
         </header>
         <div className="flex min-h-0 flex-1">
           <aside
-            className={`${formOpen ? 'hidden md:flex' : 'flex'} h-full min-h-0 w-full shrink-0 flex-col overflow-hidden border-line bg-white md:w-[26rem] md:max-w-[28rem] md:border-e lg:w-[28rem]`}
+            className={`${formOpen ? 'hidden md:flex' : 'flex'} h-full min-h-0 w-full shrink-0 flex-col overflow-hidden overscroll-contain border-line bg-white md:w-[26rem] md:max-w-[28rem] md:border-e lg:w-[28rem]`}
           >
             <FormLanding
               onNewForm={openNewForm}
@@ -270,7 +285,7 @@ export default function App() {
               onSaveBeforeLeave={saveBeforeLeave}
             />
           </aside>
-          <main className={`${formOpen ? 'block' : 'hidden md:block'} min-h-0 min-w-0 flex-1 overflow-y-auto`}>
+          <main className={`${formOpen ? 'block' : 'hidden md:block'} min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain`}>
             {openingPathname && !formOpen ? (
               <div className="flex min-h-[40vh] items-center justify-center text-sm text-slate-500">
                 טוען טופס…
