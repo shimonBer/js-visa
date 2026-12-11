@@ -1,0 +1,130 @@
+import { resolveShownFillStatus } from '../../lib/applicantFillStatus.js'
+import { fetchFormBlobPayload, saveFormBlobPayload, setApplicantStatus } from './formBlob.js'
+import { startGrokBotFill } from './grokBotFill.js'
+import { translateFormToEnglish } from './translateForm.js'
+import { buildTranslationFingerprint, normalizeStoredTranslation, saveTranslationCache } from './translationCache.js'
+import { uploadTranslationPdf } from './translationPdf.js'
+
+const ALREADY_HANDLED = new Set([
+  'submitted_for_autofill',
+  'querying_request',
+  'starting_request',
+  'finished_success',
+  'sent_to_monday',
+  'finished_failure',
+])
+
+/**
+ * Members that are filled and have not been sent to autofill yet.
+ * @param {object[]} members
+ */
+export function groupAutofillTargets(members) {
+  return (members || []).filter((member) => {
+    if (member?.isComplete !== true || !member?.pathname) return false
+    const status = resolveShownFillStatus(member)
+    return !ALREADY_HANDLED.has(status)
+  })
+}
+
+function mergeS3Documents(prev, next) {
+  const map = new Map()
+  for (const doc of [...(Array.isArray(prev) ? prev : []), ...(Array.isArray(next) ? next : [])]) {
+    const field = doc && typeof doc.field === 'string' ? doc.field : ''
+    const key = doc && typeof doc.key === 'string' ? doc.key : ''
+    if (field && key) map.set(field, { field, key, ...(doc.bucket ? { bucket: doc.bucket } : {}) })
+  }
+  return [...map.values()]
+}
+
+/**
+ * Translate one saved form (or reuse a matching translation) and send it to autofill.
+ * @param {{ pathname: string, formId?: string }} form
+ * @param {object} [overrides]
+ */
+export async function translateAndSubmitForm(form, overrides = {}) {
+  const deps = {
+    fetchFormBlobPayload,
+    saveFormBlobPayload,
+    setApplicantStatus,
+    startGrokBotFill,
+    translateFormToEnglish,
+    uploadTranslationPdf,
+    saveTranslationCache,
+    ...overrides,
+  }
+  const pathname = String(form?.pathname || '').trim()
+  if (!pathname) throw new Error('חסר מזהה טופס')
+
+  const loaded = await deps.fetchFormBlobPayload(pathname)
+  const payload = loaded?.payload && typeof loaded.payload === 'object' ? loaded.payload : {}
+  const data = payload.data && typeof payload.data === 'object' ? payload.data : null
+  if (!data) throw new Error('לא נמצאו נתוני הטופס')
+
+  const s3Documents = Array.isArray(payload.s3Documents) ? payload.s3Documents : []
+  const formKey = String(data.formUUID || form.formId || '').trim()
+  if (!formKey) throw new Error('חסר מזהה טופס')
+
+  const fingerprint = buildTranslationFingerprint(data, s3Documents, {})
+  const stored = normalizeStoredTranslation(payload.translation)
+  let translated = stored && stored.fingerprint === fingerprint ? stored.translated : ''
+  let attachmentLabels = stored && stored.fingerprint === fingerprint ? stored.attachmentLabels : []
+  let nextDocs = s3Documents
+
+  if (!translated) {
+    const result = await deps.translateFormToEnglish(data, { s3Documents })
+    translated = String(result?.translated || '').trim()
+    if (!translated) throw new Error('התרגום חזר ריק')
+    attachmentLabels = Array.isArray(result.attachmentLabels) ? result.attachmentLabels : []
+    const pdfBase64 = String(result?.pdfBase64 || '').trim()
+    if (pdfBase64) {
+      try {
+        const pdfDoc = await deps.uploadTranslationPdf(formKey, pdfBase64)
+        if (pdfDoc) nextDocs = mergeS3Documents(s3Documents, [pdfDoc])
+      } catch (e) {
+        console.warn('[group autofill] translation pdf upload failed', e)
+      }
+    }
+    const record = {
+      fingerprint,
+      translated,
+      attachmentLabels,
+      savedAt: new Date().toISOString(),
+    }
+    try {
+      await deps.saveFormBlobPayload({
+        ...payload,
+        data,
+        s3Documents: nextDocs,
+        translation: record,
+      }, pathname)
+    } catch (e) {
+      console.warn('[group autofill] translation save failed', e)
+    }
+    try {
+      await deps.saveTranslationCache(formKey, {
+        fingerprint,
+        translated,
+        attachmentLabels,
+        pdfBase64,
+      })
+    } catch (e) {
+      console.warn('[group autofill] translation cache failed', e)
+    }
+  }
+
+  const started = await deps.startGrokBotFill({
+    formId: formKey,
+    reviewText: translated,
+    firstName: data.firstNameEnglish || data.firstName,
+    lastName: data.lastNameEnglish || data.lastName,
+  })
+  if (!started?.started) throw new Error(started?.error || 'המילוי לא התחיל')
+
+  const saved = await deps.setApplicantStatus(formKey, 'submitted_for_autofill', { restart: true })
+  return {
+    pathname,
+    formKey,
+    fillStatus: saved?.fillStatus || 'submitted_for_autofill',
+    fillStatusAt: saved?.fillStatusAt || new Date().toISOString(),
+  }
+}

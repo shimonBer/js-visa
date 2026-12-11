@@ -6,6 +6,7 @@ import { startGrokBotFill } from './lib/grokBotFill.js'
 import { authHeaders } from './lib/auth.js'
 import FlowPipeline from './FlowPipeline.jsx'
 import { MondayText } from './MondayLogo.jsx'
+import { groupAutofillTargets, translateAndSubmitForm } from './lib/groupAutofill.js'
 import { assignGroupTab, buildFormRows, formsMatchingQuery } from './lib/leadGroups.js'
 
 function formatWhen(iso) {
@@ -36,6 +37,7 @@ export default function FormLanding({
   const [notice, setNotice] = useState('')
   const [deletingPathname, setDeletingPathname] = useState('')
   const [rerunPathname, setRerunPathname] = useState('')
+  const [groupRunKey, setGroupRunKey] = useState('')
   const [guestPanels, setGuestPanels] = useState({})
   const [currentPage, setCurrentPage] = useState(1)
   const [openingPathname, setOpeningPathname] = useState('')
@@ -220,6 +222,47 @@ export default function FormLanding({
     }
   }
 
+  async function handleTranslateGroup(row) {
+    const targets = groupAutofillTargets(row.members)
+    if (!targets.length || groupRunKey) return
+    if (typeof onSaveBeforeLeave === 'function') {
+      const ok = await onSaveBeforeLeave()
+      if (!ok) return
+    }
+    setError('')
+    setNotice('')
+    setGroupRunKey(row.key)
+    const sent = []
+    const failed = []
+    try {
+      for (const member of targets) {
+        const label = member.displayName || 'טופס'
+        setNotice(`מתרגם ושולח את ${label}…`)
+        try {
+          const saved = await translateAndSubmitForm(member)
+          sent.push(label)
+          setForms((prev) => prev.map((item) => (
+            item.pathname === member.pathname
+              ? {
+                ...item,
+                fillStatus: saved.fillStatus,
+                fillStatusAt: saved.fillStatusAt,
+                fillDetail: '',
+              }
+              : item
+          )))
+        } catch (e) {
+          failed.push(`${label}: ${e?.message || 'השליחה נכשלה'}`)
+        }
+      }
+    } finally {
+      setGroupRunKey('')
+    }
+    if (sent.length) setNotice(`נשלחו למילוי אוטומטי: ${sent.join(', ')}.`)
+    else setNotice('')
+    if (failed.length) setError(failed.join(' · '))
+  }
+
   async function handleDeleteForm(f) {
     const label = f.displayName || f.pathname
     if (!window.confirm(`למחוק לצמיתות את "${label}"?`)) {
@@ -288,7 +331,7 @@ export default function FormLanding({
   const totalPages = Math.max(1, Math.ceil(activeRows.length / PAGE_SIZE))
   const safePage = Math.min(currentPage, totalPages)
   const pagedRows = activeRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
-  const busy = !!deletingPathname || !!openingPathname || !!rerunPathname
+  const busy = !!deletingPathname || !!openingPathname || !!rerunPathname || !!groupRunKey
   const guestFailure = Object.entries(guestPanels).find(([, panel]) => panel?.error)
 
   function renderApplicantCard(f) {
@@ -504,6 +547,7 @@ export default function FormLanding({
         <ul className="space-y-2">
           {pagedRows.map((row) => {
             if (row.type === 'group') {
+              const readyCount = groupAutofillTargets(row.members).length
               return (
                 <li key={row.key} className="space-y-2 rounded-xl border border-indigo-200 bg-indigo-50/60 p-2">
                   <div className="px-1">
@@ -517,6 +561,19 @@ export default function FormLanding({
                   <ul className="space-y-2">
                     {row.members.map((member) => renderApplicantCard(member))}
                   </ul>
+                  <button
+                    type="button"
+                    disabled={busy || readyCount === 0}
+                    title={
+                      readyCount === 0
+                        ? 'אין בקשות מוכנות לתרגום'
+                        : 'תרגם ושלח את כל הבקשות המוכנות למילוי אוטומטי'
+                    }
+                    onClick={() => { void handleTranslateGroup(row) }}
+                    className="inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-2 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-40"
+                  >
+                    {groupRunKey === row.key ? 'מתרגם ושולח…' : 'תרגם ושלח למילוי'}
+                  </button>
                   <button
                     type="button"
                     disabled={busy}
