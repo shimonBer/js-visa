@@ -1,5 +1,5 @@
 import MondayLogo, { MondayText } from './MondayLogo.jsx'
-import { describeApplicationFlow } from './lib/flowStages.js'
+import { describeApplicationFlow, livePipelineStage } from './lib/flowStages.js'
 
 const STATE_LABEL = {
   done: 'הושלם',
@@ -17,11 +17,9 @@ const BAR = {
   disabled: 'bg-slate-100 ring-1 ring-inset ring-slate-300',
 }
 
-/** Stages that run on their own and can sit for a while. */
-const WORKING_STAGE_IDS = new Set(['translation', 'official', 'signup'])
-
-function isWorking(stage) {
-  return stage.state === 'current' && WORKING_STAGE_IDS.has(stage.id)
+function isWorking(stage, liveId) {
+  if (stage.state === 'done' || stage.state === 'failed' || stage.state === 'disabled') return false
+  return Boolean(liveId) && stage.id === liveId
 }
 
 function StepMark({ index, state, working }) {
@@ -32,7 +30,7 @@ function StepMark({ index, state, working }) {
   if (state === 'failed') {
     return <span className={`${base} bg-red-600 text-white`}>!</span>
   }
-  if (state === 'current' && working) {
+  if (working) {
     return <span className={`${base} stage-blink`}>{index}</span>
   }
   if (state === 'current') {
@@ -49,8 +47,10 @@ export default function FlowPipeline({
   hasTranslation = false,
   focus,
   variant = 'full',
+  activeStage = '',
 }) {
   const flow = describeApplicationFlow(record, { hasTranslation, focus })
+  const liveId = activeStage || livePipelineStage(record) || ''
 
   if (variant === 'compact') {
     return (
@@ -62,10 +62,10 @@ export default function FlowPipeline({
               className="min-w-0 flex-1"
               aria-current={stage.state === 'current' ? 'step' : undefined}
               aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
-              aria-busy={isWorking(stage) ? 'true' : undefined}
+              aria-busy={isWorking(stage, liveId) ? 'true' : undefined}
               title={`${stage.title}: ${STATE_LABEL[stage.state]}`}
             >
-              <span className={`block h-1.5 rounded-full ${isWorking(stage) ? 'stage-blink' : BAR[stage.state]}`} />
+              <span className={`block h-1.5 rounded-full ${isWorking(stage, liveId) ? 'stage-blink' : BAR[stage.state]}`} />
               <span className="sr-only">{stage.label} {STATE_LABEL[stage.state]}</span>
             </li>
           ))}
@@ -84,10 +84,10 @@ export default function FlowPipeline({
             className={`min-w-0 text-center ${stage.state === 'disabled' ? 'opacity-60' : ''}`}
             aria-current={stage.state === 'current' ? 'step' : undefined}
             aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
-            aria-busy={isWorking(stage) ? 'true' : undefined}
+            aria-busy={isWorking(stage, liveId) ? 'true' : undefined}
           >
             <div className="flex justify-center">
-              <StepMark index={index + 1} state={stage.state} working={isWorking(stage)} />
+              <StepMark index={index + 1} state={stage.state} working={isWorking(stage, liveId)} />
             </div>
             <p className={`mt-1 flex items-center justify-center text-xs font-semibold leading-tight ${
               stage.state === 'upcoming' || stage.state === 'disabled' ? 'text-slate-400' : 'text-ink'

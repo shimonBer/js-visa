@@ -4,7 +4,7 @@
  *
  * US Sign-up stays disabled until SIGNUP_STAGE_ACTIVE is turned on.
  */
-import { FILL_STATUS_META, resolveShownFillStatus } from '../../lib/applicantFillStatus.js'
+import { FILL_STATUS_META, normalizeFillStatus, resolveShownFillStatus } from '../../lib/applicantFillStatus.js'
 
 /** Live sign-up status does not move this stage while this is false. */
 export const SIGNUP_STAGE_ACTIVE = false
@@ -48,6 +48,21 @@ const OFFICIAL_ACTIVE = new Set([
   'querying_request',
   'starting_request',
 ])
+
+/**
+ * The stage that is running right now. Waiting for translation, or a
+ * translation that already finished, is not live.
+ * @param {object} [record]
+ * @returns {'official' | 'signup' | null}
+ */
+export function livePipelineStage(record = {}) {
+  const status = resolveShownFillStatus(record)
+  if (OFFICIAL_ACTIVE.has(status)) return 'official'
+  if (!SIGNUP_STAGE_ACTIVE) return null
+  const signup = normalizeFillStatus(record?.signupStatus)
+  if (OFFICIAL_ACTIVE.has(signup)) return 'signup'
+  return null
+}
 
 function missingCountOf(record) {
   if (record == null || record.missingCount == null || record.missingCount === '') return null

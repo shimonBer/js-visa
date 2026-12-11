@@ -3801,7 +3801,11 @@ export default function DS160IsraelForm({
               )}
             </div>
           </div>
-          <FlowPipeline record={flowRecord} hasTranslation={hasTranslation} />
+          <FlowPipeline
+            record={flowRecord}
+            hasTranslation={hasTranslation}
+            activeStage={translateUi.loading ? 'translation' : ''}
+          />
           <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:hidden">
             {sectionNav.map((section) => (
               <button

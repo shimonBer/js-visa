@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { describeApplicationFlow } from '../src/lib/flowStages.js'
+import { describeApplicationFlow, livePipelineStage } from '../src/lib/flowStages.js'
 
 function states(record, options) {
   return describeApplicationFlow(record, options).stages.map((stage) => stage.state)
@@ -108,6 +108,19 @@ test('a guest only sees the filling stage as theirs', () => {
   assert.equal(done.currentId, null)
   assert.equal(done.stages[0].state, 'done')
   assert.equal(done.stages[1].state, 'upcoming')
+})
+
+test('waiting for translation is not a live stage', () => {
+  assert.equal(livePipelineStage({ isComplete: true, fillStatus: 'draft' }), null)
+  assert.equal(livePipelineStage({ fillStatus: 'draft' }), null)
+})
+
+test('official filling is live only while the bot is running', () => {
+  assert.equal(livePipelineStage({ fillStatus: 'submitted_for_autofill' }), 'official')
+  assert.equal(livePipelineStage({ fillStatus: 'querying_request' }), 'official')
+  assert.equal(livePipelineStage({ fillStatus: 'starting_request' }), 'official')
+  assert.equal(livePipelineStage({ fillStatus: 'finished_success' }), null)
+  assert.equal(livePipelineStage({ fillStatus: 'finished_failure' }), null)
 })
 
 test('US Sign-up stays off until it is switched on', () => {
