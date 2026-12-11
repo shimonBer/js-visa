@@ -17,13 +17,23 @@ const BAR = {
   disabled: 'bg-slate-100 ring-1 ring-inset ring-slate-300',
 }
 
-function StepMark({ index, state }) {
+/** Stages that run on their own and can sit for a while. */
+const WORKING_STAGE_IDS = new Set(['translation', 'official', 'signup'])
+
+function isWorking(stage) {
+  return stage.state === 'current' && WORKING_STAGE_IDS.has(stage.id)
+}
+
+function StepMark({ index, state, working }) {
   const base = 'relative z-10 flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold'
   if (state === 'done') {
     return <span className={`${base} bg-brand text-white`}>✓</span>
   }
   if (state === 'failed') {
     return <span className={`${base} bg-red-600 text-white`}>!</span>
+  }
+  if (state === 'current' && working) {
+    return <span className={`${base} stage-blink`}>{index}</span>
   }
   if (state === 'current') {
     return <span className={`${base} bg-white text-brand ring-2 ring-brand`}>{index}</span>
@@ -52,9 +62,10 @@ export default function FlowPipeline({
               className="min-w-0 flex-1"
               aria-current={stage.state === 'current' ? 'step' : undefined}
               aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
+              aria-busy={isWorking(stage) ? 'true' : undefined}
               title={`${stage.title}: ${STATE_LABEL[stage.state]}`}
             >
-              <span className={`block h-1.5 rounded-full ${BAR[stage.state]}`} />
+              <span className={`block h-1.5 rounded-full ${isWorking(stage) ? 'stage-blink' : BAR[stage.state]}`} />
               <span className="sr-only">{stage.label} {STATE_LABEL[stage.state]}</span>
             </li>
           ))}
@@ -73,9 +84,10 @@ export default function FlowPipeline({
             className={`min-w-0 text-center ${stage.state === 'disabled' ? 'opacity-60' : ''}`}
             aria-current={stage.state === 'current' ? 'step' : undefined}
             aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
+            aria-busy={isWorking(stage) ? 'true' : undefined}
           >
             <div className="flex justify-center">
-              <StepMark index={index + 1} state={stage.state} />
+              <StepMark index={index + 1} state={stage.state} working={isWorking(stage)} />
             </div>
             <p className={`mt-1 flex items-center justify-center text-xs font-semibold leading-tight ${
               stage.state === 'upcoming' || stage.state === 'disabled' ? 'text-slate-400' : 'text-ink'

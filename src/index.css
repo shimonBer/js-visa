@@ -36,6 +36,33 @@ body {
   outline-offset: 2px;
 }
 
+/* Active wait: translation, DS-160 autofill, and US sign-up. */
+@keyframes stage-blink {
+  0%, 49% {
+    background-color: #d97706;
+    color: #fff;
+    box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.45);
+  }
+  50%, 100% {
+    background-color: #fffbeb;
+    color: #92400e;
+    box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.2);
+  }
+}
+
+.stage-blink {
+  animation: stage-blink 1.15s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-blink {
+    animation: none;
+    background-color: #d97706;
+    color: #fff;
+    box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.45);
+  }
+}
+
 .jvisa-form section[id] {
   scroll-margin-top: 1rem;
 }
