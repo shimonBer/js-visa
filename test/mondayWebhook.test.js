@@ -112,6 +112,21 @@ function statusEvent(extra = {}) {
   }
 }
 
+test('a base64 secret keeps its plus signs and trailing equals', async () => {
+  const secret = 'AbE9kd+abc/def='
+  const result = await handleMondayWebhook({
+    method: 'POST',
+    url: `/api/monday/webhook?secret=${secret}`,
+    body: { challenge: 'abc' },
+  }, {
+    env: env({ MONDAY_WEBHOOK_SECRET: secret }),
+    store: memoryFormStore(),
+    fetchImpl: async () => itemResponse(singleItem()),
+  })
+  assert.equal(result.status, 200)
+  assert.deepEqual(result.json, { challenge: 'abc' })
+})
+
 test('challenge with a valid secret is echoed', async () => {
   const { status, json, calls } = await post({ challenge: 'abc' })
   assert.equal(status, 200)
