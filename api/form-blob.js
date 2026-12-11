@@ -9,6 +9,7 @@ import {
 } from '../lib/formStatusIndex.js'
 import { calculateCompleteness } from '../src/lib/formCompleteness.js'
 import { mondayItemIdForSave } from '../lib/mondayTarget.js'
+import { mondayIndexFields } from '../lib/mondayFormLink.js'
 import { hasDs160AutofillSuccess } from '../lib/ds160SubmittedPdfs.js'
 import { resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
 
@@ -39,7 +40,7 @@ function copyMondayItemToChildren(statusIndex, leaderFormId, mondayItemId, nowIs
   if (!leaderId || !itemId) return
   for (const [path, row] of Object.entries(statusIndex || {})) {
     if (String(row?.parentId || '').trim() !== leaderId) continue
-    if (row.mondayItemId === itemId) continue
+    if (String(row?.mondayItemId || '').trim()) continue
     statusIndex[path] = {
       ...row,
       mondayItemId: itemId,
@@ -356,6 +357,7 @@ export default async function handler(req, res) {
                 completedAt: isComplete ? (prev.completedAt || null) : null,
                 mondayItemId: mondayItemId || prev.mondayItemId || null,
                 mondaySentAt: mondayItemId ? (prev.mondaySentAt || null) : (prev.mondaySentAt || null),
+                ...mondayIndexFields(formData, prev),
                 ds160FilledAt: prev.ds160FilledAt
                   || (hasDs160AutofillSuccess(payload.s3Documents, formKey) ? new Date().toISOString() : null),
                 ...fillStatusOnSave({
@@ -390,6 +392,7 @@ export default async function handler(req, res) {
           completedAt: status?.completedAt ?? null,
           mondayItemId: status?.mondayItemId ?? null,
           mondaySentAt: status?.mondaySentAt ?? null,
+          ...mondayIndexFields({}, status),
           ds160FilledAt: status?.ds160FilledAt ?? null,
           fillStatus: status ? fillStatusOnSave(status).fillStatus : 'draft',
           fillStatusAt: status?.fillStatusAt ?? null,
@@ -472,6 +475,7 @@ export default async function handler(req, res) {
           : null,
         mondayItemId: mondayItemId || prev.mondayItemId || null,
         mondaySentAt: mondayItemId ? (prev.mondaySentAt || nowIso) : (prev.mondaySentAt || null),
+        ...mondayIndexFields(formData, prev),
         ds160FilledAt: prev.ds160FilledAt
           || (hasDs160AutofillSuccess(payload.s3Documents, formKey) ? nowIso : null),
         ...(() => {

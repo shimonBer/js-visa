@@ -39,7 +39,7 @@ test('form contact wins the same fields the translation upload sends', () => {
   assert.deepEqual(contact.uploadedKeys, ['form-1/nira_biton_ds160-confirmation.pdf'])
 })
 
-test('a linked form uploads Monday files to the group leader', () => {
+test('a linked form uploads Monday files to its own item', () => {
   const child = {
     parentId: 'parent',
     phoneCountryCode: '+972',
@@ -55,19 +55,23 @@ test('a linked form uploads Monday files to the group leader', () => {
     mondayItemId: 'leader-card',
   }
   const routed = mondayContactForMember(child, leader)
-  assert.equal(routed.routedToLeader, true)
-  assert.equal(routed.mondayItemId, 'leader-card')
+  assert.equal(routed.routedToLeader, false)
+  assert.equal(routed.mondayItemId, 'child-card')
   assert.equal(routed.phone, '972502222222')
   assert.equal(routed.email, 'leader@example.com')
   assert.deepEqual(routed.uploadedKeys, ['child/file.pdf'])
+
+  const inherited = mondayContactForMember({ ...child, mondayItemId: '' }, leader)
+  assert.equal(inherited.routedToLeader, true)
+  assert.equal(inherited.mondayItemId, 'leader-card')
 
   const alone = mondayContactForMember({ ...child, parentId: '' }, null)
   assert.equal(alone.routedToLeader, false)
   assert.equal(alone.mondayItemId, 'child-card')
 })
 
-test('a child keeps its parent Monday item id', () => {
-  assert.equal(mondayItemIdForSave('child-card', 'leader-card', true), 'leader-card')
+test('an applicant keeps its own Monday item id', () => {
+  assert.equal(mondayItemIdForSave('child-card', 'leader-card', true), 'child-card')
   assert.equal(mondayItemIdForSave('', 'leader-card', true), 'leader-card')
   assert.equal(mondayItemIdForSave('own-card', '', false), 'own-card')
 })

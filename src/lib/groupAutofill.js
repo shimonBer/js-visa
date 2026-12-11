@@ -20,6 +20,7 @@ const ALREADY_HANDLED = new Set([
  */
 export function groupAutofillTargets(members) {
   return (members || []).filter((member) => {
+    if (member?.familyShell) return false
     if (member?.isComplete !== true || !member?.pathname) return false
     const status = resolveShownFillStatus(member)
     return !ALREADY_HANDLED.has(status)

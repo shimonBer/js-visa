@@ -326,8 +326,8 @@ export default function FormLanding({
 
   const activeList = activeTab === 'completed' ? completedForms : incompleteForms
   const activeRows = useMemo(() => buildFormRows(activeList), [activeList])
-  const totalCompleted = completedPool.length
-  const totalIncomplete = incompletePool.length
+  const totalCompleted = completedPool.filter((form) => !form.familyShell).length
+  const totalIncomplete = incompletePool.filter((form) => !form.familyShell).length
   const totalPages = Math.max(1, Math.ceil(activeRows.length / PAGE_SIZE))
   const safePage = Math.min(currentPage, totalPages)
   const pagedRows = activeRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
@@ -392,6 +392,16 @@ export default function FormLanding({
               >
                 {rerunPathname === f.pathname ? 'שולח…' : 'הרץ שוב'}
               </button>
+            )}
+            {/^https?:\/\//i.test(String(f.mondayItemUrl || '')) && (
+              <a
+                href={String(f.mondayItemUrl)}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-lg px-2 py-1 text-xs font-semibold text-brand hover:bg-brand-soft"
+              >
+                כרטיס Monday
+              </a>
             )}
             {!isCompleted && (
               <button
@@ -552,14 +562,14 @@ export default function FormLanding({
                 <li key={row.key} className="space-y-2 rounded-xl border border-indigo-200 bg-indigo-50/60 p-2">
                   <div className="px-1">
                     <p className="truncate text-sm font-semibold text-indigo-950">
-                      {row.surname || 'טפסים מקושרים'}
+                      {row.familyName || row.surname || 'טפסים מקושרים'}
                     </p>
                     <p className="text-[11px] text-indigo-700">
-                      {row.mondaySent}/{row.members.length} נשלחו
+                      {row.mondaySent}/{row.applicantCount || row.members.length} נשלחו
                     </p>
                   </div>
                   <ul className="space-y-2">
-                    {row.members.map((member) => renderApplicantCard(member))}
+                    {row.members.filter((member) => !member.familyShell).map((member) => renderApplicantCard(member))}
                   </ul>
                   <button
                     type="button"

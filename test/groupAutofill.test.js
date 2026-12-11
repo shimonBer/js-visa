@@ -14,6 +14,7 @@ test('group autofill targets only complete forms that have not been sent', () =>
     { pathname: 'forms/d.json', isComplete: true, fillStatus: 'finished_success' },
     { pathname: 'forms/e.json', isComplete: true, fillStatus: 'finished_failure' },
     { pathname: 'forms/f.json', isComplete: true, ds160FilledAt: '2026-01-01T00:00:00.000Z' },
+    { pathname: 'forms/shell.json', isComplete: true, fillStatus: 'draft', familyShell: true },
   ]
   assert.deepEqual(groupAutofillTargets(members).map((member) => member.pathname), ['forms/a.json'])
 })

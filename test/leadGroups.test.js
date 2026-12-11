@@ -50,6 +50,21 @@ test('a linked form cannot head another group', () => {
   assert.equal(rows.some((row) => row.type === 'single' && row.form.formId === 'grand'), true)
 })
 
+test('a monday family shell names the group and is not an applicant', () => {
+  const forms = [
+    { pathname: 's', formId: 'shell', displayName: 'משפחת ארביט', parentId: '', familyShell: true, isComplete: false, fillStatus: 'draft' },
+    { pathname: 'a', formId: 'a', displayName: 'ספיר ארביט', parentId: 'shell', isComplete: true, fillStatus: 'draft' },
+    { pathname: 'b', formId: 'b', displayName: 'דן ארביט', parentId: 'shell', isComplete: true, fillStatus: 'sent_to_monday' },
+  ]
+  const rows = buildFormRows(forms)
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].familyName, 'משפחת ארביט')
+  assert.equal(rows[0].applicantCount, 2)
+  assert.equal(rows[0].complete, true)
+  assert.equal(rows[0].mondaySent, 1)
+  assert.equal(assignGroupTab(forms[1], forms), 'completed')
+})
+
 test('different surnames do not invent a family name', () => {
   assert.equal(sharedSurname([
     { displayName: 'מנאר אסלאן' },

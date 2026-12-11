@@ -15,12 +15,18 @@ export function sharedSurname(members) {
   return lasts.every((part) => part === lasts[0]) ? lasts[0] : ''
 }
 
+function applicantMembers(members) {
+  const people = (members || []).filter((member) => !member?.familyShell)
+  return people.length ? people : (members || [])
+}
+
 export function groupIsComplete(members) {
-  return Array.isArray(members) && members.length > 0 && members.every((member) => member?.isComplete === true)
+  const people = applicantMembers(members)
+  return people.length > 0 && people.every((member) => member?.isComplete === true)
 }
 
 export function mondaySentCount(members) {
-  return (members || []).filter((member) => member?.fillStatus === 'sent_to_monday').length
+  return applicantMembers(members).filter((member) => member?.fillStatus === 'sent_to_monday').length
 }
 
 function formsById(forms) {
@@ -74,12 +80,16 @@ export function buildFormRows(forms) {
     }
     const members = membersOfGroup(key, forms)
     for (const member of members) consumed.add(member.pathname)
+    const shell = members.find((member) => member.familyShell)
+    const people = applicantMembers(members)
     rows.push({
       type: 'group',
       key: `parent:${key}`,
       parentId: key,
       members,
-      surname: sharedSurname(members),
+      familyName: shell?.displayName || '',
+      surname: sharedSurname(people),
+      applicantCount: people.length,
       mondaySent: mondaySentCount(members),
       complete: groupIsComplete(members),
     })

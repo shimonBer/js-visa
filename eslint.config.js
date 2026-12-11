@@ -6,7 +6,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 export default [
   { ignores: ['dist'] },
   {
-    files: ['api/**/*.js'],
+    files: ['api/**/*.js', 'lib/**/*.js', 'test/**/*.js', 'scripts/**/*.js', 'autofill/**/*.js'],
     languageOptions: {
       ecmaVersion: 2022,
       globals: globals.node,
