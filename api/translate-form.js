@@ -24,6 +24,10 @@ import {
   shortenCitiesInTranslatedText,
 } from '../lib/ds160CityLength.js'
 import {
+  stripMoneyCommasInTranslatedText,
+  stripMoneyFields,
+} from '../lib/moneyDisplay.js'
+import {
   normalizePhoneFieldsInAnswerSheet,
   normalizePhoneFieldsInSourceData,
   normalizePhoneNumbersInTranslatedText,
@@ -1043,6 +1047,7 @@ deceased spouse on its own page.
   - If currentOccupation is 'STUDENT' → use studentMonthlyIncome; if absent → N/A
   - If monthlySalaryDoesNotApply is true → N/A
   - Otherwise → use monthlySalaryGross; if absent → N/A
+  - Digits only. Do not insert commas or thousands separators (15000, never 15,000).
 
 * Describe Your Duties
   Rule: use jobDuties field from JSON; if empty or absent → N/A
@@ -1487,7 +1492,7 @@ export function normalizeDs160SourceData(source) {
     data.passportBookNumberDoesNotApply = true
   }
   return splitPackedContactInSourceData(splitPackedAccommodationInSourceData(normalizeUsContactEitherOr(
-    normalizeCeacNameFieldsInSourceData(normalizePhoneFieldsInSourceData(data)),
+    stripMoneyFields(normalizeCeacNameFieldsInSourceData(normalizePhoneFieldsInSourceData(data))),
   )))
 }
 
@@ -1741,8 +1746,10 @@ Output ONLY valid JSON with no extra explanation.`
           applyMilitarySpecializedSkillsToTranslatedText(
             shortenCitiesInTranslatedText(
               normalizeCeacNamesInTranslatedText(
-                normalizePhoneNumbersInTranslatedText(
-                  stripParentheticalAliasesFromPersonNames(translatedContent),
+                stripMoneyCommasInTranslatedText(
+                  normalizePhoneNumbersInTranslatedText(
+                    stripParentheticalAliasesFromPersonNames(translatedContent),
+                  ),
                 ),
               ),
             ),

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import ErrorNotice from './ErrorNotice.jsx'
-import { useForm, useFieldArray } from 'react-hook-form'
+import { useForm, useFieldArray, useWatch } from 'react-hook-form'
 import { saveFormDraftToBrowser, loadFormDraftFromBrowser } from './lib/formStorage.js'
 import { serializeFormValuesForJson } from './lib/serializeFormPayload.js'
 import { firstFile, uploadFormDocumentsToS3 } from './lib/uploadFormDocuments.js'
@@ -14,6 +14,7 @@ import {
   fieldTooLongMessage,
   isCityFieldName,
 } from '../lib/ds160CityLength.js'
+import { formatMoneyDisplay, moneyCaretIndex, stripMoneySeparators } from '../lib/moneyDisplay.js'
 import { extractPassportFieldsFromFile } from './lib/passportOcr.js'
 import { extractForeignPassportNumber } from './lib/foreignPassportOcr.js'
 import { extractSocialSecurityNumberFromFile } from './lib/socialSecurityOcr.js'
@@ -222,7 +223,63 @@ function digitsOnlyRegister(register, name) {
   }
 }
 
-function FormInput({ label, name, type = 'text', note, hint, placeholder, dir, register, getFieldError, optional, naGate, watch: watchFn, setValue: setVal, digitsOnly, maxLength, onBlur }) {
+/**
+ * Shows thousands separators while typing. react-hook-form stores the value with commas removed.
+ */
+function CommaMoneyInput({ name, register, control, setValue: setVal, disabled, className, dir = 'ltr' }) {
+  const registered = register(name)
+  const watched = useWatch({ control, name })
+  const raw = stripMoneySeparators(watched ?? '')
+  const caretRawIndex = useRef(null)
+  const inputRef = useRef(null)
+
+  useEffect(() => {
+    if (watched == null || watched === '') return
+    const stripped = stripMoneySeparators(watched)
+    if (String(watched) !== stripped) setVal(name, stripped, { shouldDirty: false })
+  }, [name, setVal, watched])
+
+  useLayoutEffect(() => {
+    const el = inputRef.current
+    if (!el || caretRawIndex.current == null) return
+    const pos = moneyCaretIndex(el.value, caretRawIndex.current)
+    el.setSelectionRange(pos, pos)
+    caretRawIndex.current = null
+  })
+
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      dir={dir}
+      name={registered.name}
+      disabled={disabled}
+      className={className}
+      value={formatMoneyDisplay(raw)}
+      ref={(el) => {
+        inputRef.current = el
+        registered.ref(el)
+      }}
+      onBlur={registered.onBlur}
+      onChange={(e) => {
+        const caret = e.target.selectionStart ?? e.target.value.length
+        const rawIndex = e.target.value.slice(0, caret).replace(/,/g, '').length
+        const next = stripMoneySeparators(e.target.value)
+        if (next === raw) {
+          const formatted = formatMoneyDisplay(next)
+          e.target.value = formatted
+          const pos = moneyCaretIndex(formatted, rawIndex)
+          e.target.setSelectionRange(pos, pos)
+          return
+        }
+        caretRawIndex.current = rawIndex
+        setVal(name, next, { shouldDirty: true, shouldValidate: true })
+      }}
+    />
+  )
+}
+
+function FormInput({ label, name, type = 'text', note, hint, placeholder, dir, register, control, getFieldError, optional, naGate, watch: watchFn, setValue: setVal, digitsOnly, money, maxLength, onBlur }) {
   const fieldError = getFieldError(name)
   const naName = `${name}NA`
   const isDisabled = naGate && !!watchFn?.(naName)
@@ -259,6 +316,17 @@ function FormInput({ label, name, type = 'text', note, hint, placeholder, dir, r
           dir={dir}
         />
       ) : (
+        money ? (
+        <CommaMoneyInput
+          name={name}
+          register={register}
+          control={control}
+          setValue={setVal}
+          disabled={isDisabled}
+          dir={dir}
+          className={`rounded-xl border px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-400 ${fieldError ? 'border-red-400 bg-red-50' : 'border-slate-200 bg-white'}`}
+        />
+      ) : (
         <input
           type={type}
           {...inputProps}
@@ -269,6 +337,7 @@ function FormInput({ label, name, type = 'text', note, hint, placeholder, dir, r
           placeholder={placeholder}
           dir={dir}
         />
+      )
       )}
       {hint && <span className="text-xs text-gray-400 mt-1">{hint}</span>}
       {fieldError && <span className="text-red-500 text-sm mt-1">{fieldError?.message || 'שגיאה בשדה'}</span>}
@@ -5649,8 +5718,14 @@ export default function DS160IsraelForm({
                 <div className="flex flex-col gap-1">
                   <label className="font-semibold text-sm text-gray-700">הכנסה חודשית במטבע מקומי</label>
                   <div className="flex items-center gap-3">
-                    <input type="text" {...register('monthlySalaryGross')} disabled={watch('monthlySalaryDoesNotApply')}
-                      className={`rounded-md p-2 border flex-1 disabled:bg-gray-100 disabled:text-gray-400 ${fieldTooLongMessage('monthlySalaryGross', watch('monthlySalaryGross')) ? 'border-red-400 bg-red-50' : 'border-gray-300'}`} dir="ltr" />
+                    <CommaMoneyInput
+                      name="monthlySalaryGross"
+                      register={register}
+                      control={control}
+                      setValue={setValue}
+                      disabled={watch('monthlySalaryDoesNotApply')}
+                      className={`rounded-md p-2 border flex-1 disabled:bg-gray-100 disabled:text-gray-400 ${fieldTooLongMessage('monthlySalaryGross', watch('monthlySalaryGross')) ? 'border-red-400 bg-red-50' : 'border-gray-300'}`}
+                    />
                     <label className="flex items-center gap-1 text-sm text-gray-600 whitespace-nowrap cursor-pointer">
                       <input type="checkbox" {...register('monthlySalaryDoesNotApply')} className="rounded" />
                       לא רלוונטי
@@ -5675,7 +5750,7 @@ export default function DS160IsraelForm({
                 <FormInput register={register} getFieldError={getFieldError} label="טלפון המוסד" name="studentInstitutionPhone" type="tel" digitsOnly />
                 <FormInput register={register} getFieldError={getFieldError} label="כתובת רחוב המוסד" name="studentInstitutionStreet" />
                 <FormInput register={register} getFieldError={getFieldError} label="עיר" name="studentInstitutionCity" />
-                <FormInput register={register} getFieldError={getFieldError} label="הכנסה חודשית" name="studentMonthlyIncome" optional naGate watch={watch} setValue={setValue} />
+                <FormInput register={register} control={control} getFieldError={getFieldError} label="הכנסה חודשית" name="studentMonthlyIncome" optional naGate money watch={watch} setValue={setValue} />
               </div>
             )}
 

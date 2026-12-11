@@ -1,3 +1,4 @@
+import { stripMoneyFields } from '../../lib/moneyDisplay.js'
 import { firstFile } from './uploadFormDocuments.js'
 
 /**
@@ -24,5 +25,6 @@ export function serializeFormValuesForJson(values) {
       : null
   }
 
+  stripMoneyFields(data)
   return { data, fileMeta }
 }
