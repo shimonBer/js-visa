@@ -651,6 +651,7 @@ function AccommodationBlock({
     if (val === '__MANUAL__') {
       setValue('accommodationCity', '', { shouldDirty: true })
       setValue('accommodationState', '', { shouldDirty: true })
+      setValue('accommodationStreet1', 'Hotels', { shouldDirty: true })
     } else if (val) {
       const preset = CITY_PRESETS.find((p) => p.city === val)
       if (preset) {
@@ -714,8 +715,18 @@ function AccommodationBlock({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {cityPreset === '__MANUAL__' && (
                 <>
-                  <FormInput register={register} getFieldError={getFieldError} label="עיר" name="accommodationCity" />
-                  <FormInput register={register} getFieldError={getFieldError} label="מדינה" name="accommodationState" hint="לדוגמה: FL" />
+                  <div>
+                    <FormInput register={register} getFieldError={getFieldError} label="עיר" name="accommodationCity" />
+                    {cityTooLongMessage(watch('accommodationCity')) && (
+                      <span className="text-red-500 text-sm -mt-3 block">{cityTooLongMessage(watch('accommodationCity'))}</span>
+                    )}
+                  </div>
+                  <div>
+                    <FormInput register={register} getFieldError={getFieldError} label="מדינה" name="accommodationState" hint="לדוגמה: FL" />
+                    {fieldTooLongMessage('accommodationState', watch('accommodationState')) && (
+                      <span className="text-red-500 text-sm -mt-3 block">{fieldTooLongMessage('accommodationState', watch('accommodationState'))}</span>
+                    )}
+                  </div>
                 </>
               )}
               {cityPreset !== '__MANUAL__' && (
@@ -3075,7 +3086,15 @@ export default function DS160IsraelForm({
     }
   }
 
+  function ensureCityOnlyHotelStreet() {
+    const values = getValues()
+    if (values.hasExactAccommodationAddress !== 'no') return
+    if (String(values.accommodationStreet1 ?? '').trim()) return
+    setValue('accommodationStreet1', 'Hotels', { shouldDirty: true })
+  }
+
   function handleSubmitForAutofill() {
+    ensureCityOnlyHotelStreet()
     const missing = validateForTranslation(getValues())
     if (missing.size > 0) {
       setTranslationErrors(missing)
@@ -3138,6 +3157,7 @@ export default function DS160IsraelForm({
   }
 
   async function handleTranslateToEnglish({ withSave = false } = {}) {
+    ensureCityOnlyHotelStreet()
     repairPackedUsAddresses()
     if (ocrReview) {
       setTranslateUi((state) => ({
