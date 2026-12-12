@@ -63,7 +63,27 @@ export async function startGrokI94Fill({
   }
 }
 
-/** Staff read of the history JSON the I-94 bot stored for this form. */
+/** Staff write of the raw I-94 history. Stored in S3, not in the questionnaire. */
+export async function storeGrokI94Result(formId, result, fetchImpl = globalThis.fetch) {
+  if (!formId || typeof fetchImpl !== 'function') return false
+  try {
+    const res = await fetchImpl('/api/upload?grok=i94-result', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({
+        formId,
+        success: result?.success === true,
+        history: Array.isArray(result?.history) ? result.history : [],
+        error: result?.error || '',
+      }),
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+/** Staff read of the history JSON stored for this form. */
 export async function fetchGrokI94Result(formId, fetchImpl = globalThis.fetch) {
   if (!formId || typeof fetchImpl !== 'function') return null
   try {

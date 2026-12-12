@@ -47,7 +47,7 @@ import CopyFromFormButton, { GuestModeContext, SectionCopyHeader } from './CopyF
 import OcrReviewDialog from './OcrReviewDialog.jsx'
 import { compareOcrPasses, runTwoPassOcr } from './lib/ocrReview.js'
 import { applicantFilePrefix } from './lib/translatedFileName.js'
-import { fetchGrokI94Result, startGrokBotFill, startGrokI94Fill } from './lib/grokBotFill.js'
+import { fetchGrokI94Result, startGrokBotFill, startGrokI94Fill, storeGrokI94Result } from './lib/grokBotFill.js'
 import ApplicantStatusBadge from './ApplicantStatusBadge.jsx'
 import FlowPipeline from './FlowPipeline.jsx'
 import { MondayText } from './MondayLogo.jsx'
@@ -1121,6 +1121,16 @@ const COUNTRY_CODES = [
   { code: '64', flag: '🇳🇿', name: 'New Zealand' },
 ]
 
+function i94InputReady(fields) {
+  if (!fields || typeof fields !== 'object') return false
+  const pad = (n) => String(n ?? '').trim().padStart(2, '0')
+  const year = String(fields.birthDateYear ?? '').trim()
+  const okDate = /^\d{4}$/.test(year) && pad(fields.birthDateMonth) !== '00' && pad(fields.birthDateDay) !== '00'
+  const first = String(fields.firstNameEnglish ?? '').trim() || String(fields.firstName ?? '').trim()
+  const last = String(fields.lastNameEnglish ?? '').trim() || String(fields.lastName ?? '').trim()
+  return Boolean(first && last && okDate && String(fields.passportId ?? '').trim() && String(fields.passportIssuingCountry ?? '').trim())
+}
+
 export default function DS160IsraelForm({
   initialBlob = null,
   initialBlobKey = null,
@@ -1582,11 +1592,20 @@ export default function DS160IsraelForm({
   const [i94RunStatus, setI94RunStatus] = useState('')
   const [i94RunDetail, setI94RunDetail] = useState('')
   const [i94StatusKnown, setI94StatusKnown] = useState(false)
+  const [i94InputsSettled, setI94InputsSettled] = useState(false)
+  const [i94RawChecked, setI94RawChecked] = useState(false)
+  const [i94ArmTick, setI94ArmTick] = useState(0)
   const [rerunBusy, setRerunBusy] = useState(false)
   const applicantStatusAtRef = useRef('')
   const signupStatusAtRef = useRef('')
   const i94StatusAtRef = useRef('')
   const i94ResultAppliedRef = useRef('')
+  const i94LoadKeyRef = useRef(undefined)
+  const i94LoadedReadyRef = useRef(false)
+  const i94BaselineSetRef = useRef(false)
+  const i94PrevReadyRef = useRef(false)
+  const i94ArmRef = useRef(false)
+  const i94RawOnFileRef = useRef(false)
 
   function applyApplicantStatus(next, at, detail = '') {
     const status = String(next || '').trim()
@@ -1887,11 +1906,23 @@ export default function DS160IsraelForm({
 
   useEffect(() => {
     hydratingRef.current = true
+    if (i94LoadKeyRef.current !== initialBlobKey) {
+      i94LoadKeyRef.current = initialBlobKey
+      i94BaselineSetRef.current = false
+      i94PrevReadyRef.current = false
+      i94ArmRef.current = false
+      i94AutoRanRef.current = false
+      i94RawOnFileRef.current = false
+      setI94InputsSettled(false)
+      setI94RawChecked(false)
+    }
+    i94LoadedReadyRef.current = i94InputReady(initialBlob?.data)
     if (!initialBlob?.data || typeof initialBlob.data !== 'object') {
       captureCleanSnapshot()
       const emptyTimer = window.setTimeout(() => {
         captureCleanSnapshot()
         hydratingRef.current = false
+        setI94InputsSettled(true)
       }, 750)
       return () => window.clearTimeout(emptyTimer)
     }
@@ -1982,6 +2013,7 @@ export default function DS160IsraelForm({
     const loadTimer = window.setTimeout(() => {
       captureCleanSnapshot()
       hydratingRef.current = false
+      setI94InputsSettled(true)
     }, 750)
     return () => window.clearTimeout(loadTimer)
   }, [initialBlobKey, initialBlob, reset])
@@ -2241,6 +2273,11 @@ export default function DS160IsraelForm({
           // Israeli passports have an I.D. No., not a separate passport book number.
           setValue('passportBookNumber', '', { shouldDirty: true })
           setValue('passportBookNumberDoesNotApply', true, { shouldDirty: true })
+          if (!i94ShouldSkip()) {
+            i94ArmRef.current = true
+            i94AutoRanRef.current = false
+            setI94ArmTick((n) => n + 1)
+          }
         },
         setStatus: (message) => setPassportOcr({ status: 'idle', message }),
       })
@@ -2599,24 +2636,18 @@ export default function DS160IsraelForm({
   const wI94Year = watch('birthDateYear')
   const wI94Passport = watch('passportId')
   const wI94Country = watch('passportIssuingCountry')
-  const wPreviousUSVisits = watch('previousUSVisits')
 
-  const i94SkipBecausePriorVisits = useMemo(
-    () =>
-      Array.isArray(wPreviousUSVisits) && wPreviousUSVisits.some((v) =>
-        String(v?.visit ?? '').trim() || String(v?.arrivalDate ?? '').trim()
-      ),
-    [wPreviousUSVisits],
-  )
-
-  const canRunI94 = useMemo(() => {
-    const pad = (n) => String(n ?? '').trim().padStart(2, '0')
-    const y = String(wI94Year ?? '').trim()
-    const okDate = /^\d{4}$/.test(y) && pad(wI94Month) !== '00' && pad(wI94Day) !== '00'
-    const first = String(wI94FirstEn ?? '').trim() || String(wI94FirstHe ?? '').trim()
-    const last = String(wI94LastEn ?? '').trim() || String(wI94LastHe ?? '').trim()
-    return Boolean(first && last && okDate && String(wI94Passport ?? '').trim() && String(wI94Country ?? '').trim())
-  }, [wI94FirstEn, wI94LastEn, wI94FirstHe, wI94LastHe, wI94Day, wI94Month, wI94Year, wI94Passport, wI94Country])
+  const canRunI94 = useMemo(() => i94InputReady({
+    firstNameEnglish: wI94FirstEn,
+    lastNameEnglish: wI94LastEn,
+    firstName: wI94FirstHe,
+    lastName: wI94LastHe,
+    birthDateDay: wI94Day,
+    birthDateMonth: wI94Month,
+    birthDateYear: wI94Year,
+    passportId: wI94Passport,
+    passportIssuingCountry: wI94Country,
+  }), [wI94FirstEn, wI94LastEn, wI94FirstHe, wI94LastHe, wI94Day, wI94Month, wI94Year, wI94Passport, wI94Country])
 
   /** Parse MM/DD/YYYY or YYYY-MM-DD into a Date (returns null on failure) */
   function parseI94Date(str) {
@@ -2679,6 +2710,10 @@ export default function DS160IsraelForm({
     }).filter((r) => r.arrivalDate)
   }
 
+  function i94LookupFinished() {
+    return i94RunStatus === 'finished_success' || i94RunStatus === 'sent_to_monday'
+  }
+
   function i94VisitsAlreadyFilled() {
     const existingVisits = getValues('previousUSVisits')
     return Array.isArray(existingVisits) && existingVisits.some((v) =>
@@ -2719,25 +2754,70 @@ export default function DS160IsraelForm({
       i94ResultAppliedRef.current = ''
       return
     }
+    i94RawOnFileRef.current = true
     applyI94History(data)
   }
 
+  useEffect(() => {
+    if (guestMode) {
+      setI94RawChecked(true)
+      return undefined
+    }
+    const formKey = formUUIDRef.current || storageFormId
+    if (!formKey || formKey === 'incomplete') {
+      setI94RawChecked(true)
+      return undefined
+    }
+    let cancelled = false
+    fetchGrokI94Result(formKey).then((data) => {
+      if (cancelled) return
+      if (data) {
+        i94RawOnFileRef.current = true
+        applyI94History(data)
+      }
+      setI94RawChecked(true)
+    })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storageFormId, guestMode])
+
   async function runDirectI94Lookup(opts = {}) {
-    if (i94VisitsAlreadyFilled()) return
+    if (i94ShouldSkip()) return
     setI94State({ status: 'loading', error: '', data: null })
     try {
       const data = await fetchI94TravelHistory(i94ApplicantFields())
+      const formKey = formUUIDRef.current || storageFormId
+      if (!guestMode && formKey && formKey !== 'incomplete') {
+        const saved = await storeGrokI94Result(formKey, data)
+        if (saved) i94RawOnFileRef.current = true
+      }
+      setI94RunStatus('finished_success')
       applyI94History(data, { silent: opts.silent === true })
     } catch (e) {
       setI94State({ status: 'error', error: e?.message || 'שגיאה', data: null })
     }
   }
 
+  function i94ShouldSkip() {
+    return i94RawOnFileRef.current || i94LookupFinished() || i94VisitsAlreadyFilled()
+  }
+
   async function startI94Background({ silent = false } = {}) {
+    if (i94ShouldSkip()) return
     if (guestMode) return runDirectI94Lookup({ silent })
+    const formKey = formUUIDRef.current || storageFormId
+    if (formKey && formKey !== 'incomplete') {
+      const existing = await fetchGrokI94Result(formKey)
+      if (existing) {
+        i94RawOnFileRef.current = true
+        applyI94History(existing)
+        return
+      }
+    }
     if (i94VisitsAlreadyFilled()) return
     if (['submitted_for_autofill', 'querying_request', 'starting_request'].includes(i94RunStatus)) return
-    const formKey = formUUIDRef.current || storageFormId
     if (!formKey || formKey === 'incomplete') return runDirectI94Lookup({ silent })
     setI94State({ status: 'loading', error: '', data: null })
     i94StatusAtRef.current = new Date().toISOString()
@@ -2760,19 +2840,46 @@ export default function DS160IsraelForm({
     setI94State({ status: 'error', error: started.error || 'בדיקת I-94 לא התחילה', data: null })
   }
 
-  /** Auto-trigger once when all required fields are present. Staff runs go to the I-94 bot. */
+  /** Fields already stored on the form do not start a lookup. A passport photo, or filling the fields in this visit, does. */
   useEffect(() => {
-    if (!i94Enabled || i94AutoRanRef.current || !canRunI94 || i94VisitsAlreadyFilled()) return
+    if (!i94InputsSettled) return
+    if (!i94BaselineSetRef.current) {
+      i94BaselineSetRef.current = true
+      i94PrevReadyRef.current = canRunI94
+      if (canRunI94 && !i94LoadedReadyRef.current && !i94ShouldSkip()) {
+        i94ArmRef.current = true
+        setI94ArmTick((n) => n + 1)
+      }
+      return
+    }
+    if (!i94PrevReadyRef.current && canRunI94 && !i94ShouldSkip()) {
+      i94ArmRef.current = true
+      setI94ArmTick((n) => n + 1)
+    }
+    i94PrevReadyRef.current = canRunI94
+  }, [i94InputsSettled, canRunI94])
+
+  useEffect(() => {
+    if (!i94Enabled || !i94InputsSettled || !i94ArmRef.current || i94AutoRanRef.current) return
+    if (!canRunI94 || i94VisitsAlreadyFilled() || !i94RawChecked) return
+    const busy = ['submitted_for_autofill', 'querying_request', 'starting_request'].includes(i94RunStatus)
+    if (busy) return
+    if (!guestMode && !i94StatusKnown) return
+    if (i94ShouldSkip()) {
+      i94ArmRef.current = false
+      return
+    }
     if (guestMode) {
       i94AutoRanRef.current = true
+      i94ArmRef.current = false
       void runDirectI94Lookup({ silent: true })
       return
     }
-    if (!i94StatusKnown || i94RunStatus) return
     i94AutoRanRef.current = true
+    i94ArmRef.current = false
     void startI94Background({ silent: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canRunI94, i94StatusKnown, i94RunStatus, guestMode, i94Enabled])
+  }, [i94InputsSettled, i94ArmTick, canRunI94, i94StatusKnown, i94RunStatus, i94RawChecked, guestMode, i94Enabled])
 
   useEffect(() => {
     if (!i94RunStatus) return
@@ -5014,41 +5121,7 @@ export default function DS160IsraelForm({
             <div className="grid grid-cols-1 gap-4">
 
               {/* ── 1. Visited the US before? ── */}
-              <div className="flex items-center gap-3 flex-wrap">
-                <div className="flex-1 min-w-0">
-                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם אי פעם ביקרת בארה״ב?" name="visitedUSBefore" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
-                </div>
-                {/* I-94 lookup — always visible when feature is enabled */}
-                {i94Enabled && (
-                  <div className="flex items-center gap-2 shrink-0">
-                    {i94State.status === 'loading' && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-brand-soft text-brand border border-brand/20 animate-pulse">
-                        <svg className="w-3 h-3 animate-spin" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"/></svg>
-                        I-94…
-                      </span>
-                    )}
-                    {i94State.status === 'idle' && i94State.data?.success && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-green-50 text-green-700 border border-green-200" title="I-94 נטען בהצלחה">
-                        ✓ I-94
-                      </span>
-                    )}
-                        {i94State.status === 'error' && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-red-50 text-red-600 border border-red-200">
-                        ✗ I-94
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      disabled={i94State.status === 'loading' || !canRunI94}
-                      onClick={() => { i94AutoRanRef.current = true; void startI94Background() }}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-slate-800 text-white hover:bg-slate-900 text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
-                      title={canRunI94 ? 'שלוף היסטוריית כניסות מ-I-94' : 'נדרש: שם, תאריך לידה, מספר דרכון ומדינת הנפקה'}
-                    >
-                      🔍 בדוק I-94
-                    </button>
-                  </div>
-                )}
-              </div>
+              <FormRadioGroup register={register} getFieldError={getFieldError} label="האם אי פעם ביקרת בארה״ב?" name="visitedUSBefore" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
               {w.visitedUSBefore === 'yes' && (
                 <div className="space-y-3 rounded-lg border-r-4 border-brand bg-gray-50 p-4">
                   <div className="flex items-center justify-between">
@@ -5122,65 +5195,47 @@ export default function DS160IsraelForm({
                 </div>
               )}
 
-              {i94Enabled && (
-                <div className="rounded-lg border border-slate-200 bg-slate-50/90 p-4 space-y-3">
-                  <h3 className="text-lg font-bold text-gray-800">היסטוריית כניסות</h3>
-                  {!canRunI94 && (
-                    <p className="text-sm text-gray-500">
-                      כדי להפעיל בדיקת I-94: מלא שם (אנגלי או עברי), תאריך לידה מלא, מספר דרכון ומדינת הנפקה באנגלית.
-                    </p>
-                  )}
-                  {canRunI94 && (
-                    <div className="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="font-semibold text-gray-800">בדיקת I-94</p>
-                        <button
-                          type="button"
-                          disabled={i94State.status === 'loading' || asyncFlow.phase === 'working' || i94SkipBecausePriorVisits}
-                          onClick={() => { i94AutoRanRef.current = true; void startI94Background() }}
-                          className="px-4 py-2 text-sm font-semibold rounded-md bg-slate-800 text-white hover:bg-slate-900 disabled:opacity-40"
-                        >
-                          {i94State.status === 'loading' ? 'טוען…' : 'בדוק היסטוריית כניסות'}
-                        </button>
-                      </div>
-                      {i94SkipBecausePriorVisits && (
-                        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-                          שדה ביקורים קודמים כבר מלא — לא תורץ בדיקת I-94 (חיסכון בעלות). רוקנו את השדה כדי להפעיל.
-                        </p>
-                      )}
-                      <p className="text-xs text-gray-600">
-                        נדרשים שם, תאריך לידה מלא, מספר דרכון ומדינת הנפקה. הבדיקה רצה ברקע, והביקורים הקודמים מתמלאים כשהיא מסתיימת.
-                      </p>
-                      {i94State.data && (
-                        <div className="overflow-x-auto">
-                          {!i94State.data.success && <p className="text-sm text-amber-800">לא הוחזרה היסטוריה (success=false).</p>}
-                          {i94State.data.history?.length > 0 ? (
-                            <table className="min-w-full text-sm border border-gray-200 bg-white rounded-md">
-                              <thead>
-                                <tr className="bg-gray-100 text-right">
-                                  <th className="p-2 border-b">תאריך</th>
-                                  <th className="p-2 border-b">סוג</th>
-                                  <th className="p-2 border-b">מיקום</th>
+              {i94Enabled && (i94State.status === 'loading' || i94State.status === 'error' || i94State.data) && (
+                <details className="rounded-lg border border-slate-200 bg-slate-50/90">
+                  <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-brand-dark [&::-webkit-details-marker]:hidden">
+                    הצג מידע שיובא מ-I-94
+                  </summary>
+                  <div className="space-y-3 px-4 pb-4">
+                    {i94State.status === 'loading' && (
+                      <p className="text-sm text-brand">הבדיקה רצה ברקע. הביקורים הקודמים יתמלאו כשהיא מסתיימת.</p>
+                    )}
+                    {i94State.status === 'error' && (
+                      <p className="text-sm text-red-700">{i94State.error || 'בדיקת I-94 נכשלה'}</p>
+                    )}
+                    {i94State.data && (
+                      <div className="overflow-x-auto">
+                        {!i94State.data.success && <p className="text-sm text-amber-800">לא הוחזרה היסטוריה.</p>}
+                        {i94State.data.history?.length > 0 ? (
+                          <table className="min-w-full text-sm border border-gray-200 bg-white rounded-md">
+                            <thead>
+                              <tr className="bg-gray-100 text-right">
+                                <th className="p-2 border-b">תאריך</th>
+                                <th className="p-2 border-b">סוג</th>
+                                <th className="p-2 border-b">מיקום</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {i94State.data.history.map((row, i) => (
+                                <tr key={`${row.date}-${i}`} className="border-b border-gray-100">
+                                  <td className="p-2 font-mono" dir="ltr">{row.date}</td>
+                                  <td className="p-2">{row.type}</td>
+                                  <td className="p-2">{row.location}</td>
                                 </tr>
-                              </thead>
-                              <tbody>
-                                {i94State.data.history.map((row, i) => (
-                                  <tr key={`${row.date}-${i}`} className="border-b border-gray-100">
-                                    <td className="p-2 font-mono" dir="ltr">{row.date}</td>
-                                    <td className="p-2">{row.type}</td>
-                                    <td className="p-2">{row.location}</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          ) : (
-                            i94State.data.success && <p className="text-sm text-gray-600">אין רשומות היסטוריה.</p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                              ))}
+                            </tbody>
+                          </table>
+                        ) : (
+                          i94State.data.success && <p className="text-sm text-gray-600">אין רשומות היסטוריה.</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </details>
               )}
 
               {/* ── 2. US Driver's License ── */}
