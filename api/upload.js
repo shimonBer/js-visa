@@ -1,5 +1,5 @@
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
-import { handleGrokFill, handleGrokPayload, handleGrokResult, handleGrokSignupStatus, handleGrokStatus } from '../lib/grokBotRoutes.js'
+import { handleGrokFill, handleGrokI94, handleGrokI94Payload, handleGrokI94Result, handleGrokI94Status, handleGrokPayload, handleGrokResult, handleGrokSignupStatus, handleGrokStatus } from '../lib/grokBotRoutes.js'
 import { isDs160SubmittedPdfFileName, siblingDs160SubmittedPdfFileName } from '../lib/ds160SubmittedPdfs.js'
 import { stampDs160FilledAt } from '../lib/formStatusIndex.js'
 
@@ -148,6 +148,10 @@ export default async function handler(req, res) {
   if (grokAction === 'result') return handleGrokResult(req, res, storeFormUpload, readFormUpload)
   if (grokAction === 'status') return handleGrokStatus(req, res)
   if (grokAction === 'signup-status') return handleGrokSignupStatus(req, res)
+  if (grokAction === 'i94') return handleGrokI94(req, res, storeFormUpload)
+  if (grokAction === 'i94-payload') return handleGrokI94Payload(req, res, readFormUpload)
+  if (grokAction === 'i94-status') return handleGrokI94Status(req, res)
+  if (grokAction === 'i94-result') return handleGrokI94Result(req, res, storeFormUpload, readFormUpload)
 
   const accessKeyId = process.env.AWS_ACCESS_KEY_ID?.trim()
   const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY?.trim()

@@ -22,7 +22,7 @@ import { formStoreReady, getFormObject, listFormObjects, putFormObject } from '.
 import { findStaffUser, verifyPassword } from '../lib/staffAuth.js'
 import { calculateCompleteness } from '../src/lib/formCompleteness.js'
 import { resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
-import { fillStatusOnSave, signupStatusFields } from '../lib/applicantFillStatus.js'
+import { fillStatusOnSave, i94StatusFields, signupStatusFields } from '../lib/applicantFillStatus.js'
 import { mondayIndexFields } from '../lib/mondayFormLink.js'
 import { mergeGuestPayload } from '../lib/guestFormSave.js'
 
@@ -223,6 +223,7 @@ export default async function handler(req, res) {
         fillStatusAt: kept.fillStatusAt || nowIso,
         fillDetail: kept.fillDetail,
         ...signupStatusFields(prev),
+        ...i94StatusFields(prev),
         parentId: String(formData.parentId || '').trim().slice(0, 80),
         createdAt,
         updatedAt: resolveUpdatedAt(prev, { uploadedAt: nowIso }),

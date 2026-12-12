@@ -1,5 +1,5 @@
 import MondayLogo, { MondayText } from './MondayLogo.jsx'
-import { describeApplicationFlow, livePipelineStage } from './lib/flowStages.js'
+import { describeApplicationFlow, liveStageIds } from './lib/flowStages.js'
 
 const STATE_LABEL = {
   done: 'הושלם',
@@ -17,9 +17,9 @@ const BAR = {
   disabled: 'bg-slate-100 ring-1 ring-inset ring-slate-300',
 }
 
-function isWorking(stage, liveId) {
+function isWorking(stage, liveIds) {
   if (stage.state === 'done' || stage.state === 'failed' || stage.state === 'disabled') return false
-  return Boolean(liveId) && stage.id === liveId
+  return liveIds.includes(stage.id)
 }
 
 function StepMark({ index, state, working }) {
@@ -50,7 +50,7 @@ export default function FlowPipeline({
   activeStage = '',
 }) {
   const flow = describeApplicationFlow(record, { hasTranslation, focus })
-  const liveId = activeStage || livePipelineStage(record) || ''
+  const liveIds = liveStageIds(record, activeStage)
 
   if (variant === 'compact') {
     return (
@@ -62,10 +62,10 @@ export default function FlowPipeline({
               className="min-w-0 flex-1"
               aria-current={stage.state === 'current' ? 'step' : undefined}
               aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
-              aria-busy={isWorking(stage, liveId) ? 'true' : undefined}
+              aria-busy={isWorking(stage, liveIds) ? 'true' : undefined}
               title={`${stage.title}: ${STATE_LABEL[stage.state]}`}
             >
-              <span className={`block h-1.5 rounded-full ${isWorking(stage, liveId) ? 'stage-blink' : BAR[stage.state]}`} />
+              <span className={`block h-1.5 rounded-full ${isWorking(stage, liveIds) ? 'stage-blink' : BAR[stage.state]}`} />
               <span className="sr-only">{stage.label} {STATE_LABEL[stage.state]}</span>
             </li>
           ))}
@@ -77,17 +77,17 @@ export default function FlowPipeline({
 
   return (
     <div data-flow-pipeline="full" className="min-w-0">
-      <ol className="grid grid-cols-5 gap-1" aria-label="שלבי הבקשה">
+      <ol className="grid grid-cols-6 gap-1" aria-label="שלבי הבקשה">
         {flow.stages.map((stage, index) => (
           <li
             key={stage.id}
             className={`min-w-0 text-center ${stage.state === 'disabled' ? 'opacity-60' : ''}`}
             aria-current={stage.state === 'current' ? 'step' : undefined}
             aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
-            aria-busy={isWorking(stage, liveId) ? 'true' : undefined}
+            aria-busy={isWorking(stage, liveIds) ? 'true' : undefined}
           >
             <div className="flex justify-center">
-              <StepMark index={index + 1} state={stage.state} working={isWorking(stage, liveId)} />
+              <StepMark index={index + 1} state={stage.state} working={isWorking(stage, liveIds)} />
             </div>
             <p className={`mt-1 flex items-center justify-center text-xs font-semibold leading-tight ${
               stage.state === 'upcoming' || stage.state === 'disabled' ? 'text-slate-400' : 'text-ink'
@@ -99,7 +99,7 @@ export default function FlowPipeline({
                     <span>Monday</span>
                   </span>
                 )
-                : stage.id === 'signup'
+                : stage.id === 'signup' || stage.id === 'i94'
                   ? <span dir="ltr">{stage.label}</span>
                   : stage.label}
             </p>

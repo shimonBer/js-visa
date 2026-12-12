@@ -17,6 +17,12 @@ export const FLOW_STAGE_DEFS = [
     description: 'המבקש או הסוכן ממלאים את השאלון בעברית.',
   },
   {
+    id: 'i94',
+    label: 'I-94',
+    title: 'היסטוריית כניסות',
+    description: 'שליפת ביקורים קודמים מאתר I-94.',
+  },
+  {
     id: 'translation',
     label: 'תרגום',
     title: 'תרגום לאנגלית',
@@ -53,14 +59,22 @@ const OFFICIAL_ACTIVE = new Set([
  * The stage that is running right now. Waiting for translation, or a
  * translation that already finished, is not live.
  * @param {object} [record]
- * @returns {'official' | 'signup' | null}
+ * @returns {'official' | 'signup' | 'i94' | null}
  */
+export function liveStageIds(record = {}, activeStage = '') {
+  const ids = []
+  if (OFFICIAL_ACTIVE.has(resolveShownFillStatus(record))) ids.push('official')
+  if (OFFICIAL_ACTIVE.has(normalizeFillStatus(record?.i94Status))) ids.push('i94')
+  if (SIGNUP_STAGE_ACTIVE && OFFICIAL_ACTIVE.has(normalizeFillStatus(record?.signupStatus))) ids.push('signup')
+  if (activeStage && !ids.includes(activeStage)) ids.push(activeStage)
+  return ids
+}
+
 export function livePipelineStage(record = {}) {
-  const status = resolveShownFillStatus(record)
-  if (OFFICIAL_ACTIVE.has(status)) return 'official'
-  if (!SIGNUP_STAGE_ACTIVE) return null
-  const signup = normalizeFillStatus(record?.signupStatus)
-  if (OFFICIAL_ACTIVE.has(signup)) return 'signup'
+  const ids = liveStageIds(record)
+  if (ids.includes('official')) return 'official'
+  if (ids.includes('signup')) return 'signup'
+  if (ids.includes('i94')) return 'i94'
   return null
 }
 
@@ -80,11 +94,20 @@ function mondayWasSent(record, status) {
   return Boolean(itemId || sentAt || pdfKeys)
 }
 
-function build(states, extra) {
+function i94StageState(record) {
+  const status = normalizeFillStatus(record?.i94Status)
+  if (status === 'finished_success' || status === 'sent_to_monday') return 'done'
+  if (status === 'finished_failure') return 'failed'
+  if (OFFICIAL_ACTIVE.has(status)) return 'current'
+  return 'upcoming'
+}
+
+function build(states, extra, record) {
+  const withI94 = [states[0], i94StageState(record), ...states.slice(1)]
   let cursor = 0
   const stages = FLOW_STAGE_DEFS.map((stage) => {
     if (stage.disabled) return { ...stage, state: 'disabled' }
-    const state = states[cursor]
+    const state = withI94[cursor] ?? 'upcoming'
     cursor += 1
     return { ...stage, state }
   })
@@ -118,6 +141,7 @@ export function describeApplicationFlow(record = {}, options = {}) {
           : 'אפשר לעדכן את הפרטים ולשלוח שוב.',
         nextText: 'התרגום והמילוי הרשמי מטופלים אחר כך על ידי הסוכנות.',
       },
+      record,
     )
   }
 
@@ -130,7 +154,7 @@ export function describeApplicationFlow(record = {}, options = {}) {
       nowTitle: 'תרגום לאנגלית',
       nowDetail: 'בדקו את התרגום לפני שהוא נשלח למילוי הרשמי.',
       nextText: 'אחרי האישור הבקשה עוברת למילוי ולהגשה באתר CEAC.',
-    })
+    }, record)
   }
 
   const officialDone = status === 'finished_success' || status === 'sent_to_monday'
@@ -147,7 +171,7 @@ export function describeApplicationFlow(record = {}, options = {}) {
       nowTitle: 'הכל הושלם',
       nowDetail: 'התוצאה נשלחה.',
       nextText: 'אין שלב פתוח.',
-    })
+    }, record)
   }
 
   if (officialDone) {
@@ -159,7 +183,7 @@ export function describeApplicationFlow(record = {}, options = {}) {
       nowTitle: 'הטופס הוגש',
       nowDetail: 'הטופס הרשמי הוגש.',
       nextText: '',
-    })
+    }, record)
   }
 
   if (officialFailed) {
@@ -171,7 +195,7 @@ export function describeApplicationFlow(record = {}, options = {}) {
       nowTitle: 'מילוי באתר הרשמי',
       nowDetail: failureNote || 'המילוי הרשמי נכשל לפני ההגשה.',
       nextText: 'אפשר להריץ את המילוי הרשמי שוב מאותו תרגום.',
-    })
+    }, record)
   }
 
   if (officialActive) {
@@ -183,7 +207,7 @@ export function describeApplicationFlow(record = {}, options = {}) {
       nowTitle: 'מילוי באתר הרשמי',
       nowDetail: activeLabel,
       nextText: 'כשההגשה מסתיימת, השלב האחרון רץ לבד.',
-    })
+    }, record)
   }
 
   if (hasTranslation) {
@@ -195,7 +219,7 @@ export function describeApplicationFlow(record = {}, options = {}) {
       nowTitle: 'מילוי באתר הרשמי',
       nowDetail: 'התרגום מוכן. נשאר לאשר אותו ולשלוח למילוי באתר CEAC.',
       nextText: 'אחרי האישור מתחיל המילוי הרשמי.',
-    })
+    }, record)
   }
 
   if (complete) {
@@ -207,7 +231,7 @@ export function describeApplicationFlow(record = {}, options = {}) {
       nowTitle: 'תרגום לאנגלית',
       nowDetail: 'השאלון מלא. השליחה מתרגמת את התשובות ובודקת אותן.',
       nextText: 'השלב הבא: מילוי והגשה באתר הרשמי.',
-    })
+    }, record)
   }
 
   const missingText = missingCount > 0 ? `חסרים ${missingCount} שדות` : ''
@@ -219,5 +243,5 @@ export function describeApplicationFlow(record = {}, options = {}) {
     nowTitle: 'מילוי השאלון',
     nowDetail: missingText ? `${missingText} חובה.` : 'השלימו את פרטי המבקש.',
     nextText: 'השלב הבא: תרגום התשובות מעברית לאנגלית.',
-  })
+  }, record)
 }

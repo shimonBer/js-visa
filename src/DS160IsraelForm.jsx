@@ -47,7 +47,7 @@ import CopyFromFormButton, { GuestModeContext, SectionCopyHeader } from './CopyF
 import OcrReviewDialog from './OcrReviewDialog.jsx'
 import { compareOcrPasses, runTwoPassOcr } from './lib/ocrReview.js'
 import { applicantFilePrefix } from './lib/translatedFileName.js'
-import { startGrokBotFill } from './lib/grokBotFill.js'
+import { fetchGrokI94Result, startGrokBotFill, startGrokI94Fill } from './lib/grokBotFill.js'
 import ApplicantStatusBadge from './ApplicantStatusBadge.jsx'
 import FlowPipeline from './FlowPipeline.jsx'
 import { MondayText } from './MondayLogo.jsx'
@@ -1579,9 +1579,14 @@ export default function DS160IsraelForm({
   const [applicantDetail, setApplicantDetail] = useState('')
   const [signupStatus, setSignupStatus] = useState('')
   const [signupDetail, setSignupDetail] = useState('')
+  const [i94RunStatus, setI94RunStatus] = useState('')
+  const [i94RunDetail, setI94RunDetail] = useState('')
+  const [i94StatusKnown, setI94StatusKnown] = useState(false)
   const [rerunBusy, setRerunBusy] = useState(false)
   const applicantStatusAtRef = useRef('')
   const signupStatusAtRef = useRef('')
+  const i94StatusAtRef = useRef('')
+  const i94ResultAppliedRef = useRef('')
 
   function applyApplicantStatus(next, at, detail = '') {
     const status = String(next || '').trim()
@@ -1601,6 +1606,15 @@ export default function DS160IsraelForm({
     setSignupDetail(status === 'finished_failure' ? String(detail || '') : '')
   }
 
+  function applyI94Run(next, at, detail = '') {
+    const status = String(next || '').trim()
+    if (!status) return
+    if (at && i94StatusAtRef.current && String(at) < i94StatusAtRef.current) return
+    if (at) i94StatusAtRef.current = String(at)
+    setI94RunStatus(status)
+    setI94RunDetail(status === 'finished_failure' ? String(detail || '') : '')
+  }
+
   useEffect(() => {
     if (guestMode) return undefined
     const formKey = formUUIDRef.current || storageFormId
@@ -1609,9 +1623,15 @@ export default function DS160IsraelForm({
     async function tick() {
       try {
         const row = await fetchFillStatus(formKey)
-        if (!cancelled && row?.fillStatus) {
+        if (cancelled) return
+        setI94StatusKnown(true)
+        if (row?.fillStatus) {
           applyApplicantStatus(row.fillStatus, row.fillStatusAt, row.fillDetail)
           applySignupStatus(row.signupStatus, row.signupStatusAt, row.signupDetail)
+        }
+        if (row?.i94Status) {
+          applyI94Run(row.i94Status, row.i94StatusAt, row.i94Detail)
+          if (row.i94Status === 'finished_success') void applyStoredI94Result(formKey, row.i94StatusAt)
         }
       } catch {
         /* status poll is best-effort */
@@ -2659,52 +2679,111 @@ export default function DS160IsraelForm({
     }).filter((r) => r.arrivalDate)
   }
 
-  /** Auto-trigger once when all required fields are present */
-  useEffect(() => {
-    if (!i94Enabled) return
-    if (i94AutoRanRef.current) return
-    if (!canRunI94) return
+  function i94VisitsAlreadyFilled() {
     const existingVisits = getValues('previousUSVisits')
-    if (Array.isArray(existingVisits) && existingVisits.some((v) => String(v?.visit ?? '').trim() || String(v?.arrivalDate ?? '').trim())) return
-    i94AutoRanRef.current = true
-    void handleI94Lookup({ silent: true })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canRunI94])
+    return Array.isArray(existingVisits) && existingVisits.some((v) =>
+      String(v?.visit ?? '').trim() || String(v?.arrivalDate ?? '').trim(),
+    )
+  }
 
-  async function handleI94Lookup(opts = {}) {
-    const existingVisits = getValues('previousUSVisits')
-    if (Array.isArray(existingVisits) && existingVisits.some((v) => String(v?.visit ?? '').trim() || String(v?.arrivalDate ?? '').trim())) {
+  function i94ApplicantFields() {
+    const y = String(wI94Year ?? '').trim()
+    const m = String(wI94Month ?? '').trim().padStart(2, '0')
+    const d = String(wI94Day ?? '').trim().padStart(2, '0')
+    return {
+      firstName: String(wI94FirstEn ?? '').trim() || String(wI94FirstHe ?? '').trim(),
+      lastName: String(wI94LastEn ?? '').trim() || String(wI94LastHe ?? '').trim(),
+      birthDate: `${y}-${m}-${d}`,
+      passportNumber: String(wI94Passport ?? '').trim(),
+      country: String(wI94Country ?? '').trim(),
+    }
+  }
+
+  function applyI94History(data, { silent = false } = {}) {
+    setI94State({ status: 'idle', error: '', data })
+    if (!data?.success || !Array.isArray(data.history) || data.history.length === 0) return
+    if (i94VisitsAlreadyFilled()) return
+    const visitRows = computeVisitStrings(data.history)
+    if (visitRows.length === 0) return
+    setValue('visitedUSBefore', 'yes', { shouldDirty: true })
+    setValue('previousUSVisits', visitRows, { shouldDirty: true })
+    if (silent) queueMicrotask(() => captureCleanSnapshot())
+  }
+
+  async function applyStoredI94Result(formKey, at) {
+    const mark = `${formKey}:${at || 'success'}`
+    if (i94ResultAppliedRef.current === mark) return
+    i94ResultAppliedRef.current = mark
+    const data = await fetchGrokI94Result(formKey)
+    if (!data) {
+      i94ResultAppliedRef.current = ''
       return
     }
+    applyI94History(data)
+  }
+
+  async function runDirectI94Lookup(opts = {}) {
+    if (i94VisitsAlreadyFilled()) return
     setI94State({ status: 'loading', error: '', data: null })
     try {
-      const y = String(wI94Year ?? '').trim()
-      const m = String(wI94Month ?? '').trim().padStart(2, '0')
-      const d = String(wI94Day ?? '').trim().padStart(2, '0')
-      const birthDate = `${y}-${m}-${d}`
-      const first = String(wI94FirstEn ?? '').trim() || String(wI94FirstHe ?? '').trim()
-      const last = String(wI94LastEn ?? '').trim() || String(wI94LastHe ?? '').trim()
-      const data = await fetchI94TravelHistory({
-        firstName: first,
-        lastName: last,
-        birthDate,
-        passportNumber: String(wI94Passport ?? '').trim(),
-        country: String(wI94Country ?? '').trim(),
-      })
-      setI94State({ status: 'idle', error: '', data })
-
-      if (data.success && Array.isArray(data.history) && data.history.length > 0) {
-        const visitRows = computeVisitStrings(data.history)
-        if (visitRows.length > 0) {
-          setValue('visitedUSBefore', 'yes', { shouldDirty: true })
-          setValue('previousUSVisits', visitRows, { shouldDirty: true })
-          if (opts.silent) queueMicrotask(() => captureCleanSnapshot())
-        }
-      }
+      const data = await fetchI94TravelHistory(i94ApplicantFields())
+      applyI94History(data, { silent: opts.silent === true })
     } catch (e) {
       setI94State({ status: 'error', error: e?.message || 'שגיאה', data: null })
     }
   }
+
+  async function startI94Background({ silent = false } = {}) {
+    if (guestMode) return runDirectI94Lookup({ silent })
+    if (i94VisitsAlreadyFilled()) return
+    if (['submitted_for_autofill', 'querying_request', 'starting_request'].includes(i94RunStatus)) return
+    const formKey = formUUIDRef.current || storageFormId
+    if (!formKey || formKey === 'incomplete') return runDirectI94Lookup({ silent })
+    setI94State({ status: 'loading', error: '', data: null })
+    i94StatusAtRef.current = new Date().toISOString()
+    setI94RunStatus('querying_request')
+    setI94RunDetail('')
+    try {
+      const body = buildN8nBody('draft', getValues(), s3DocumentsRef.current)
+      const blobResult = await saveFormBlobPayload(body, loadedBlobKeyRef.current ?? undefined)
+      if (blobResult?.pathname) loadedBlobKeyRef.current = blobResult.pathname
+    } catch (e) {
+      console.warn('[i94 save]', e?.message || e)
+    }
+    const started = await startGrokI94Fill({ formId: formKey, ...i94ApplicantFields() })
+    if (started.started) return
+    setI94RunStatus('')
+    if (started.notConfigured) {
+      i94StatusAtRef.current = ''
+      return runDirectI94Lookup({ silent })
+    }
+    setI94State({ status: 'error', error: started.error || 'בדיקת I-94 לא התחילה', data: null })
+  }
+
+  /** Auto-trigger once when all required fields are present. Staff runs go to the I-94 bot. */
+  useEffect(() => {
+    if (!i94Enabled || i94AutoRanRef.current || !canRunI94 || i94VisitsAlreadyFilled()) return
+    if (guestMode) {
+      i94AutoRanRef.current = true
+      void runDirectI94Lookup({ silent: true })
+      return
+    }
+    if (!i94StatusKnown || i94RunStatus) return
+    i94AutoRanRef.current = true
+    void startI94Background({ silent: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canRunI94, i94StatusKnown, i94RunStatus, guestMode, i94Enabled])
+
+  useEffect(() => {
+    if (!i94RunStatus) return
+    if (['submitted_for_autofill', 'querying_request', 'starting_request'].includes(i94RunStatus)) {
+      setI94State((s) => (s.status === 'loading' ? s : { ...s, status: 'loading', error: '' }))
+      return
+    }
+    if (i94RunStatus === 'finished_failure') {
+      setI94State({ status: 'error', error: i94RunDetail || 'בדיקת I-94 נכשלה', data: null })
+    }
+  }, [i94RunStatus, i94RunDetail])
 
   /** Returns a Set of field names that are blank/missing for required fields. */
   function validateForTranslation(values) {
@@ -3675,6 +3754,8 @@ export default function DS160IsraelForm({
     missingCount: completeness.missingFields.length,
     mondayItemId: mondayItemIdWatch,
     mondayDs160PdfKeys: watch('mondayDs160PdfKeys'),
+    i94Status: i94RunStatus,
+    i94Detail: i94RunDetail,
   }
   const hasTranslation = translationReady || Boolean(String(translateUi.text || '').trim())
   const sectionNav = [
@@ -4959,7 +5040,7 @@ export default function DS160IsraelForm({
                     <button
                       type="button"
                       disabled={i94State.status === 'loading' || !canRunI94}
-                      onClick={() => { i94AutoRanRef.current = true; void handleI94Lookup() }}
+                      onClick={() => { i94AutoRanRef.current = true; void startI94Background() }}
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-slate-800 text-white hover:bg-slate-900 text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
                       title={canRunI94 ? 'שלוף היסטוריית כניסות מ-I-94' : 'נדרש: שם, תאריך לידה, מספר דרכון ומדינת הנפקה'}
                     >
@@ -5056,7 +5137,7 @@ export default function DS160IsraelForm({
                         <button
                           type="button"
                           disabled={i94State.status === 'loading' || asyncFlow.phase === 'working' || i94SkipBecausePriorVisits}
-                          onClick={() => void handleI94Lookup()}
+                          onClick={() => { i94AutoRanRef.current = true; void startI94Background() }}
                           className="px-4 py-2 text-sm font-semibold rounded-md bg-slate-800 text-white hover:bg-slate-900 disabled:opacity-40"
                         >
                           {i94State.status === 'loading' ? 'טוען…' : 'בדוק היסטוריית כניסות'}
@@ -5068,7 +5149,7 @@ export default function DS160IsraelForm({
                         </p>
                       )}
                       <p className="text-xs text-gray-600">
-                        נדרשים שם, תאריך לידה מלא, מספר דרכון ומדינת הנפקה באנגלית. הפעולה רצה בענן (Browser Use).
+                        נדרשים שם, תאריך לידה מלא, מספר דרכון ומדינת הנפקה. הבדיקה רצה ברקע, והביקורים הקודמים מתמלאים כשהיא מסתיימת.
                       </p>
                       {i94State.data && (
                         <div className="overflow-x-auto">

@@ -1,6 +1,6 @@
 import { verifyRequest } from '../lib/verifyToken.js'
 import { formStoreMode, formStoreReady, getFormObject, listFormObjects, putFormObject } from '../lib/formObjectStore.js'
-import { fillStatusOnSave, normalizeFillStatus, signupStatusFields } from '../lib/applicantFillStatus.js'
+import { fillStatusOnSave, i94StatusFields, normalizeFillStatus, signupStatusFields } from '../lib/applicantFillStatus.js'
 import {
   pipelineSnapshot,
   readApplicantFillStatus,
@@ -390,6 +390,7 @@ export default async function handler(req, res) {
           fillStatusAt: status?.fillStatusAt ?? null,
           fillDetail: status ? fillStatusOnSave(status).fillDetail : '',
           ...signupStatusFields(status),
+          ...i94StatusFields(status),
           parentId: typeof status?.parentId === 'string' ? status.parentId : '',
           createdAt: status?.createdAt ?? null,
           updatedAt: resolveUpdatedAt(status, { uploadedAt: f.uploadedAt }),
@@ -478,6 +479,7 @@ export default async function handler(req, res) {
             fillStatusAt: kept.fillStatusAt || nowIso,
             fillDetail: kept.fillDetail,
             ...signupStatusFields(prev),
+            ...i94StatusFields(prev),
           }
         })(),
         parentId: storedParentId(formData),
