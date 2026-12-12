@@ -8,6 +8,7 @@ import FlowPipeline from './FlowPipeline.jsx'
 import { MondayText } from './MondayLogo.jsx'
 import { groupAutofillTargets, translateAndSubmitForm } from './lib/groupAutofill.js'
 import { assignGroupTab, buildFormRows, formsMatchingQuery } from './lib/leadGroups.js'
+import { compareFormsByLastModifiedDesc, formLastModifiedMs } from '../lib/formTimestamps.js'
 
 function formatWhen(iso) {
   if (!iso) return ''
@@ -46,11 +47,11 @@ export default function FormLanding({
   const PAGE_SIZE = 12
 
   const completedPool = useMemo(
-    () => forms.filter((form) => assignGroupTab(form, forms) === 'completed'),
+    () => forms.filter((form) => assignGroupTab(form, forms) === 'completed').sort(compareFormsByLastModifiedDesc),
     [forms],
   )
   const incompletePool = useMemo(
-    () => forms.filter((form) => assignGroupTab(form, forms) === 'incomplete'),
+    () => forms.filter((form) => assignGroupTab(form, forms) === 'incomplete').sort(compareFormsByLastModifiedDesc),
     [forms],
   )
 
@@ -325,7 +326,14 @@ export default function FormLanding({
   }
 
   const activeList = activeTab === 'completed' ? completedForms : incompleteForms
-  const activeRows = useMemo(() => buildFormRows(activeList), [activeList])
+  const activeRows = useMemo(() => {
+    const rows = buildFormRows(activeList)
+    return rows.sort((a, b) => {
+      const aMs = a.type === 'group' ? Math.max(0, ...a.members.map(formLastModifiedMs)) : formLastModifiedMs(a.form)
+      const bMs = b.type === 'group' ? Math.max(0, ...b.members.map(formLastModifiedMs)) : formLastModifiedMs(b.form)
+      return bMs - aMs
+    })
+  }, [activeList])
   const totalCompleted = completedPool.filter((form) => !form.familyShell).length
   const totalIncomplete = incompletePool.filter((form) => !form.familyShell).length
   const totalPages = Math.max(1, Math.ceil(activeRows.length / PAGE_SIZE))
@@ -569,7 +577,11 @@ export default function FormLanding({
                     </p>
                   </div>
                   <ul className="space-y-2">
-                    {row.members.filter((member) => !member.familyShell).map((member) => renderApplicantCard(member))}
+                    {row.members
+                      .filter((member) => !member.familyShell)
+                      .slice()
+                      .sort(compareFormsByLastModifiedDesc)
+                      .map((member) => renderApplicantCard(member))}
                   </ul>
                   <button
                     type="button"

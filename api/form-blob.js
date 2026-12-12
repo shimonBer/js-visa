@@ -11,7 +11,7 @@ import { calculateCompleteness } from '../src/lib/formCompleteness.js'
 import { mondayItemIdForSave } from '../lib/mondayTarget.js'
 import { mondayIndexFields } from '../lib/mondayFormLink.js'
 import { hasDs160AutofillSuccess } from '../lib/ds160SubmittedPdfs.js'
-import { resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
+import { compareFormsByLastModifiedDesc, resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
 
 const PREFIX = 'forms/'
 const STATUS_PATH = 'forms-meta/status.json'
@@ -320,8 +320,6 @@ export default async function handler(req, res) {
         readStatusIndex(),
       ])
 
-      blobPage.sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')))
-
       // Backfill completeness for forms missing from the status index (up to 15, in parallel).
       const missing = blobPage.filter((f) => statusIndex[f.pathname] === undefined)
       let statusDirty = false
@@ -397,6 +395,8 @@ export default async function handler(req, res) {
           updatedAt: resolveUpdatedAt(status, { uploadedAt: f.uploadedAt }),
         }
       })
+
+      forms.sort(compareFormsByLastModifiedDesc)
 
       res.status(200).json({ forms })
       return

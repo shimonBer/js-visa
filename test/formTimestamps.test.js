@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
+import { compareFormsByLastModifiedDesc, resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
 
 test('created time stays on the original value', () => {
   assert.equal(
@@ -40,4 +40,15 @@ test('updated time prefers this save, then the blob upload time', () => {
     resolveUpdatedAt({}, { uploadedAt: '2026-09-01T00:00:00.000Z' }),
     '2026-09-01T00:00:00.000Z',
   )
+})
+
+test('portal order follows last modified, newest first', () => {
+  const forms = [
+    { pathname: 'old', updatedAt: '2026-01-02T00:00:00.000Z', uploadedAt: '2026-12-01T00:00:00.000Z' },
+    { pathname: 'new', updatedAt: '2026-12-11T08:00:00.000Z' },
+    { pathname: 'upload', uploadedAt: '2026-06-01T00:00:00.000Z' },
+    { pathname: 'missing' },
+  ]
+  forms.sort(compareFormsByLastModifiedDesc)
+  assert.deepEqual(forms.map((form) => form.pathname), ['new', 'upload', 'old', 'missing'])
 })
