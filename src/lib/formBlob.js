@@ -1,6 +1,6 @@
 /**
- * Server-side Vercel Blob storage for full form JSON (via /api/form-blob).
- * Requires BLOB_READ_WRITE_TOKEN on the deployment linked to store (e.g. js-visa-blob).
+ * Server-side storage for full form JSON (via /api/form-blob).
+ * FORM_STORE=blob uses BLOB_READ_WRITE_TOKEN. FORM_STORE=s3 uses the document bucket.
  */
 import { authHeaders } from './auth.js'
 

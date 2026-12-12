@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
+  "regions": ["arn1"],
   "buildCommand": "vite build",
   "outputDirectory": "dist",
   "functions": {

@@ -1,5 +1,5 @@
-import { put, list, get } from '@vercel/blob'
 import { verifyRequest } from '../lib/verifyToken.js'
+import { formStoreMode, formStoreReady, getFormObject, listFormObjects, putFormObject } from '../lib/formObjectStore.js'
 import { fillStatusOnSave, normalizeFillStatus, signupStatusFields } from '../lib/applicantFillStatus.js'
 import {
   pipelineSnapshot,
@@ -15,10 +15,6 @@ import { resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
 
 const PREFIX = 'forms/'
 const STATUS_PATH = 'forms-meta/status.json'
-
-function blobToken() {
-  return process.env.BLOB_READ_WRITE_TOKEN
-}
 
 function storedParentId(data) {
   return String(data?.parentId || '').trim().slice(0, 80)
@@ -171,9 +167,9 @@ async function streamToUtf8(stream) {
 }
 
 /** Read the forms-meta/status.json index. Returns {} on any error. */
-async function readStatusIndex(token) {
+async function readStatusIndex() {
   try {
-    const result = await get(STATUS_PATH, { access: 'private', token })
+    const result = await getFormObject(STATUS_PATH)
     if (!result || result.statusCode !== 200 || !result.stream) return {}
     const text = await streamToUtf8(result.stream)
     return JSON.parse(text)
@@ -182,8 +178,8 @@ async function readStatusIndex(token) {
   }
 }
 
-async function readPayload(token, pathname) {
-  const result = await get(pathname, { access: 'private', token })
+async function readPayload(pathname) {
+  const result = await getFormObject(pathname)
   if (!result || result.statusCode !== 200 || !result.stream) return null
   const text = await streamToUtf8(result.stream)
   return JSON.parse(text)
@@ -193,7 +189,7 @@ async function readPayload(token, pathname) {
  * Fill createdAt for forms that predate the timestamp index.
  * Newest forms first. Stops after a few seconds so the list request still returns.
  */
-async function backfillCreatedAt(token, forms, statusIndex) {
+async function backfillCreatedAt(forms, statusIndex) {
   const deadline = Date.now() + 4000
   const pending = forms.filter(
     (f) => !statusIndex[f.pathname]?.createdAt && !statusIndex[f.pathname]?.createdAtChecked,
@@ -205,7 +201,7 @@ async function backfillCreatedAt(token, forms, statusIndex) {
     const rows = await Promise.all(
       slice.map(async (f) => {
         try {
-          const payload = await readPayload(token, f.pathname)
+          const payload = await readPayload(f.pathname)
           const createdAt = payload ? resolveCreatedAt(statusIndex[f.pathname], payload, null) : null
           return { pathname: f.pathname, createdAt, uploadedAt: f.uploadedAt, checked: true }
         } catch {
@@ -229,14 +225,9 @@ async function backfillCreatedAt(token, forms, statusIndex) {
 }
 
 /** Write the forms-meta/status.json index. Failures are non-fatal. */
-async function writeStatusIndex(token, index) {
+async function writeStatusIndex(index) {
   try {
-    await put(STATUS_PATH, JSON.stringify(index), {
-      access: 'private',
-      token,
-      contentType: 'application/json',
-      allowOverwrite: true,
-    })
+    await putFormObject(STATUS_PATH, JSON.stringify(index), { allowOverwrite: true })
   } catch (e) {
     console.warn('[form-blob] status index write failed:', e?.message)
   }
@@ -244,9 +235,12 @@ async function writeStatusIndex(token, index) {
 
 /** @param {import('http').IncomingMessage} req */
 export default async function handler(req, res) {
-  const token = blobToken()
-  if (!token) {
-    res.status(503).json({ error: 'Blob not configured', code: 'BLOB_DISABLED' })
+  if (!formStoreReady()) {
+    const onS3 = formStoreMode() === 's3'
+    res.status(503).json({
+      error: onS3 ? 'Form store is not configured' : 'Blob not configured',
+      code: onS3 ? 'FORM_STORE_DISABLED' : 'BLOB_DISABLED',
+    })
     return
   }
 
@@ -270,7 +264,7 @@ export default async function handler(req, res) {
         return
       }
       if (url.searchParams.get('pipeline') === '1') {
-        const index = await readSharedStatusIndex(token)
+        const index = await readSharedStatusIndex()
         res.status(200).json({ statuses: pipelineSnapshot(index) })
         return
       }
@@ -283,7 +277,7 @@ export default async function handler(req, res) {
           pathname = rawPath
         }
 
-        const result = await get(pathname, { access: 'private', token })
+        const result = await getFormObject(pathname)
         if (!result || result.statusCode !== 200 || !result.stream) {
           res.status(404).json({ error: 'Blob not found', pathname })
           return
@@ -307,7 +301,7 @@ export default async function handler(req, res) {
           let cursor
           let hasMore = true
           while (hasMore) {
-            const page = await list({ prefix: PREFIX, token, cursor, limit: 1000 })
+            const page = await listFormObjects({ prefix: PREFIX, cursor, limit: 1000 })
             for (const b of page.blobs) {
               const parsed = parseListEntry(b.pathname)
               out.push({
@@ -323,7 +317,7 @@ export default async function handler(req, res) {
           }
           return out
         })(),
-        readStatusIndex(token),
+        readStatusIndex(),
       ])
 
       blobPage.sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')))
@@ -336,7 +330,7 @@ export default async function handler(req, res) {
         const backfilled = await Promise.allSettled(
           toFetch.map(async (f) => {
             try {
-              const result = await get(f.pathname, { access: 'private', token })
+              const result = await getFormObject(f.pathname)
               if (!result || result.statusCode !== 200 || !result.stream) return null
               const text = await streamToUtf8(result.stream)
               const payload = JSON.parse(text)
@@ -379,8 +373,8 @@ export default async function handler(req, res) {
         if (anyUpdated) statusDirty = true
       }
 
-      if (await backfillCreatedAt(token, blobPage, statusIndex)) statusDirty = true
-      if (statusDirty) await writeStatusIndex(token, statusIndex)
+      if (await backfillCreatedAt(blobPage, statusIndex)) statusDirty = true
+      if (statusDirty) await writeStatusIndex(statusIndex)
 
       const forms = blobPage.map((f) => {
         const status = statusIndex[f.pathname]
@@ -441,7 +435,7 @@ export default async function handler(req, res) {
       const formData = payload?.data && typeof payload.data === 'object' ? payload.data : {}
       const completeness = calculateCompleteness(formData)
       const nowIso = new Date().toISOString()
-      const statusIndex = await readStatusIndex(token)
+      const statusIndex = await readStatusIndex()
       const prev = statusIndex[pathname] || {}
       const parentId = storedParentId(formData)
       const mondayItemId = mondayItemIdForSave(
@@ -455,12 +449,7 @@ export default async function handler(req, res) {
       const enriched = { ...payload, completeness, createdAt, updatedAt }
 
       const json = JSON.stringify(enriched)
-      await put(pathname, json, {
-        access: 'private',
-        token,
-        contentType: 'application/json',
-        allowOverwrite: true,
-      })
+      await putFormObject(pathname, json, { allowOverwrite: true })
 
       const formKey =
         (typeof formData.formUUID === 'string' && formData.formUUID.trim()) ||
@@ -498,7 +487,7 @@ export default async function handler(req, res) {
       if (!parentId && mondayItemId) {
         copyMondayItemToChildren(statusIndex, parseListEntry(pathname).formId, mondayItemId, nowIso)
       }
-      await writeStatusIndex(token, statusIndex)
+      await writeStatusIndex(statusIndex)
 
       res.status(200).json({ pathname, ok: true })
       return

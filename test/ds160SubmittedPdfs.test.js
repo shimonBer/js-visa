@@ -95,7 +95,7 @@ test('submittedPdfsFromDocuments keeps only confirmation and application fields'
     [
       { field: 'passportScan', key: `${formId}/passportScan.jpg` },
       { field: DS160_CONFIRMATION_FIELD, key: `${formId}/${DS160_CONFIRMATION_FILE}` },
-      { field: DS160_APPLICATION_FIELD, key: `${formId}/${DS160_APPLICATION_FILE}`, bucket: 'js_visa' },
+      { field: DS160_APPLICATION_FIELD, key: `${formId}/${DS160_APPLICATION_FILE}`, bucket: 'jvisa-us' },
     ],
     formId,
   )

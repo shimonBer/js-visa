@@ -17,8 +17,8 @@
  *   → Merges only the allowed missing fields into the blob, saves it back
  */
 import crypto from 'crypto'
-import { put, list, get } from '@vercel/blob'
 import { verifyRequest } from '../lib/verifyToken.js'
+import { formStoreReady, getFormObject, listFormObjects, putFormObject } from '../lib/formObjectStore.js'
 import { findStaffUser, verifyPassword } from '../lib/staffAuth.js'
 import { calculateCompleteness } from '../src/lib/formCompleteness.js'
 import { resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
@@ -38,10 +38,6 @@ function buildToken(userId, isAdmin) {
 const PREFIX = 'forms/'
 const STATUS_PATH = 'forms-meta/status.json'
 
-function blobToken() {
-  return process.env.BLOB_READ_WRITE_TOKEN
-}
-
 async function readBodyJson(req) {
   if (typeof req.body === 'object' && req.body !== null && !Buffer.isBuffer(req.body)) {
     return req.body
@@ -60,9 +56,9 @@ async function streamToUtf8(stream) {
   return Buffer.from(buf).toString('utf8')
 }
 
-async function readStatusIndex(token) {
+async function readStatusIndex() {
   try {
-    const result = await get(STATUS_PATH, { access: 'private', token })
+    const result = await getFormObject(STATUS_PATH)
     if (!result || result.statusCode !== 200 || !result.stream) return {}
     return JSON.parse(await streamToUtf8(result.stream))
   } catch {
@@ -70,39 +66,33 @@ async function readStatusIndex(token) {
   }
 }
 
-async function writeStatusIndex(token, index) {
+async function writeStatusIndex(index) {
   try {
-    await put(STATUS_PATH, JSON.stringify(index), {
-      access: 'private',
-      token,
-      contentType: 'application/json',
-      allowOverwrite: true,
-    })
+    await putFormObject(STATUS_PATH, JSON.stringify(index), { allowOverwrite: true })
   } catch (e) {
     console.warn('[guest-form] status index write failed:', e?.message)
   }
 }
 
-async function readBlob(pathname, token) {
-  const result = await get(pathname, { access: 'private', token })
+async function readBlob(pathname) {
+  const result = await getFormObject(pathname)
   if (!result || result.statusCode !== 200 || !result.stream) return null
   return JSON.parse(await streamToUtf8(result.stream))
 }
 
-/** Find the blob pathname for a given guestToken by scanning the status index. */
-async function findPathnameByToken(guestToken, token) {
-  const index = await readStatusIndex(token)
+/** Find the form pathname for a given guestToken by scanning the status index. */
+async function findPathnameByToken(guestToken) {
+  const index = await readStatusIndex()
   for (const [pathname, entry] of Object.entries(index)) {
     if (entry.guestToken === guestToken) return { pathname, entry }
   }
-  // Fallback: scan all blobs (handles legacy entries without index)
   let cursor
   let hasMore = true
   while (hasMore) {
-    const page = await list({ prefix: PREFIX, token, cursor, limit: 1000 })
+    const page = await listFormObjects({ prefix: PREFIX, cursor, limit: 1000 })
     for (const b of page.blobs) {
       try {
-        const payload = await readBlob(b.pathname, token)
+        const payload = await readBlob(b.pathname)
         if (payload?.guestToken === guestToken) return { pathname: b.pathname, entry: {} }
       } catch {
         // skip
@@ -121,11 +111,10 @@ export default async function handler(req, res) {
   const guestToken = url.searchParams.get('token')
 
   try {
-    const token = blobToken()
-    if (!token) return res.status(503).json({ error: 'Blob not configured' })
-
     // ── POST ?action=login ────────────────────────────────────────────────
     if (req.method === 'POST' && action === 'login') {
+      const token = process.env.BLOB_READ_WRITE_TOKEN
+      if (!token) return res.status(503).json({ error: 'Blob not configured' })
       const body = await readBodyJson(req)
       const { userId, password } = body
       if (!userId || !password) {
@@ -148,6 +137,8 @@ export default async function handler(req, res) {
       return res.status(200).json({ token: newToken })
     }
 
+    if (!formStoreReady()) return res.status(503).json({ error: 'Form store is not configured' })
+
     // ── POST ?action=generate ─────────────────────────────────────────────
     if (req.method === 'POST' && action === 'generate') {
       const auth = verifyRequest(req)
@@ -158,7 +149,7 @@ export default async function handler(req, res) {
         typeof body.pathname === 'string' && body.pathname.startsWith('forms/') ? body.pathname : null
       if (!pathname) return res.status(400).json({ error: 'Invalid pathname' })
 
-      const payload = await readBlob(pathname, token)
+      const payload = await readBlob(pathname)
       if (!payload) return res.status(404).json({ error: 'Form not found' })
 
       // Re-use existing token or generate new one
@@ -174,19 +165,14 @@ export default async function handler(req, res) {
         : currentMissing
 
       const enriched = { ...payload, guestToken: newToken, guestFields }
-      await put(pathname, JSON.stringify(enriched), {
-        access: 'private',
-        token,
-        contentType: 'application/json',
-        allowOverwrite: true,
-      })
+      await putFormObject(pathname, JSON.stringify(enriched), { allowOverwrite: true })
 
-      const statusIndex = await readStatusIndex(token)
+      const statusIndex = await readStatusIndex()
       statusIndex[pathname] = {
         ...(statusIndex[pathname] || {}),
         guestToken: newToken,
       }
-      await writeStatusIndex(token, statusIndex)
+      await writeStatusIndex(statusIndex)
 
       // VERCEL_PROJECT_PRODUCTION_URL is the stable custom/prod domain (e.g. js-visa.vercel.app).
       // VERCEL_URL is deployment-specific (preview URLs) — only use as fallback.
@@ -205,9 +191,9 @@ export default async function handler(req, res) {
       const body = await readBodyJson(req)
       const saveToken = typeof body.token === 'string' ? body.token.trim() : ''
       if (!saveToken) return res.status(400).json({ error: 'חסר קישור' })
-      const found = await findPathnameByToken(saveToken, token)
+      const found = await findPathnameByToken(saveToken)
       if (!found) return res.status(404).json({ error: 'קישור לא תקף' })
-      const stored = await readBlob(found.pathname, token)
+      const stored = await readBlob(found.pathname)
       if (!stored) return res.status(404).json({ error: 'הטופס לא נמצא' })
       if (!body.payload || typeof body.payload !== 'object') {
         return res.status(400).json({ error: 'חסרים נתוני הטופס' })
@@ -217,16 +203,11 @@ export default async function handler(req, res) {
       const formData = merged.data && typeof merged.data === 'object' ? merged.data : {}
       const completeness = calculateCompleteness(formData)
       const nowIso = new Date().toISOString()
-      const statusIndex = await readStatusIndex(token)
+      const statusIndex = await readStatusIndex()
       const prev = statusIndex[found.pathname] || {}
       const createdAt = resolveCreatedAt(prev, stored, nowIso)
       const updated = { ...merged, completeness, createdAt, updatedAt: nowIso }
-      await put(found.pathname, JSON.stringify(updated), {
-        access: 'private',
-        token,
-        contentType: 'application/json',
-        allowOverwrite: true,
-      })
+      await putFormObject(found.pathname, JSON.stringify(updated), { allowOverwrite: true })
       const kept = fillStatusOnSave(prev)
       statusIndex[found.pathname] = {
         ...prev,
@@ -246,7 +227,7 @@ export default async function handler(req, res) {
         createdAt,
         updatedAt: resolveUpdatedAt(prev, { uploadedAt: nowIso }),
       }
-      await writeStatusIndex(token, statusIndex)
+      await writeStatusIndex(statusIndex)
       return res.status(200).json({
         ok: true,
         pathname: found.pathname,
@@ -257,10 +238,10 @@ export default async function handler(req, res) {
 
     // ── GET ?token=xxx ────────────────────────────────────────────────────
     if (req.method === 'GET' && guestToken) {
-      const found = await findPathnameByToken(guestToken, token)
+      const found = await findPathnameByToken(guestToken)
       if (!found) return res.status(404).json({ error: 'קישור לא תקף או שפג תוקפו' })
 
-      const payload = await readBlob(found.pathname, token)
+      const payload = await readBlob(found.pathname)
       if (!payload) return res.status(404).json({ error: 'הטופס לא נמצא' })
 
       const formData = payload?.data && typeof payload.data === 'object' ? payload.data : {}
@@ -293,10 +274,10 @@ export default async function handler(req, res) {
 
     // ── PATCH ?token=xxx ──────────────────────────────────────────────────
     if (req.method === 'PATCH' && guestToken) {
-      const found = await findPathnameByToken(guestToken, token)
+      const found = await findPathnameByToken(guestToken)
       if (!found) return res.status(404).json({ error: 'קישור לא תקף' })
 
-      const payload = await readBlob(found.pathname, token)
+      const payload = await readBlob(found.pathname)
       if (!payload) return res.status(404).json({ error: 'הטופס לא נמצא' })
 
       const body = await readBodyJson(req)
@@ -328,15 +309,9 @@ export default async function handler(req, res) {
         ...(newCompleteness.isComplete ? { guestToken: null } : {}),
       }
 
-      await put(found.pathname, JSON.stringify(updatedPayload), {
-        access: 'private',
-        token,
-        contentType: 'application/json',
-        allowOverwrite: true,
-      })
+      await putFormObject(found.pathname, JSON.stringify(updatedPayload), { allowOverwrite: true })
 
-      // Update status index
-      const statusIndex = await readStatusIndex(token)
+      const statusIndex = await readStatusIndex()
       const prevStatus = statusIndex[found.pathname] || {}
       statusIndex[found.pathname] = {
         ...prevStatus,
@@ -346,7 +321,7 @@ export default async function handler(req, res) {
         createdAt: resolveCreatedAt(prevStatus, updatedPayload, null),
         updatedAt: nowIso,
       }
-      await writeStatusIndex(token, statusIndex)
+      await writeStatusIndex(statusIndex)
 
       return res.status(200).json({
         ok: true,

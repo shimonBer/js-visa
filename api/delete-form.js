@@ -1,18 +1,18 @@
 /**
  * POST /api/delete-form
- * Body: JSON { pathname: string } — must be a `forms/*.json` Vercel Blob path.
- * Loads the blob JSON, deletes referenced S3 objects, then deletes the blob.
+ * Body: JSON { pathname: string } — must be a `forms/*.json` path.
+ * Loads the form JSON, deletes referenced document objects, then deletes the form JSON.
  */
 
-import { get, del } from '@vercel/blob'
 import { DeleteObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { verifyRequest } from '../lib/verifyToken.js'
+import { deleteFormObject, formStoreMode, formStoreReady, getFormObject } from '../lib/formObjectStore.js'
 import { ds160SubmittedPdfKeys } from '../lib/ds160SubmittedPdfs.js'
 import { translationPdfKey } from '../lib/translationPdf.js'
 
 const PREFIX = 'forms/'
 
-const DEFAULT_BUCKET = 'js_visa'
+const DEFAULT_BUCKET = 'jvisa-us'
 const DEFAULT_REGION = 'eu-north-1'
 
 function resolveBucket() {
@@ -26,10 +26,6 @@ function resolveS3Region() {
     process.env.AWS_S3_REGION?.trim() ||
     process.env.AWS_REGION?.trim()
   return explicit || DEFAULT_REGION
-}
-
-function blobToken() {
-  return process.env.BLOB_READ_WRITE_TOKEN
 }
 
 /** Same rules as api/upload.js — only delete keys that pass this gate. */
@@ -105,9 +101,12 @@ export default async function handler(req, res) {
     return res.status(authResult.status).json({ error: authResult.error })
   }
 
-  const token = blobToken()
-  if (!token) {
-    return res.status(503).json({ error: 'Blob not configured', code: 'BLOB_DISABLED' })
+  if (!formStoreReady()) {
+    const onS3 = formStoreMode() === 's3'
+    return res.status(503).json({
+      error: onS3 ? 'Form store is not configured' : 'Blob not configured',
+      code: onS3 ? 'FORM_STORE_DISABLED' : 'BLOB_DISABLED',
+    })
   }
 
   let body
@@ -123,7 +122,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const result = await get(pathname, { access: 'private', token })
+    const result = await getFormObject(pathname)
     if (!result || result.statusCode !== 200 || !result.stream) {
       return res.status(404).json({ error: 'Blob not found', pathname })
     }
@@ -195,12 +194,12 @@ export default async function handler(req, res) {
       }
     } else if (Array.isArray(payload?.s3Documents) && payload.s3Documents.length > 0) {
       return res.status(503).json({
-        error: 'S3 not configured; cannot delete uploaded files. Blob was not removed.',
+        error: 'S3 not configured; cannot delete uploaded files. Form JSON was not removed.',
         code: 'S3_DISABLED',
       })
     }
 
-    await del(pathname, { token })
+    await deleteFormObject(pathname)
 
     return res.status(200).json({
       ok: true,

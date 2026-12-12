@@ -21,7 +21,8 @@
     "extension:sync": "node extension/sync-inventory.js",
     "crawl-dom": "node autofill/crawl-dom.js --input",
     "test-page": "node autofill/test-page.js",
-    "fetch-i94": "node autofill/fetch-i94.js"
+    "fetch-i94": "node autofill/fetch-i94.js",
+    "copy-forms-to-s3": "node scripts/copy-forms-to-s3.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1045.0",

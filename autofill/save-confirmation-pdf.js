@@ -167,7 +167,7 @@ export async function persistDs160Pdfs(formId, { confirmationPdf, applicationPdf
   const bucket =
     process.env.S3_BUCKET?.trim() ||
     process.env.S3_BUCKET_NAME?.trim() ||
-    'js_visa'
+    'jvisa-us'
 
   const localResult = {
     localPath: confirmationPath,

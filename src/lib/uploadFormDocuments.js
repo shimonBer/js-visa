@@ -1,5 +1,5 @@
 /** Target bucket for DS-160 document uploads (must match server `S3_BUCKET` default) */
-export const S3_DOCUMENTS_BUCKET = 'js_visa'
+export const S3_DOCUMENTS_BUCKET = 'jvisa-us'
 
 /**
  * Same-origin POST/GET `/api/upload` in production. Upload sends files to the server; the server

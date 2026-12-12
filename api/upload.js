@@ -3,7 +3,7 @@ import { handleGrokFill, handleGrokPayload, handleGrokResult, handleGrokSignupSt
 import { isDs160SubmittedPdfFileName, siblingDs160SubmittedPdfFileName } from '../lib/ds160SubmittedPdfs.js'
 import { stampDs160FilledAt } from '../lib/formStatusIndex.js'
 
-const DEFAULT_BUCKET = 'js_visa'
+const DEFAULT_BUCKET = 'jvisa-us'
 const DEFAULT_REGION = 'eu-north-1'
 
 /**
