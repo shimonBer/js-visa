@@ -3972,9 +3972,6 @@ export default function DS160IsraelForm({
                       placeholder="למשל 201381722"
                     />
                     {translationErrors.has('passportId') && <span className="text-red-500 text-sm mt-1">שדה חובה</span>}
-                    <span className="text-xs text-gray-500 mt-1">
-                      מזהה טיוטה: <span className="font-mono" dir="ltr">מספר_YYYY-MM-DD</span> — התאריך ({formStartedDateRef.current}) נקבע אוטומטית.
-                    </span>
                   </div>
 
                   {/* Passport Book Number (optional) */}
