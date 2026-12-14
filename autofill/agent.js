@@ -2656,7 +2656,7 @@ export async function executeAction(page, action) {
     )
   ) {
     // DS-160 date fields use three separate Day/Month/Year inputs.
-    // Parse DD/MM/YYYY (also handles MM/DD/YYYY based on context).
+    // The value is always DD/MM/YYYY. 08/11/2020 is day 8, month 11.
     const parts = value.split('/')
     let day, month, year
     if (parts.length === 3) {

@@ -17,7 +17,7 @@ All data you need is embedded in this file. Work through every step in order. Do
 
 - After selecting **any dropdown or checking any checkbox**, pause and wait for the page to finish rendering — new dependent fields may appear before you continue
 - **"Does Not Apply" checkbox**: Check it whenever a field is marked `N/A` below and the form offers that option (State/Province for Israel, Postal/ZIP when absent, etc.)
-- **Date fields**: Enter in **MM/DD/YYYY** format (convert from DD/MM/YYYY shown below)
+- **Date fields**: The dates below are **DD/MM/YYYY**. The first number is the day. Select that day, then the month, then type the year. Do not convert them to MM/DD/YYYY.
 - **CAPTCHA / "Enter the code as shown"**: OCR the image, preserve exact letter case (uppercase stays uppercase, lowercase stays lowercase), type the result. Retry immediately with the new image if it fails
 - **Repeatable groups**: Use "Add Another" / "+" for every additional entry listed
 - **Never use the browser Back button** — use only the form's own navigation buttons

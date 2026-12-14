@@ -89,7 +89,8 @@ THE ENTIRE OUTPUT MUST BE TRANSLATED FROM HEBREW TO ENGLISH.
 * If a person-name source contains a maiden name, former name, alias, or any other text in parentheses, omit the entire parenthetical segment from the current-name field. Put a genuine former/other name only in the dedicated Other Names fields, without parentheses.
 * YES/NO answers are always in English.
 * ❗ MISSING and N/A are always in English.
-* Dates are always written in English (DD/MM/YYYY or Month DD, YYYY).
+* Dates are always day, then month, then year. Write DD/MM/YYYY or DD Month YYYY (08 November 2020).
+* A slash date on an Israeli document is DD/MM/YYYY. 08/11/2020 is 8 November 2020. Never write 11 AUG 2020, August 11, 2020, or 11/08/2020 for that printing.
 * Before returning the document, scan the complete output for Hebrew characters. If any Hebrew appears outside the value of "Full Name in Native Alphabet", convert it to English and check again.
 
 ━━━━━━━━━━━━━━━━━━━━
@@ -1648,9 +1649,10 @@ For fields not listed above:
 - Arrays for repeated rows (companions, previous visits, employers, languages, social media accounts, etc.)
 
 Rules for every section:
-- Dates are ISO "YYYY-MM-DD". Never "DD/MM/YYYY" or "MM/DD/YYYY": a document
-  reading 03/04/1990 is ambiguous and guessing files the wrong date. If the
-  document's own order is genuinely unclear, use null rather than a guess.
+- Dates are ISO "YYYY-MM-DD".
+- A slash date in this review is DD/MM/YYYY (day, then month, then year), never MM/DD/YYYY.
+  08/11/2020 is 2020-11-08. A spelled date "08 NOV 2020" is the same day.
+  "11 AUG 2020" is day 11 of August only when the month name is written out.
 - null for N/A / DO NOT KNOW / MISSING fields.
 - Copy every name, place, and free-text value character for character from the review.
   If the review says YIGAL, the JSON says YIGAL, not IGAL. Never "correct" a spelling.

@@ -4,6 +4,7 @@
  * Uses the configured OpenAI OCR model to extract passport fields as JSON.
  */
 
+import { applyMrzDates } from '../lib/israeliDates.js'
 import { OPENAI_MODELS } from '../lib/openaiModels.js'
 
 const MAX_BYTES = 10 * 1024 * 1024 // 10 MiB — images are resized client-side; PDFs may still be large
@@ -218,6 +219,14 @@ Extract the following printed fields:
 • Issuance Country — the country that issued the passport. Prefer an explicit issuing-country label (e.g. "State of Israel") if present; otherwise infer from the issuing authority or the passport's country field.
 
 Dates must use: YYYY-MM-DD
+
+Printed dates on an Israeli passport are DD/MM/YYYY: day, then month, then year.
+They are never MM/DD/YYYY.
+08/11/2020 means 8 November 2020 and must be returned as 2020-11-08.
+It does not mean 11 August 2020. Do not return 2020-08-11 for that printing.
+The same order applies to the date of issue and the date of expiry.
+19/11/2026 is 19 November 2026 → 2026-11-19.
+Copy the MRZ lines exactly as printed. Do not rewrite their date digits to match a visual reading.
 
 Israeli ID Number: Extract the complete identifier exactly as printed, ensuring no digits are omitted. Remove hyphens and all other separators from the returned value — return digits only. If unreadable return null.
 Israeli passports do not have a separate passport book number. The printed "I.D. No. / מס' זהות" and the MRZ optional-data digits are the holder's national identification number only. Never classify, copy, or return either value as a passport book number.
@@ -473,6 +482,10 @@ fullName = givenNames + " " + surname (null if either is null).`
     } catch {
       return jsonResponse(res, 502, { error: 'Assistant did not return valid JSON', detail: content.slice(0, 200) })
     }
+
+    // The printed date is DD/MM/YYYY. A model often reads 08/11/2020 as
+    // August 11. The MRZ date is YYMMDD, so it replaces that reading.
+    extracted = applyMrzDates(extracted)
 
     // Pull reconciled values from the `final` object (structured output guarantee)
     const f = extracted.final ?? {}
