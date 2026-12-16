@@ -51,6 +51,7 @@ export default function TranslateJobPanel({
   onRetry,
   onJumpToField,
   onRetryMonday,
+  onOpenReview,
 }) {
   if (phase === 'running') {
     return (
@@ -117,6 +118,15 @@ export default function TranslateJobPanel({
             )}
             {pdfStatus === 'pending' && !pdfUrl ? (
               <span className="text-sm text-slate-500">מכינים את ה-PDF…</span>
+            ) : null}
+            {onOpenReview ? (
+              <button
+                type="button"
+                onClick={onOpenReview}
+                className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark"
+              >
+                פתח את בדיקת התרגום
+              </button>
             ) : null}
             {pdfUrl ? (
               <a

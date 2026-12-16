@@ -28,6 +28,7 @@ import {
   startDs160Translation,
   translationJobIsRunning,
   translationJobNeedsPoll,
+  translationReviewShouldOpen,
 } from './lib/ds160TranslateClient.js'
 import TranslateJobPanel from './TranslateJobPanel.jsx'
 import {
@@ -1828,6 +1829,9 @@ export default function DS160IsraelForm({
     detail: '',
   })
   const translatePollRef = useRef(0)
+  const translateDismissedRef = useRef(false)
+  const mondayAfterApprovalRef = useRef(false)
+  const mondayUploadFlightRef = useRef(false)
   const rememberedTranslateJobRef = useRef('')
   const translatePollApiRef = useRef({ apply: () => {}, start: () => {}, stop: () => {} })
   const [grokFillBusy, setGrokFillBusy] = useState(false)
@@ -3400,12 +3404,15 @@ export default function DS160IsraelForm({
       }
     }
     setGrokFillBusy(false)
+    translateDismissedRef.current = true
     setTranslateUi((state) => ({ ...state, open: false }))
     setAsyncFlow({
       phase: 'idle',
       message: 'נשלח למילוי אוטומטי. הקבצים יופיעו כאן כש-Grok יסיים.',
     })
-    if (pdf && translateUi.phase !== 'valid') {
+    if (translateUi.phase === 'valid') {
+      void requestTranslationMondayUpload(formKey)
+    } else if (pdf) {
       uploadTranslationToMonday(pdf).catch(() => {})
     }
   }
@@ -3640,12 +3647,17 @@ export default function DS160IsraelForm({
     }
   }
 
-  function applyRemoteTranslation(status) {
+  function reviewDialogOpen(state, reveal) {
+    if (translateDismissedRef.current) return false
+    return reveal ? true : Boolean(state.open)
+  }
+
+  function applyRemoteTranslation(status, { reveal = false } = {}) {
     if (!status || status.status === 'none') return
     if (translationJobIsRunning(status.status)) {
       setTranslateUi((state) => ({
         ...state,
-        open: true,
+        open: reviewDialogOpen(state, reveal),
         loading: true,
         phase: 'running',
         jobId: status.jobId || state.jobId,
@@ -3655,31 +3667,30 @@ export default function DS160IsraelForm({
       return
     }
     if (status.status === 'valid') {
-      setTranslateUi({
-        open: true,
-        text: String(status.reviewText || ''),
+      setTranslateUi((state) => ({
+        ...state,
+        open: reviewDialogOpen(state, reveal),
+        text: String(status.reviewText || state.text || ''),
         loading: false,
         error: '',
-        attachmentLabels: [],
-        pdfBase64: '',
         phase: 'valid',
         issues: [],
         warnings: Array.isArray(status.warnings) ? status.warnings : [],
-        jobId: status.jobId || '',
+        jobId: status.jobId || state.jobId,
         pdfUrl: status.pdfUrl || '',
         fileName: status.fileName || '',
         pdfStatus: status.pdfStatus || '',
-        mondayUpload: status.mondayUpload || '',
+        mondayUpload: status.mondayUpload || state.mondayUpload || '',
         mondayUploadError: status.mondayUploadError || '',
         detail: '',
-      })
+      }))
       void rememberRoutineTranslation(status)
       return
     }
     if (status.status === 'invalid') {
       setTranslateUi((state) => ({
         ...state,
-        open: true,
+        open: reviewDialogOpen(state, reveal),
         loading: false,
         phase: 'invalid',
         issues: Array.isArray(status.issues) ? status.issues : [],
@@ -3694,7 +3705,7 @@ export default function DS160IsraelForm({
     const failed = status.status === 'timeout' ? 'timeout' : 'error'
     setTranslateUi((state) => ({
       ...state,
-      open: true,
+      open: reviewDialogOpen(state, reveal),
       loading: false,
       phase: failed,
       detail: status.detail || '',
@@ -3710,6 +3721,16 @@ export default function DS160IsraelForm({
       try {
         const status = await fetchDs160TranslationStatus(formId)
         applyRemoteTranslation(status)
+        const mondayWaiting = status.mondayUpload === 'pending' || !status.mondayUpload
+        if (
+          mondayAfterApprovalRef.current &&
+          status.status === 'valid' &&
+          status.pdfStatus === 'done' &&
+          mondayWaiting
+        ) {
+          mondayAfterApprovalRef.current = false
+          void requestTranslationMondayUpload(formId)
+        }
         if (!translationJobNeedsPoll(status)) stopTranslatePoll()
       } catch {
         /* a missed poll should not abandon the job */
@@ -3720,10 +3741,49 @@ export default function DS160IsraelForm({
   }
 
   function jumpToTranslateIssue(field) {
+    translateDismissedRef.current = true
     setTranslateUi((state) => ({ ...state, open: false }))
     setTimeout(() => {
       scrollWithinForm(document.getElementById(`field-${field}`), 'center')
     }, 50)
+  }
+
+  function openTranslationReview() {
+    translateDismissedRef.current = false
+    setTranslateUi((state) => ({ ...state, open: true }))
+  }
+
+  async function requestTranslationMondayUpload(formKey) {
+    if (mondayUploadFlightRef.current) return
+    mondayUploadFlightRef.current = true
+    mondayAfterApprovalRef.current = true
+    setTranslateUi((state) => ({
+      ...state,
+      open: translateDismissedRef.current ? false : state.open,
+      mondayUpload: 'pending',
+      mondayUploadError: '',
+    }))
+    try {
+      const result = await retryDs160MondayUpload(formKey)
+      const upload = result.mondayUpload || ''
+      mondayAfterApprovalRef.current = upload === 'pending'
+      setTranslateUi((state) => ({
+        ...state,
+        open: translateDismissedRef.current ? false : state.open,
+        mondayUpload: upload || state.mondayUpload,
+        mondayUploadError: result.mondayUploadError || '',
+      }))
+    } catch (e) {
+      mondayAfterApprovalRef.current = false
+      setTranslateUi((state) => ({
+        ...state,
+        open: translateDismissedRef.current ? false : state.open,
+        mondayUpload: 'failed',
+        mondayUploadError: e?.message || 'Monday upload failed',
+      }))
+    } finally {
+      mondayUploadFlightRef.current = false
+    }
   }
 
   async function retryTranslationMonday() {
@@ -3785,6 +3845,7 @@ export default function DS160IsraelForm({
       s3DocumentsRef.current,
       cleanDocSigRef.current,
     )
+    translateDismissedRef.current = false
     const forceJob = force
       || translateUi.phase === 'error'
       || translateUi.phase === 'timeout'
@@ -4335,8 +4396,10 @@ export default function DS160IsraelForm({
     let cancelled = false
     fetchDs160TranslationStatus(formId)
       .then((status) => {
-        if (cancelled || !translationJobNeedsPoll(status)) return
-        translatePollApiRef.current.apply(status)
+        if (cancelled) return
+        if (status?.mondayUpload === 'pending') mondayAfterApprovalRef.current = true
+        if (!translationJobNeedsPoll(status)) return
+        translatePollApiRef.current.apply(status, { reveal: translationReviewShouldOpen(status) })
         translatePollApiRef.current.start(formId)
       })
       .catch(() => {})
@@ -7160,6 +7223,7 @@ export default function DS160IsraelForm({
                 onRetry={() => { void handleTranslateToEnglish({ withSave: true, force: true }) }}
                 onJumpToField={jumpToTranslateIssue}
                 onRetryMonday={() => { void retryTranslationMonday() }}
+                onOpenReview={translateUi.phase === 'valid' ? openTranslationReview : undefined}
               />
             )}
             {translationErrors.size > 0 && (
@@ -7341,6 +7405,7 @@ export default function DS160IsraelForm({
                     disabled={grokFillBusy || translateUi.phase === 'running'}
                     className="rounded-lg border border-line px-3 py-1.5 text-sm text-slate-700 hover:bg-paper disabled:opacity-50"
                     onClick={() => {
+                      translateDismissedRef.current = true
                       resetMondayUi()
                       setGrokFillNote('')
                       setGrokFillFailed(false)

@@ -54,5 +54,13 @@ export function translationJobIsRunning(status) {
 export function translationJobNeedsPoll(status) {
   if (!status || typeof status !== 'object') return translationJobIsRunning(status)
   if (translationJobIsRunning(status.status)) return true
+  if (status.status !== 'valid') return false
+  if (status.pdfStatus === 'pending') return true
+  return status.mondayUpload === 'pending'
+}
+
+export function translationReviewShouldOpen(status) {
+  if (!status || typeof status !== 'object') return false
+  if (translationJobIsRunning(status.status)) return true
   return status.status === 'valid' && status.pdfStatus === 'pending'
 }

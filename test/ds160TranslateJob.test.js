@@ -296,7 +296,7 @@ test('a stale job id is ignored', async () => {
   assert.equal(JSON.stringify(await store.get('abc123')), before)
 })
 
-test('a valid callback stores the review, builds the PDF, and uploads Monday once', async () => {
+test('a valid callback stores the review and builds the PDF without uploading Monday', async () => {
   const store = memoryJobStore()
   await store.put(queuedJob())
   const fileCalls = []
@@ -333,7 +333,7 @@ test('a valid callback stores the review, builds the PDF, and uploads Monday onc
   const first = mockRes()
   await handleTranslateCallback(callbackReq(), first, deps)
   assert.equal(first.statusCode, 200)
-  assert.equal(fileCalls.length, 1)
+  assert.equal(fileCalls.length, 0)
   assert.equal(builds, 1)
   const saved = await store.get('abc123')
   assert.equal(saved.status, 'valid')
@@ -341,7 +341,7 @@ test('a valid callback stores the review, builds the PDF, and uploads Monday onc
   assert.equal(saved.reviewText.includes('22,000'), false)
   assert.equal(saved.sections[0].rows[0].value, '22000')
   assert.deepEqual(saved.translatorNotes, [NOTE])
-  assert.equal(saved.mondayUpload, 'done')
+  assert.equal(saved.mondayUpload, '')
   assert.equal(saved.pdfStatus, 'done')
   assert.equal(saved.pdfBase64, undefined)
 
@@ -356,7 +356,7 @@ test('a valid callback stores the review, builds the PDF, and uploads Monday onc
   const duplicate = mockRes()
   await handleTranslateCallback(callbackReq(), duplicate, deps)
   assert.equal(duplicate.statusCode, 200)
-  assert.equal(fileCalls.length, 1)
+  assert.equal(fileCalls.length, 0)
   assert.equal(builds, 1)
 
   const late = mockRes()
@@ -377,7 +377,7 @@ test('a valid callback stores the review, builds the PDF, and uploads Monday onc
   assert.equal(view.reviewText.includes('COHEN'), true)
   assert.equal(Object.hasOwn(view, 'translatorNotes'), false)
   assert.equal(JSON.stringify(view).includes('LEVI'), false)
-  assert.equal(view.mondayUpload, 'done')
+  assert.equal(view.mondayUpload, '')
   assert.equal(view.pdfUrl, 'https://files.example/translation.pdf')
   assert.equal(view.pdfStatus, 'done')
 })
@@ -439,6 +439,54 @@ test('a valid callback may arrive after a timeout', async () => {
   assert.equal(res.statusCode, 200)
   assert.equal((await store.get('abc123')).status, 'valid')
   assert.equal((await store.get('abc123')).reviewText.includes('COHEN'), true)
+})
+
+test('approving before the PDF is ready uploads Monday once the PDF exists', async () => {
+  const store = memoryJobStore()
+  await store.put(queuedJob())
+  let releasePdf
+  const pdfGate = new Promise((resolve) => { releasePdf = resolve })
+  const fileCalls = []
+  const deps = baseDeps({
+    store,
+    fetch: async (url) => {
+      if (String(url).endsWith('/v2/file')) {
+        fileCalls.push(String(url))
+        return jsonResponse({ data: { add_file_to_update: { id: '1' } } })
+      }
+      return jsonResponse({ data: { create_update: { id: '1234567890' } } })
+    },
+    buildPdf: async () => {
+      await pdfGate
+      return Buffer.from('%PDF-1.4')
+    },
+    loadDocument: async () => null,
+  })
+  const pending = handleTranslateCallback(callbackReq(), mockRes(), deps)
+  let queued = null
+  for (let attempt = 0; attempt < 50 && queued?.status !== 'valid'; attempt += 1) {
+    queued = await store.get('abc123')
+    if (queued?.status === 'valid') break
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  assert.equal(queued.status, 'valid')
+  assert.equal(queued.pdfStatus, 'pending')
+  const retry = mockRes()
+  await handleMondayRetry(mockReq({ body: { formId: 'abc123' } }), retry, deps)
+  assert.equal(sent(retry).json.mondayUpload, 'pending')
+  assert.equal((await store.get('abc123')).mondayUpload, 'requested')
+  assert.equal(fileCalls.length, 0)
+  releasePdf()
+  await pending
+  const ready = await store.get('abc123')
+  assert.equal(ready.pdfStatus, 'done')
+  assert.equal(ready.mondayUpload, 'requested')
+  assert.equal(fileCalls.length, 0)
+  const upload = mockRes()
+  await handleMondayRetry(mockReq({ body: { formId: 'abc123' } }), upload, deps)
+  assert.equal(fileCalls.length, 1)
+  assert.equal(sent(upload).json.mondayUpload, 'done')
+  assert.equal((await store.get('abc123')).mondayUpload, 'done')
 })
 
 test('Monday retry reads the stored PDF and uploads once', async () => {
