@@ -293,9 +293,10 @@ export default async function handler(req, res) {
         readStatusIndex(),
       ])
 
-      // Backfill completeness for forms missing from the status index (up to 15, in parallel).
+      // Rewrite stored English titles from the questionnaire, newest first.
+      // A small unordered batch left the cards on screen in English.
       const missing = blobPage.filter((f) => statusIndex[f.pathname] === undefined)
-      const unnamed = blobPage.filter((f) => {
+      const needsHebrewName = blobPage.filter((f) => {
         if (statusIndex[f.pathname] === undefined) return false
         const row = statusIndex[f.pathname]
         const stored = String(row?.displayName || '').trim()
@@ -304,8 +305,14 @@ export default async function handler(req, res) {
         if (row?.nameResolved && isPlaceholderApplicantName(stored)) return false
         return true
       })
+      const rowTime = (f) => {
+        const raw = statusIndex[f.pathname]?.updatedAt || f.uploadedAt || ''
+        const ms = Date.parse(raw)
+        return Number.isNaN(ms) ? 0 : ms
+      }
+      needsHebrewName.sort((a, b) => rowTime(b) - rowTime(a))
       let statusDirty = false
-      const toRead = [...unnamed, ...missing].slice(0, 15)
+      const toRead = [...needsHebrewName, ...missing].slice(0, 80)
       if (toRead.length > 0) {
         const toFetch = toRead
         const backfilled = await Promise.allSettled(
