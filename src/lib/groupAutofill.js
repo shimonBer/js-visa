@@ -1,6 +1,7 @@
 import { resolveShownFillStatus } from '../../lib/applicantFillStatus.js'
 import { fetchFormBlobPayload, saveFormBlobPayload, setApplicantStatus } from './formBlob.js'
 import { startGrokBotFill } from './grokBotFill.js'
+import { startDs160Translation } from './ds160TranslateClient.js'
 import { translateFormToEnglish } from './translateForm.js'
 import { buildTranslationFingerprint, normalizeStoredTranslation, saveTranslationCache } from './translationCache.js'
 import { uploadTranslationPdf } from './translationPdf.js'
@@ -48,6 +49,7 @@ export async function translateAndSubmitForm(form, overrides = {}) {
     saveFormBlobPayload,
     setApplicantStatus,
     startGrokBotFill,
+    startDs160Translation,
     translateFormToEnglish,
     uploadTranslationPdf,
     saveTranslationCache,
@@ -72,6 +74,10 @@ export async function translateAndSubmitForm(form, overrides = {}) {
   let nextDocs = s3Documents
 
   if (!translated) {
+    const started = await deps.startDs160Translation({ formId: formKey })
+    if (started?.mode !== 'openai') {
+      return { queued: true, jobId: started?.jobId || '', formId: formKey }
+    }
     const result = await deps.translateFormToEnglish(data, { s3Documents })
     translated = String(result?.translated || '').trim()
     if (!translated) throw new Error('התרגום חזר ריק')

@@ -7,6 +7,7 @@ import {
   stripMoneyCommasInTranslatedText,
   stripMoneyFields,
   stripMoneySeparators,
+  translationCopiesForPdfAndAutofill,
 } from '../lib/moneyDisplay.js'
 
 test('display commas are grouped and storage strips them', () => {
@@ -44,4 +45,12 @@ test('saved money fields and the salary translation line drop commas', () => {
     stripMoneyCommasInTranslatedText('* Monthly Salary: N/A'),
     '* Monthly Salary: N/A',
   )
+})
+
+test('the PDF copy keeps money commas and the autofill copy strips them', () => {
+  const { reviewForPdf, reviewForAutofill } = translationCopiesForPdfAndAutofill(
+    'Monthly Salary: 15,000\nEmployer Name: Acme, Ltd',
+  )
+  assert.equal(reviewForPdf, 'Monthly Salary: 15,000\nEmployer Name: Acme, Ltd')
+  assert.equal(reviewForAutofill, 'Monthly Salary: 15000\nEmployer Name: Acme, Ltd')
 })

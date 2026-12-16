@@ -1,0 +1,52 @@
+import { authHeaders } from './auth.js'
+
+async function readJson(res) {
+  const text = await res.text()
+  try {
+    return text ? JSON.parse(text) : {}
+  } catch {
+    return { error: text.slice(0, 300) }
+  }
+}
+
+export async function startDs160Translation({ formId, force = false } = {}, fetchImpl = globalThis.fetch) {
+  const res = await fetchImpl('/api/ds160/translate/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ formId, force: force === true }),
+  })
+  const json = await readJson(res)
+  if (!res.ok) {
+    const err = new Error(json.detail || json.error || `Translate failed (${res.status})`)
+    err.status = json.status || ''
+    err.detail = json.detail || ''
+    throw err
+  }
+  return json
+}
+
+export async function fetchDs160TranslationStatus(formId, fetchImpl = globalThis.fetch) {
+  const res = await fetchImpl(`/api/ds160/translate/status?formId=${encodeURIComponent(formId)}`, {
+    headers: authHeaders(),
+  })
+  const json = await readJson(res)
+  if (!res.ok) throw new Error(json.error || `Status failed (${res.status})`)
+  return json
+}
+
+export async function retryDs160MondayUpload(formId, fetchImpl = globalThis.fetch) {
+  const res = await fetchImpl('/api/ds160/translate/monday-retry', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ formId }),
+  })
+  const json = await readJson(res)
+  if (!res.ok && !json.mondayUpload) {
+    throw new Error(json.mondayUploadError || json.error || 'Monday upload failed')
+  }
+  return json
+}
+
+export function translationJobIsRunning(status) {
+  return status === 'queued' || status === 'validating'
+}

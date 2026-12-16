@@ -240,6 +240,7 @@ export default function FormLanding({
     setNotice('')
     setGroupRunKey(row.key)
     const sent = []
+    const queued = []
     const failed = []
     try {
       for (const member of targets) {
@@ -247,6 +248,10 @@ export default function FormLanding({
         setNotice(`מתרגם ושולח את ${label}…`)
         try {
           const saved = await translateAndSubmitForm(member)
+          if (saved?.queued) {
+            queued.push(label)
+            continue
+          }
           sent.push(label)
           setForms((prev) => prev.map((item) => (
             item.pathname === member.pathname
@@ -265,8 +270,10 @@ export default function FormLanding({
     } finally {
       setGroupRunKey('')
     }
-    if (sent.length) setNotice(`נשלחו למילוי אוטומטי: ${sent.join(', ')}.`)
-    else setNotice('')
+    const notices = []
+    if (sent.length) notices.push(`נשלחו למילוי אוטומטי: ${sent.join(', ')}.`)
+    if (queued.length) notices.push(`התרגום התחיל ברקע: ${queued.join(', ')}. פתחו כל טופס כדי להמשיך כשהבדיקה מסתיימת.`)
+    setNotice(notices.join(' '))
     if (failed.length) setError(failed.join(' · '))
   }
 

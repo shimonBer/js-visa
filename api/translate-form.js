@@ -23,9 +23,10 @@ import {
   shortenCitiesInAnswerSheet,
   shortenCitiesInTranslatedText,
 } from '../lib/ds160CityLength.js'
+import { translateMode } from '../lib/ds160TranslateJob.js'
 import {
-  stripMoneyCommasInTranslatedText,
   stripMoneyFields,
+  translationCopiesForPdfAndAutofill,
 } from '../lib/moneyDisplay.js'
 import {
   normalizePhoneFieldsInAnswerSheet,
@@ -1507,6 +1508,13 @@ export default async function handler(req, res) {
     return jsonResponse(res, 405, { error: 'Method not allowed' })
   }
 
+  if (translateMode() !== 'openai') {
+    return jsonResponse(res, 409, {
+      error: 'Translation runs as a background job. POST /api/ds160/translate/start.',
+      code: 'USE_TRANSLATE_JOB',
+    })
+  }
+
   const apiKey = process.env.OPENAI_API_KEY?.trim()
   if (!apiKey) {
     return jsonResponse(res, 503, { error: 'OpenAI not configured', code: 'OPENAI_DISABLED' })
@@ -1748,10 +1756,8 @@ Output ONLY valid JSON with no extra explanation.`
           applyMilitarySpecializedSkillsToTranslatedText(
             shortenCitiesInTranslatedText(
               normalizeCeacNamesInTranslatedText(
-                stripMoneyCommasInTranslatedText(
-                  normalizePhoneNumbersInTranslatedText(
-                    stripParentheticalAliasesFromPersonNames(translatedContent),
-                  ),
+                normalizePhoneNumbersInTranslatedText(
+                  stripParentheticalAliasesFromPersonNames(translatedContent),
                 ),
               ),
             ),
@@ -1765,6 +1771,7 @@ Output ONLY valid JSON with no extra explanation.`
       ),
       data,
     )
+    const { reviewForPdf, reviewForAutofill } = translationCopiesForPdfAndAutofill(translated)
 
     // ── Extract a machine-readable answerSheet from the review text ───────────
     // This is done in a small, cheap second call so the main translation quality
@@ -1774,7 +1781,7 @@ Output ONLY valid JSON with no extra explanation.`
       answerSheet = shortenCitiesInAnswerSheet(splitPackedUsStayInAnswerSheet(
         applyMilitarySpecializedSkillsToAnswerSheet(
           normalizeCeacNameFieldsInAnswerSheet(
-            normalizePhoneFieldsInAnswerSheet(await extractAnswerSheet(translated, apiKey)),
+            normalizePhoneFieldsInAnswerSheet(await extractAnswerSheet(reviewForAutofill, apiKey)),
           ),
         ),
       ))
@@ -1813,11 +1820,11 @@ Output ONLY valid JSON with no extra explanation.`
         console.warn('[translate-form] institution address lookup skipped:', addrErr.message)
       }
     }
-    const translatedWithAddresses = fillMissingInstitutionAddressesInText(translated, lookedUpStreets)
-    // The PDF is this text. The answer sheet must use the same characters,
-    // including a name the extractor changed.
+    const pdfText = fillMissingInstitutionAddressesInText(reviewForPdf, lookedUpStreets)
+    const autofillText = fillMissingInstitutionAddressesInText(reviewForAutofill, lookedUpStreets)
+    // The PDF keeps money commas. The answer sheet and the filler text do not.
     if (answerSheet) {
-      answerSheet = lockAnswerSheetToReview(answerSheet, translatedWithAddresses)
+      answerSheet = lockAnswerSheetToReview(answerSheet, autofillText)
     }
 
     const orderIdx = (f) => {
@@ -1829,7 +1836,7 @@ Output ONLY valid JSON with no extra explanation.`
 
     let pdfBase64 = ''
     try {
-      const pdfBytes = await buildTranslationPdf(translatedWithAddresses, binaryAttachments)
+      const pdfBytes = await buildTranslationPdf(pdfText, binaryAttachments)
       pdfBase64 = Buffer.from(pdfBytes).toString('base64')
     } catch (pdfErr) {
       console.error('[translate-form] PDF assembly failed', pdfErr)
@@ -1838,8 +1845,8 @@ Output ONLY valid JSON with no extra explanation.`
     // Append the delimited answer sheet block to the translated text so the
     // autofill CLI can load both in one file without breaking older workflows.
     const translatedWithSheet = answerSheet
-      ? translatedWithAddresses + '\n\n━━━ DS160_ANSWER_SHEET ━━━\n' + JSON.stringify(answerSheet)
-      : translatedWithAddresses
+      ? autofillText + '\n\n━━━ DS160_ANSWER_SHEET ━━━\n' + JSON.stringify(answerSheet)
+      : autofillText
 
     return jsonResponse(res, 200, { translated: translatedWithSheet, analyzedAttachments, pdfBase64 })
   } catch (e) {

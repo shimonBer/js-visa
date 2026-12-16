@@ -63,6 +63,7 @@ test('a new translation is saved and then sent', async () => {
     { pathname: 'forms/b.json', formId: 'form-2' },
     {
       fetchFormBlobPayload: async () => ({ payload: { data, s3Documents: [], event: 'draft' } }),
+      startDs160Translation: async () => ({ mode: 'openai' }),
       translateFormToEnglish: async () => ({
         translated: 'Given Name: Maya',
         attachmentLabels: ['passportScan: p.pdf'],
@@ -99,6 +100,7 @@ test('a failed autofill start is reported and does not mark the form sent', asyn
   await assert.rejects(
     () => translateAndSubmitForm(ready, {
       fetchFormBlobPayload: async () => ({ payload: { data, s3Documents: [] } }),
+      startDs160Translation: async () => ({ mode: 'openai' }),
       translateFormToEnglish: async () => ({ translated: 'Surname: B', attachmentLabels: [], pdfBase64: '' }),
       uploadTranslationPdf: async () => null,
       saveFormBlobPayload: async () => {},
@@ -109,4 +111,37 @@ test('a failed autofill start is reported and does not mark the form sent', asyn
     /Grok Bot did not start the run/,
   )
   assert.equal(statusWrites, 0)
+})
+
+test('routine mode queues the translation and does not send it to autofill', async () => {
+  let translated = false
+  let filled = false
+  const result = await translateAndSubmitForm(
+    { pathname: 'forms/q.json', formId: 'form-9' },
+    {
+      fetchFormBlobPayload: async () => ({
+        payload: { data: { formUUID: 'form-9', firstName: 'A', lastName: 'B' }, s3Documents: [] },
+      }),
+      startDs160Translation: async (input) => {
+        assert.equal(input.formId, 'form-9')
+        return { jobId: 'job-9', status: 'queued' }
+      },
+      translateFormToEnglish: async () => {
+        translated = true
+        return { translated: 'nope', attachmentLabels: [], pdfBase64: '' }
+      },
+      uploadTranslationPdf: async () => { throw new Error('should not upload') },
+      saveFormBlobPayload: async () => { throw new Error('should not save') },
+      saveTranslationCache: async () => { throw new Error('should not cache') },
+      startGrokBotFill: async () => {
+        filled = true
+        return { started: true }
+      },
+      setApplicantStatus: async () => { throw new Error('should not mark sent') },
+    },
+  )
+  assert.equal(result.queued, true)
+  assert.equal(result.jobId, 'job-9')
+  assert.equal(translated, false)
+  assert.equal(filled, false)
 })

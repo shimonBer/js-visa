@@ -7,6 +7,15 @@
   "functions": {
     "api/monday/webhook.js": {
       "maxDuration": 30
+    },
+    "api/ds160/translate/start.js": {
+      "maxDuration": 60
+    },
+    "api/ds160/translate/callback.js": {
+      "maxDuration": 60
+    },
+    "api/ds160/translate/monday-retry.js": {
+      "maxDuration": 60
     }
   },
   "rewrites": [

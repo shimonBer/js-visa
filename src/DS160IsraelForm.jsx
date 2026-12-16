@@ -23,6 +23,13 @@ import { extractUsVisaDatesFromFile } from './lib/usVisaOcr.js'
 import { fetchI94TravelHistory } from './lib/i94Lookup.js'
 import { translateFormToEnglish } from './lib/translateForm.js'
 import {
+  fetchDs160TranslationStatus,
+  retryDs160MondayUpload,
+  startDs160Translation,
+  translationJobIsRunning,
+} from './lib/ds160TranslateClient.js'
+import TranslateJobPanel from './TranslateJobPanel.jsx'
+import {
   buildTranslationFingerprint,
   cleanSignaturesForFiles,
   loadTranslationCache,
@@ -1808,7 +1815,19 @@ export default function DS160IsraelForm({
     error: '',
     attachmentLabels: /** @type {string[]} */ ([]),
     pdfBase64: '',
+    phase: '',
+    issues: /** @type {{ field?: string, label?: string, severity?: string, message?: string }[]} */ ([]),
+    warnings: /** @type {{ field?: string, label?: string, severity?: string, message?: string }[]} */ ([]),
+    jobId: '',
+    pdfUrl: '',
+    fileName: '',
+    mondayUpload: '',
+    mondayUploadError: '',
+    detail: '',
   })
+  const translatePollRef = useRef(0)
+  const rememberedTranslateJobRef = useRef('')
+  const translatePollApiRef = useRef({ apply: () => {}, start: () => {}, stop: () => {} })
   const [grokFillBusy, setGrokFillBusy] = useState(false)
   const [grokFillNote, setGrokFillNote] = useState('')
   const [grokFillFailed, setGrokFillFailed] = useState(false)
@@ -3384,7 +3403,7 @@ export default function DS160IsraelForm({
       phase: 'idle',
       message: 'נשלח למילוי אוטומטי. הקבצים יופיעו כאן כש-Grok יסיים.',
     })
-    if (pdf) {
+    if (pdf && translateUi.phase !== 'valid') {
       uploadTranslationToMonday(pdf).catch(() => {})
     }
   }
@@ -3583,7 +3602,147 @@ export default function DS160IsraelForm({
     repairPackedUsAddress('stay')
   }
 
-  async function handleTranslateToEnglish({ withSave = false } = {}) {
+  function stopTranslatePoll() {
+    if (translatePollRef.current) {
+      window.clearInterval(translatePollRef.current)
+      translatePollRef.current = 0
+    }
+  }
+
+  async function rememberRoutineTranslation(status) {
+    const jobId = String(status?.jobId || '')
+    const translated = String(status?.translated || '').trim()
+    if (!jobId || !translated || rememberedTranslateJobRef.current === jobId) return
+    rememberedTranslateJobRef.current = jobId
+    const values = getValues()
+    const record = {
+      fingerprint: buildTranslationFingerprint(values, s3DocumentsRef.current, cleanDocSigRef.current),
+      translated,
+      attachmentLabels: [],
+      savedAt: new Date().toISOString(),
+    }
+    translationRef.current = record
+    try {
+      await saveTranslationCache(storageFormId, { ...record, pdfBase64: '' })
+    } catch (e) {
+      console.warn('[translation cache] save failed', e)
+    }
+    try {
+      await saveFormBlobPayload(
+        buildN8nBody('draft', values, s3DocumentsRef.current),
+        loadedBlobKeyRef.current ?? undefined,
+      )
+      translationPersistedRef.current = true
+    } catch (e) {
+      console.warn('[translation blob] save failed', e)
+    }
+  }
+
+  function applyRemoteTranslation(status) {
+    if (!status || status.status === 'none') return
+    if (translationJobIsRunning(status.status)) {
+      setTranslateUi((state) => ({
+        ...state,
+        open: true,
+        loading: true,
+        phase: 'running',
+        jobId: status.jobId || state.jobId,
+        error: '',
+        issues: [],
+      }))
+      return
+    }
+    if (status.status === 'valid') {
+      setTranslateUi({
+        open: true,
+        text: String(status.translated || ''),
+        loading: false,
+        error: '',
+        attachmentLabels: [],
+        pdfBase64: '',
+        phase: 'valid',
+        issues: [],
+        warnings: Array.isArray(status.warnings) ? status.warnings : [],
+        jobId: status.jobId || '',
+        pdfUrl: status.pdfUrl || '',
+        fileName: status.fileName || '',
+        mondayUpload: status.mondayUpload || '',
+        mondayUploadError: status.mondayUploadError || '',
+        detail: '',
+      })
+      void rememberRoutineTranslation(status)
+      return
+    }
+    if (status.status === 'invalid') {
+      setTranslateUi((state) => ({
+        ...state,
+        open: true,
+        loading: false,
+        phase: 'invalid',
+        issues: Array.isArray(status.issues) ? status.issues : [],
+        warnings: [],
+        text: '',
+        error: '',
+        detail: '',
+        jobId: status.jobId || state.jobId,
+      }))
+      return
+    }
+    const failed = status.status === 'timeout' ? 'timeout' : 'error'
+    setTranslateUi((state) => ({
+      ...state,
+      open: true,
+      loading: false,
+      phase: failed,
+      detail: status.detail || '',
+      error: status.detail || (failed === 'timeout' ? 'התרגום לא הסתיים בזמן.' : 'התרגום נכשל.'),
+      text: '',
+      jobId: status.jobId || state.jobId,
+    }))
+  }
+
+  function startTranslatePoll(formId) {
+    stopTranslatePoll()
+    const tick = async () => {
+      try {
+        const status = await fetchDs160TranslationStatus(formId)
+        applyRemoteTranslation(status)
+        if (!translationJobIsRunning(status?.status)) stopTranslatePoll()
+      } catch {
+        /* a missed poll should not abandon the job */
+      }
+    }
+    void tick()
+    translatePollRef.current = window.setInterval(() => { void tick() }, 4000)
+  }
+
+  function jumpToTranslateIssue(field) {
+    setTranslateUi((state) => ({ ...state, open: false }))
+    setTimeout(() => {
+      scrollWithinForm(document.getElementById(`field-${field}`), 'center')
+    }, 50)
+  }
+
+  async function retryTranslationMonday() {
+    const formKey = formUUIDRef.current || storageFormId
+    setTranslateUi((state) => ({ ...state, mondayUpload: 'pending', mondayUploadError: '' }))
+    try {
+      const result = await retryDs160MondayUpload(formKey)
+      setTranslateUi((state) => ({
+        ...state,
+        mondayUpload: result.mondayUpload || state.mondayUpload,
+        mondayUploadError: result.mondayUploadError || '',
+      }))
+    } catch (e) {
+      setTranslateUi((state) => ({
+        ...state,
+        mondayUpload: 'failed',
+        mondayUploadError: e?.message || 'Monday upload failed',
+      }))
+    }
+  }
+
+  async function handleTranslateToEnglish({ withSave = false, force = false } = {}) {
     ensureCityOnlyHotelStreet()
     repairPackedUsAddresses()
     if (ocrReview) {
@@ -3623,8 +3782,12 @@ export default function DS160IsraelForm({
       s3DocumentsRef.current,
       cleanDocSigRef.current,
     )
+    const forceJob = force
+      || translateUi.phase === 'error'
+      || translateUi.phase === 'timeout'
+      || translateUi.phase === 'invalid'
     const cached = normalizeStoredTranslation(translationRef.current)
-    if (cached && cached.fingerprint === fp) {
+    if (!forceJob && cached && cached.fingerprint === fp) {
       setTranslateUi({
         open: true,
         text: cached.translated,
@@ -3632,8 +3795,37 @@ export default function DS160IsraelForm({
         pdfBase64: '',
         loading: false,
         error: '',
+        phase: '',
+        issues: [],
+        warnings: [],
+        jobId: '',
+        pdfUrl: '',
+        fileName: '',
+        mondayUpload: '',
+        mondayUploadError: '',
+        detail: '',
         reused: true,
       })
+      const formKey = formUUIDRef.current || storageFormId
+      void fetchDs160TranslationStatus(formKey)
+        .then((status) => {
+          if (status?.status !== 'valid' || String(status.translated || '') !== cached.translated) return
+          setTranslateUi((state) => (
+            state.reused && state.text === cached.translated
+              ? {
+                ...state,
+                phase: 'valid',
+                pdfUrl: status.pdfUrl || '',
+                fileName: status.fileName || '',
+                warnings: Array.isArray(status.warnings) ? status.warnings : [],
+                mondayUpload: status.mondayUpload || '',
+                mondayUploadError: status.mondayUploadError || '',
+                jobId: status.jobId || '',
+              }
+              : state
+          ))
+        })
+        .catch(() => {})
       void fetchTranslationPdfBase64(storageFormId)
         .then((pdfBase64) => {
           if (!pdfBase64) return
@@ -3656,58 +3848,112 @@ export default function DS160IsraelForm({
       return
     }
     setTranslateUi((s) => ({ ...s, loading: true, error: '' }))
+    const formKey = formUUIDRef.current || storageFormId
     try {
-      const { translated, attachmentLabels, pdfBase64 } = await translateFormToEnglish(valuesForTranslate, {
-        s3Documents: s3DocumentsRef.current,
-      })
-      if (pdfBase64) {
+      const started = await startDs160Translation({ formId: formKey, force: forceJob })
+      if (started?.mode === 'openai') {
+        stopTranslatePoll()
+        let translated = ''
+        let attachmentLabels = []
+        let pdfBase64 = ''
         try {
-          const pdfDoc = await uploadTranslationPdf(storageFormId, pdfBase64)
-          if (pdfDoc) {
-            s3DocumentsRef.current = mergeS3DocumentsByField(s3DocumentsRef.current, [pdfDoc])
-          }
+          const result = await translateFormToEnglish(valuesForTranslate, {
+            s3Documents: s3DocumentsRef.current,
+          })
+          translated = result.translated
+          attachmentLabels = result.attachmentLabels
+          pdfBase64 = result.pdfBase64
         } catch (e) {
-          console.warn('[translation pdf] upload failed', e)
+          setTranslateUi((s) => ({
+            ...s,
+            loading: false,
+            open: false,
+            phase: '',
+            error: e?.message || 'שגיאת תרגום',
+          }))
+          return
         }
-      }
-      const record = {
-        fingerprint: fp,
-        translated,
-        attachmentLabels,
-        savedAt: new Date().toISOString(),
-      }
-      translationRef.current = record
-      try {
-        await saveFormBlobPayload(
-          buildN8nBody('draft', valuesForTranslate, s3DocumentsRef.current),
-          loadedBlobKeyRef.current ?? undefined,
-        )
-        translationPersistedRef.current = true
-      } catch (e) {
-        console.warn('[translation blob] save failed', e)
-      }
-      try {
-        await saveTranslationCache(storageFormId, {
+        if (pdfBase64) {
+          try {
+            const pdfDoc = await uploadTranslationPdf(storageFormId, pdfBase64)
+            if (pdfDoc) {
+              s3DocumentsRef.current = mergeS3DocumentsByField(s3DocumentsRef.current, [pdfDoc])
+            }
+          } catch (e) {
+            console.warn('[translation pdf] upload failed', e)
+          }
+        }
+        const record = {
           fingerprint: fp,
           translated,
           attachmentLabels,
+          savedAt: new Date().toISOString(),
+        }
+        translationRef.current = record
+        try {
+          await saveFormBlobPayload(
+            buildN8nBody('draft', valuesForTranslate, s3DocumentsRef.current),
+            loadedBlobKeyRef.current ?? undefined,
+          )
+          translationPersistedRef.current = true
+        } catch (e) {
+          console.warn('[translation blob] save failed', e)
+        }
+        try {
+          await saveTranslationCache(storageFormId, {
+            fingerprint: fp,
+            translated,
+            attachmentLabels,
+            pdfBase64,
+          })
+        } catch (e) {
+          console.warn('[translation cache] save failed', e)
+        }
+        setTranslateUi({
+          open: true,
+          text: translated,
+          attachmentLabels,
           pdfBase64,
+          loading: false,
+          error: '',
+          phase: '',
+          issues: [],
+          warnings: [],
+          jobId: '',
+          pdfUrl: '',
+          fileName: '',
+          mondayUpload: '',
+          mondayUploadError: '',
+          detail: '',
+          reused: false,
         })
-      } catch (e) {
-        console.warn('[translation cache] save failed', e)
+        return
       }
-      setTranslateUi({
+      setTranslateUi((s) => ({
+        ...s,
+        loading: true,
         open: true,
-        text: translated,
-        attachmentLabels,
-        pdfBase64,
-        loading: false,
-        error: '',
-        reused: false,
-      })
+        phase: 'running',
+        jobId: started.jobId || '',
+      }))
+      startTranslatePoll(formKey)
     } catch (e) {
-      setTranslateUi((s) => ({ ...s, loading: false, error: e?.message || 'שגיאת תרגום' }))
+      stopTranslatePoll()
+      setTranslateUi((s) => ({
+        ...s,
+        loading: false,
+        open: true,
+        phase: 'error',
+        error: e?.message || 'שגיאת תרגום',
+        detail: e?.detail || e?.message || '',
+      }))
     }
+  }
+
+  translatePollApiRef.current = {
+    apply: applyRemoteTranslation,
+    start: startTranslatePoll,
+    stop: stopTranslatePoll,
   }
 
   function translationMondayFileName() {
@@ -4076,6 +4322,24 @@ export default function DS160IsraelForm({
     return () => nav.removeEventListener('wheel', onWheel)
   }, [])
 
+  useEffect(() => {
+    if (guestMode) return undefined
+    const formId = formUUIDRef.current || storageFormId
+    if (!formId || formId === 'incomplete') return undefined
+    let cancelled = false
+    fetchDs160TranslationStatus(formId)
+      .then((status) => {
+        if (cancelled || !translationJobIsRunning(status?.status)) return
+        translatePollApiRef.current.apply(status)
+        translatePollApiRef.current.start(formId)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+      translatePollApiRef.current.stop()
+    }
+  }, [guestMode, storageFormId])
+
   const hebrewFirst = String(w.firstName || '').trim()
   const hebrewLast = String(w.lastName || '').trim()
   const englishFirst = String(w.firstNameEnglish || '').trim()
@@ -4156,10 +4420,10 @@ export default function DS160IsraelForm({
                 <button
                   type="button"
                   onClick={() => handleSubmitForAutofill()}
-                  disabled={asyncFlow.phase === 'working' || translateUi.loading}
+                  disabled={asyncFlow.phase === 'working' || translateUi.loading || translateUi.phase === 'running'}
                   className="rounded-lg bg-brand px-[1.125rem] py-[0.5625rem] text-lg font-semibold leading-none text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {translateUi.loading ? 'מתרגם…' : 'המשך לתרגום'}
+                  {translateUi.loading || translateUi.phase === 'running' ? 'מתרגם…' : 'המשך לתרגום'}
                 </button>
               )}
               {!guestMode && onExitToHome && (
@@ -6876,6 +7140,21 @@ export default function DS160IsraelForm({
           )}
 
           <div className="pt-6 border-t flex flex-col items-end gap-2">
+            {translateUi.phase && !translateUi.open && (
+              <TranslateJobPanel
+                phase={translateUi.phase}
+                issues={translateUi.issues}
+                warnings={translateUi.warnings}
+                detail={translateUi.detail || translateUi.error}
+                pdfUrl={translateUi.pdfUrl}
+                mondayUpload={translateUi.mondayUpload}
+                mondayUploadError={translateUi.mondayUploadError}
+                busy={translateUi.loading}
+                onRetry={() => { void handleTranslateToEnglish({ withSave: true, force: true }) }}
+                onJumpToField={jumpToTranslateIssue}
+                onRetryMonday={() => { void retryTranslationMonday() }}
+              />
+            )}
             {translationErrors.size > 0 && (
               <div
                 className="w-full rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 text-right"
@@ -6934,11 +7213,11 @@ export default function DS160IsraelForm({
               ) : (
                 <button
                   type="button"
-                  disabled={asyncFlow.phase === 'working' || translateUi.loading}
+                  disabled={asyncFlow.phase === 'working' || translateUi.loading || translateUi.phase === 'running'}
                   onClick={() => handleSubmitForAutofill()}
                   className="rounded-xl bg-brand px-5 py-2 font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {translateUi.loading ? 'מתרגם…' : 'המשך לתרגום'}
+                  {translateUi.loading || translateUi.phase === 'running' ? 'מתרגם…' : 'המשך לתרגום'}
                 </button>
               )}
             </div>
@@ -7052,7 +7331,7 @@ export default function DS160IsraelForm({
                 <div className="flex shrink-0 gap-2">
                   <button
                     type="button"
-                    disabled={grokFillBusy}
+                    disabled={grokFillBusy || translateUi.phase === 'running'}
                     className="rounded-lg border border-line px-3 py-1.5 text-sm text-slate-700 hover:bg-paper disabled:opacity-50"
                     onClick={() => {
                       resetMondayUi()
@@ -7065,7 +7344,7 @@ export default function DS160IsraelForm({
                   </button>
                   <button
                     type="button"
-                    disabled={grokFillBusy || !translateUi.text}
+                    disabled={grokFillBusy || !translateUi.text || translateUi.phase === 'running' || translateUi.phase === 'invalid'}
                     className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
                     onClick={() => { void handlePreviewSubmit() }}
                   >
@@ -7075,14 +7354,47 @@ export default function DS160IsraelForm({
               </div>
               <FlowPipeline record={flowRecord} hasTranslation focus="translation-review" />
             </div>
-            {translateUi.attachmentLabels?.length > 0 && (
-              <p className="px-4 pt-3 text-xs text-gray-600 border-b pb-2 text-left" dir="ltr">
-                Analyzed documents: {translateUi.attachmentLabels.join(', ')}
-              </p>
+            {(translateUi.phase === 'running' || translateUi.phase === 'invalid' || translateUi.phase === 'error' || translateUi.phase === 'timeout') ? (
+              <TranslateJobPanel
+                phase={translateUi.phase}
+                issues={translateUi.issues}
+                warnings={translateUi.warnings}
+                detail={translateUi.detail || translateUi.error}
+                pdfUrl={translateUi.pdfUrl}
+                mondayUpload={translateUi.mondayUpload}
+                mondayUploadError={translateUi.mondayUploadError}
+                busy={translateUi.loading}
+                onRetry={() => { void handleTranslateToEnglish({ withSave: true, force: true }) }}
+                onJumpToField={jumpToTranslateIssue}
+                onRetryMonday={() => { void retryTranslationMonday() }}
+              />
+            ) : (
+              <>
+                {translateUi.phase === 'valid' && (
+                  <TranslateJobPanel
+                    phase="valid"
+                    issues={translateUi.issues}
+                    warnings={translateUi.warnings}
+                    detail=""
+                    pdfUrl={translateUi.pdfUrl}
+                    mondayUpload={translateUi.mondayUpload}
+                    mondayUploadError={translateUi.mondayUploadError}
+                    busy={translateUi.loading}
+                    onRetry={() => { void handleTranslateToEnglish({ withSave: true, force: true }) }}
+                    onJumpToField={jumpToTranslateIssue}
+                    onRetryMonday={() => { void retryTranslationMonday() }}
+                  />
+                )}
+                {translateUi.attachmentLabels?.length > 0 && (
+                  <p className="px-4 pt-3 text-xs text-gray-600 border-b pb-2 text-left" dir="ltr">
+                    Analyzed documents: {translateUi.attachmentLabels.join(', ')}
+                  </p>
+                )}
+                <div className="p-4 overflow-y-auto text-sm text-gray-800 font-sans text-left" dir="ltr">
+                  {renderTranslatedText(translateUi.text)}
+                </div>
+              </>
             )}
-            <div className="p-4 overflow-y-auto text-sm text-gray-800 font-sans text-left" dir="ltr">
-              {renderTranslatedText(translateUi.text)}
-            </div>
           </div>
         </div>
       )}
