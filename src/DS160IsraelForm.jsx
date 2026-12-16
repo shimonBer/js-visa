@@ -136,60 +136,124 @@ function DocumentFileSlot({
   onFilePicked,
   /** @type {FileList|File|null|undefined} */
   watchedValue,
+  variant = 'default',
 }) {
   const [dragOver, setDragOver] = useState(false)
   const [pickedFileName, setPickedFileName] = useState('')
+  const inputRef = useRef(null)
   const fieldError = getFieldError(name)
   const reg = register(name)
   const nameFromForm = firstFile(watchedValue)?.name?.trim() || ''
   const displayName = nameFromForm || pickedFileName
 
+  const assignFile = (file) => {
+    if (!file) return
+    const dt = new DataTransfer()
+    dt.items.add(file)
+    setValue(name, dt.files, { shouldValidate: true, shouldDirty: true })
+    setPickedFileName(file.name)
+    onFilePicked?.(file)
+  }
+
+  const dragProps = {
+    onDragEnter: (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+    },
+    onDragOver: (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      setDragOver(true)
+    },
+    onDragLeave: (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      setDragOver(false)
+    },
+    onDrop: (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      setDragOver(false)
+      assignFile(e.dataTransfer.files?.[0])
+    },
+  }
+
+  const fileInput = (
+    <input
+      type="file"
+      {...reg}
+      ref={(el) => {
+        inputRef.current = el
+        reg.ref(el)
+      }}
+      accept={accept}
+      onChange={(e) => {
+        reg.onChange(e)
+        const f = e.target.files?.[0]
+        setPickedFileName(f?.name || '')
+        if (f) onFilePicked?.(f)
+      }}
+      className={variant === 'passport'
+        ? 'sr-only'
+        : 'w-full text-sm file:me-4 file:rounded-full file:border-0 file:bg-brand-soft file:px-4 file:py-2 file:font-semibold file:text-brand-dark hover:file:bg-brand/15'}
+    />
+  )
+
+  if (variant === 'passport') {
+    return (
+      <div className="mb-1">
+        <div
+          {...dragProps}
+          className={displayName
+            ? `flex max-w-md items-center gap-2 rounded-lg border px-2.5 py-1.5 transition-colors ${
+              dragOver ? 'border-brand bg-brand-soft' : 'border-green-200 bg-green-50'
+            }`
+            : `flex items-center rounded-xl border-2 border-dashed px-2 py-1.5 transition-colors ${
+              dragOver ? 'border-brand bg-brand-soft' : 'border-slate-300 bg-paper'
+            }`}
+        >
+          {fileInput}
+          {displayName ? (
+            <>
+              <p className="min-w-0 flex-1 truncate text-sm text-green-800" title={displayName}>
+                <span className="font-medium">{displayName}</span>
+                <span className="ms-2 text-green-700">הקובץ קיים</span>
+              </p>
+              <button
+                type="button"
+                onClick={() => inputRef.current?.click()}
+                aria-label="החלפת צילום הדרכון"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand text-lg leading-none text-white hover:bg-brand-dark"
+              >
+                +
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              aria-label="העלאת צילום דרכון"
+              className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand text-xl leading-none text-white hover:bg-brand-dark"
+            >
+              +
+            </button>
+          )}
+        </div>
+        {fieldError && <span className="text-red-500 text-sm mt-1">{fieldError?.message || 'שגיאה בשדה'}</span>}
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col mb-4">
       <label className="font-semibold mb-1 text-gray-700">{label}</label>
       <div
-        onDragEnter={(e) => {
-          e.preventDefault()
-          e.stopPropagation()
-        }}
-        onDragOver={(e) => {
-          e.preventDefault()
-          e.stopPropagation()
-          setDragOver(true)
-        }}
-        onDragLeave={(e) => {
-          e.preventDefault()
-          e.stopPropagation()
-          setDragOver(false)
-        }}
-        onDrop={(e) => {
-          e.preventDefault()
-          e.stopPropagation()
-          setDragOver(false)
-          const f = e.dataTransfer.files?.[0]
-          if (!f) return
-          const dt = new DataTransfer()
-          dt.items.add(f)
-          setValue(name, dt.files, { shouldValidate: true, shouldDirty: true })
-          setPickedFileName(f.name)
-          onFilePicked?.(f)
-        }}
+        {...dragProps}
         className={`flex min-h-[10rem] flex-col justify-center rounded-2xl border-2 border-dashed bg-paper p-6 transition-colors ${
           dragOver ? 'border-brand bg-brand-soft' : 'border-slate-300'
         }`}
       >
-        <input
-          type="file"
-          {...reg}
-          accept={accept}
-          onChange={(e) => {
-            reg.onChange(e)
-            const f = e.target.files?.[0]
-            setPickedFileName(f?.name || '')
-            if (f) onFilePicked?.(f)
-          }}
-          className="w-full text-sm file:me-4 file:rounded-full file:border-0 file:bg-brand-soft file:px-4 file:py-2 file:font-semibold file:text-brand-dark hover:file:bg-brand/15"
-        />
+        {fileInput}
         <p className="text-xs text-gray-500 mt-3 text-center">גרור קובץ לכאן או בחר מהמכשיר</p>
         {displayName ? (
           <p className="text-xs font-medium text-green-700 mt-2 text-center truncate" title={displayName}>
@@ -4054,41 +4118,9 @@ export default function DS160IsraelForm({
       <MissingFieldsPanel values={allFormValues} />
 
       <div ref={formBarRef} data-form-sticky className="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-4xl flex-col gap-3 px-4 py-3">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h1 className="truncate text-base font-semibold text-ink">{guestMode ? (applicantName === 'בקשה חדשה' ? 'השאלון שלי' : applicantName) : applicantName}</h1>
-              </div>
-              {!guestMode && linkedToParent && (
-                <p className="mt-1 inline-flex max-w-full truncate rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-900">
-                  מקושר אל {parentLinkName || 'טופס אחר'}
-                </p>
-              )}
-              {!guestMode && familyMembers.length > 1 && (
-                <div className="mt-1 flex flex-wrap gap-1">
-                  {familyMembers.map((member) => {
-                    const current = member.pathname === initialBlobKey || member.formId === formUUID
-                    return (
-                      <button
-                        key={member.pathname}
-                        type="button"
-                        disabled={current}
-                        onClick={() => onOpenFamilyMember?.(member.pathname)}
-                        className={`max-w-[10rem] truncate rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                          current
-                            ? 'bg-indigo-600 text-white'
-                            : 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
-                        }`}
-                      >
-                        {member.displayName || member.formId}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-            <div className="flex shrink-0 flex-wrap gap-2">
+        <div className="flex flex-col gap-2 px-3 py-2">
+          <div dir="ltr" className="flex items-center gap-3 overflow-x-auto">
+            <div className="flex shrink-0 gap-2">
               <button
                 type="button"
                 onClick={() => void onSaveDraft()}
@@ -4136,19 +4168,54 @@ export default function DS160IsraelForm({
                 </button>
               )}
             </div>
+            {!guestMode && (
+              <div className="min-w-0 flex-1">
+                <FlowPipeline
+                  variant="header"
+                  record={flowRecord}
+                  hasTranslation={hasTranslation}
+                  activeStage={translateUi.loading ? 'translation' : ''}
+                  onRerunStage={(stageId) => { void handleRerunStage(stageId) }}
+                  rerunning={rerunBusy}
+                />
+              </div>
+            )}
+            {guestMode && <div className="min-w-0 flex-1" />}
+            <div className="min-w-0 shrink-0">
+              <h1 dir="rtl" className="max-w-[16rem] truncate text-base font-semibold text-ink">{guestMode ? (applicantName === 'בקשה חדשה' ? 'השאלון שלי' : applicantName) : applicantName}</h1>
+              {!guestMode && linkedToParent && (
+                <p dir="rtl" className="mt-0.5 max-w-[16rem] truncate text-[11px] font-semibold text-indigo-900">
+                  מקושר אל {parentLinkName || 'טופס אחר'}
+                </p>
+              )}
+            </div>
           </div>
-          {guestMode ? (
+          {!guestMode && familyMembers.length > 1 && (
+            <div className="flex flex-wrap gap-1">
+              {familyMembers.map((member) => {
+                const current = member.pathname === initialBlobKey || member.formId === formUUID
+                return (
+                  <button
+                    key={member.pathname}
+                    type="button"
+                    disabled={current}
+                    onClick={() => onOpenFamilyMember?.(member.pathname)}
+                    className={`max-w-[10rem] truncate rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                      current
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
+                    }`}
+                  >
+                    {member.displayName || member.formId}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {guestMode && (
             <p className="text-sm leading-6 text-slate-600">
               מלאו את השאלון בעברית. אפשר להעלות צילום של הדרכון ושל שאר המסמכים, והמערכת תנסה למלא מהם את הפרטים. שמרו בכל שלב. שליחה נפתחת רק כשלא חסרים שדות חובה.
             </p>
-          ) : (
-            <FlowPipeline
-              record={flowRecord}
-              hasTranslation={hasTranslation}
-              activeStage={translateUi.loading ? 'translation' : ''}
-              onRerunStage={(stageId) => { void handleRerunStage(stageId) }}
-              rerunning={rerunBusy}
-            />
           )}
           {guestMode && guestSent && (
             <p className="rounded-xl border border-brand/20 bg-brand-soft px-3 py-2 text-sm text-brand-dark">
@@ -4194,14 +4261,13 @@ export default function DS160IsraelForm({
                 <h3 className="font-bold text-lg">פרטי דרכון / מסמך נסיעה</h3>
 
                 {/* OCR slot */}
-                <div className="space-y-2 rounded-lg border border-gray-200 bg-white p-4">
+                <div className="space-y-2 rounded-lg border border-gray-200 bg-white p-3">
                   <p className="font-semibold text-gray-800">צילום דרכון</p>
-                  <p className="text-xs text-gray-600">
-                    גרירה או בחירת קובץ — זיהוי OCR אוטומטי: שם באנגלית, תאריך לידה, מספר דרכון, מדינת הנפקה, מין (MRZ), תעודת זהות אם מופיעה במסמך.
-                  </p>
+                  <p className="text-xs text-gray-600">אפשר להעלות עם כפתור ה־+ או לגרור קובץ לכאן</p>
                   {passportOcr.status === 'loading' && <p className="text-sm text-brand">מזהה פרטי דרכון מהקובץ…</p>}
                   {passportOcr.status === 'idle' && passportOcr.message && <p className="text-sm text-green-700">{passportOcr.message}</p>}
                   <DocumentFileSlot
+                    variant="passport"
                     label="העלאת צילום דרכון"
                     name="passportScan"
                     register={register}

@@ -379,9 +379,7 @@ export default function FormLanding({
               </span>
             </span>
             <FlowPipeline variant="compact" record={f} />
-            <span className="font-mono text-[11px] text-slate-400" dir="ltr">
-              {opening ? 'טוען…' : (f.formId || '—')}
-            </span>
+            {opening && <span className="text-[11px] text-slate-400">טוען…</span>}
             {(f.createdAt || f.updatedAt) && (
               <span className="text-[11px] leading-snug text-slate-500">
                 {f.createdAt ? <span>נוצר <span dir="ltr">{formatWhen(f.createdAt)}</span></span> : null}

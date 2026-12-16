@@ -42,8 +42,10 @@ function RerunIcon() {
   )
 }
 
-function StepMark({ index, state, working }) {
-  const base = 'relative z-10 flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold'
+function StepMark({ index, state, working, size = 'md' }) {
+  const base = size === 'sm'
+    ? 'relative z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold'
+    : 'relative z-10 flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold'
   if (state === 'done') {
     return <span className={`${base} bg-brand text-white`}>✓</span>
   }
@@ -75,6 +77,53 @@ export default function FlowPipeline({
 }) {
   const flow = describeApplicationFlow(record, { hasTranslation, focus })
   const liveIds = liveStageIds(record, activeStage)
+
+  if (variant === 'header') {
+    return (
+      <div data-flow-pipeline="header" className="min-w-0">
+        <ol className="flex items-center gap-2" aria-label="שלבי הבקשה">
+          {flow.stages.map((stage, index) => (
+            <li
+              key={stage.id}
+              className={`flex min-w-0 flex-1 items-center justify-center gap-1 ${stage.state === 'disabled' ? 'opacity-60' : ''}`}
+              aria-current={stage.state === 'current' ? 'step' : undefined}
+              aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
+              aria-busy={isWorking(stage, liveIds) ? 'true' : undefined}
+              title={`${stage.title}: ${STATE_LABEL[stage.state]}`}
+            >
+              <StepMark index={index + 1} state={stage.state} working={isWorking(stage, liveIds)} size="sm" />
+              <span className={`truncate text-[11px] font-semibold leading-none ${
+                stage.state === 'upcoming' || stage.state === 'disabled' ? 'text-slate-400' : 'text-ink'
+              }`}>
+                {stage.id === 'monday'
+                  ? (
+                    <span dir="ltr" className={`inline-flex items-center gap-1 ${stage.state === 'upcoming' ? 'opacity-40' : ''}`}>
+                      <MondayLogo size={12} />
+                      <span>Monday</span>
+                    </span>
+                  )
+                  : stage.id === 'signup' || stage.id === 'i94'
+                    ? <span dir="ltr">{stage.label}</span>
+                    : stage.label}
+              </span>
+              {stage.state === 'failed' && onRerunStage && RERUN_STAGES.has(stage.id) && (
+                <button
+                  type="button"
+                  title="הרץ מחדש"
+                  aria-label="הרץ מחדש"
+                  disabled={rerunning}
+                  onClick={() => onRerunStage(stage.id)}
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-ink disabled:opacity-40"
+                >
+                  <RerunIcon />
+                </button>
+              )}
+            </li>
+          ))}
+        </ol>
+      </div>
+    )
+  }
 
   if (variant === 'compact') {
     return (
