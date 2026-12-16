@@ -150,10 +150,7 @@ function build(states, extra, record) {
   })
   const failedStages = applyStageFailures(stages, record)
   const failures = pipelineFailures(record)
-  const summary = failures.length && !failures.some((note) => String(extra.summary || '').includes(note))
-    ? [extra.summary, ...failures].filter(Boolean).join(' · ')
-    : extra.summary
-  return { stages: failedStages, ...extra, summary, failures }
+  return { stages: failedStages, ...extra, failures }
 }
 
 /**

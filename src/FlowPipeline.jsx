@@ -22,6 +22,26 @@ function isWorking(stage, liveIds) {
   return liveIds.includes(stage.id)
 }
 
+function RerunIcon() {
+  return (
+    <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" aria-hidden="true">
+      <path
+        d="M13.25 8A5.25 5.25 0 1 1 11.6 4.1"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      <path
+        d="M11.7 1.9v2.7H9"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
 function StepMark({ index, state, working }) {
   const base = 'relative z-10 flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold'
   if (state === 'done') {
@@ -75,13 +95,6 @@ export default function FlowPipeline({
           ))}
         </ol>
         <p className="mt-1 truncate text-xs text-slate-600"><MondayText logoSize={12}>{flow.summary}</MondayText></p>
-        {flow.failures?.length > 0 && (
-          <ul className="mt-1 space-y-0.5">
-            {flow.failures.map((note) => (
-              <li key={note} className="text-xs leading-snug text-red-700">{note}</li>
-            ))}
-          </ul>
-        )}
       </div>
     )
   }
@@ -126,21 +139,14 @@ export default function FlowPipeline({
                 aria-label="הרץ מחדש"
                 disabled={rerunning}
                 onClick={() => onRerunStage(stage.id)}
-                className="mx-auto mt-1 flex h-6 w-6 items-center justify-center rounded-full border border-red-200 bg-white text-sm leading-none hover:bg-red-50 disabled:opacity-40"
+                className="mx-auto mt-1.5 flex h-5 w-5 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-ink disabled:opacity-40"
               >
-                🔄
+                <RerunIcon />
               </button>
             )}
           </li>
         ))}
       </ol>
-      {flow.failures?.length > 0 && (
-        <ul className="mt-2 space-y-1">
-          {flow.failures.map((note) => (
-            <li key={note} className="text-sm leading-snug text-red-700">{note}</li>
-          ))}
-        </ul>
-      )}
     </div>
   )
 }
