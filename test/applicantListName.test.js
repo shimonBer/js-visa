@@ -18,30 +18,30 @@ test('a form saved before the name was typed is not titled unnamed', () => {
     lastName: 'לופטג',
     firstNameEnglish: 'IZHAK',
     lastNameEnglish: 'LUFTAG',
-  }), 'IZHAK LUFTAG')
+  }), 'איציק לופטג')
   assert.equal(
     shownApplicantName('', 'unnamed unnamed'),
     'ללא שם',
   )
   assert.equal(
     shownApplicantName('איציק לופטג', 'unnamed unnamed'),
-    'ללא שם',
+    'איציק לופטג',
   )
 })
 
-test('a hebrew name is not the card title', () => {
+test('the card title is the hebrew name', () => {
   assert.equal(applicantListName({
     firstName: 'איציק',
     lastName: 'לופטג',
     firstNameEnglish: '',
     lastNameEnglish: '',
-  }), '')
+  }), 'איציק לופטג')
   assert.equal(applicantListName({
     firstName: 'איציק',
-    lastName: '',
+    lastName: 'לופטג',
     firstNameEnglish: 'IZHAK',
     lastNameEnglish: 'LUFTAG',
-  }), 'IZHAK LUFTAG')
+  }), 'איציק לופטג')
 })
 
 test('english passport name is used when the hebrew name is still empty', () => {
@@ -53,28 +53,28 @@ test('english passport name is used when the hebrew name is still empty', () => 
   }), 'IZHAK LUFTAG')
 })
 
-test('a save with no english name keeps an english title and drops a hebrew one', () => {
+test('a save keeps a real title and replaces an english title once hebrew exists', () => {
   assert.deepEqual(
-    nextStoredName({ displayName: 'ZIED SHIBLI' }, { firstName: '', lastName: '' }),
-    { displayName: 'ZIED SHIBLI', nameResolved: true },
+    nextStoredName({ displayName: 'ZIED SHIBLI', nameLanguage: 'en' }, { firstName: '', lastName: '' }),
+    { displayName: 'ZIED SHIBLI', nameResolved: true, nameLanguage: 'en' },
   )
   assert.deepEqual(
-    nextStoredName({ displayName: 'זייד שיבלי' }, { firstName: 'זייד', lastName: 'שיבלי' }),
-    { nameResolved: true },
-  )
-  assert.deepEqual(
-    nextStoredName({}, {
+    nextStoredName({ displayName: 'IZHAK LUFTAG', nameLanguage: 'en' }, {
       firstName: 'איציק',
       lastName: 'לופטג',
       firstNameEnglish: 'IZHAK',
       lastNameEnglish: 'LUFTAG',
     }),
-    { displayName: 'IZHAK LUFTAG', nameResolved: true },
+    { displayName: 'איציק לופטג', nameResolved: true, nameLanguage: 'he' },
+  )
+  assert.deepEqual(
+    nextStoredName({}, { firstName: '', lastName: '' }),
+    { nameResolved: true, nameLanguage: 'none' },
   )
 })
 
-test('a real english file name is kept when the questionnaire has no name yet', () => {
+test('a real file name is kept when the questionnaire has no name yet', () => {
   assert.equal(shownApplicantName('', 'ZIED SHIBLI'), 'ZIED SHIBLI')
-  assert.equal(shownApplicantName('', 'זייד שיבלי'), 'ללא שם')
+  assert.equal(shownApplicantName('', 'זייד שיבלי'), 'זייד שיבלי')
   assert.equal(isPlaceholderApplicantName('AK'), true)
 })

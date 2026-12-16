@@ -81,7 +81,7 @@ export default function FlowPipeline({
   if (variant === 'header') {
     return (
       <div data-flow-pipeline="header" className="min-w-0">
-        <ol className="flex items-center gap-2" aria-label="שלבי הבקשה">
+        <ol dir="rtl" className="flex items-center gap-2" aria-label="שלבי הבקשה">
           {flow.stages.map((stage, index) => (
             <li
               key={stage.id}

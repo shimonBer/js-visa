@@ -15,7 +15,7 @@ test('a form is never stored under unnamed once a name exists', () => {
       lastNameEnglish: 'LUFTAG',
     },
   }
-  const named = `forms/IZHAK_LUFTAG_${id}.json`
+  const named = `forms/איציק_לופטג_${id}.json`
   assert.equal(blobPathnameForPayload(payload), named)
   assert.equal(pathnameForSave(`forms/unnamed_unnamed_${id}.json`, payload), named)
   assert.equal(savedPathUsesPlaceholderName(`forms/unnamed_unnamed_${id}.json`), true)
@@ -38,7 +38,7 @@ test('a filename that is only initials is replaced once the questionnaire has a 
     },
   }
   assert.equal(savedPathUsesPlaceholderName(`forms/AK_${id}.json`), true)
-  assert.equal(pathnameForSave(`forms/AK_${id}.json`, payload), `forms/ARTEMII_KAZAROV_${id}.json`)
+  assert.equal(pathnameForSave(`forms/AK_${id}.json`, payload), `forms/ארטמי_קזרוב_${id}.json`)
 })
 
 test('a filename that already has a real name stays put', () => {

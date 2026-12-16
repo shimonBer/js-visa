@@ -13,7 +13,7 @@ import { mondayItemIdForSave } from '../lib/mondayTarget.js'
 import { mondayIndexFields } from '../lib/mondayFormLink.js'
 import { hasDs160AutofillSuccess } from '../lib/ds160SubmittedPdfs.js'
 import { compareFormsByLastModifiedDesc, resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
-import { isEnglishFullName, isPlaceholderApplicantName, nextStoredName, shownApplicantName } from '../lib/applicantListName.js'
+import { isHebrewFullName, isPlaceholderApplicantName, nextStoredName, shownApplicantName } from '../lib/applicantListName.js'
 
 const PREFIX = 'forms/'
 const STATUS_PATH = 'forms-meta/status.json'
@@ -299,7 +299,8 @@ export default async function handler(req, res) {
         if (statusIndex[f.pathname] === undefined) return false
         const row = statusIndex[f.pathname]
         const stored = String(row?.displayName || '').trim()
-        if (isEnglishFullName(stored)) return false
+        if (row?.nameLanguage === 'he' || row?.nameLanguage === 'en' || row?.nameLanguage === 'none') return false
+        if (isHebrewFullName(stored)) return false
         if (row?.nameResolved && isPlaceholderApplicantName(stored)) return false
         return true
       })

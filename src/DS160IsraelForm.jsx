@@ -4076,11 +4076,15 @@ export default function DS160IsraelForm({
     return () => nav.removeEventListener('wheel', onWheel)
   }, [])
 
+  const hebrewFirst = String(w.firstName || '').trim()
+  const hebrewLast = String(w.lastName || '').trim()
   const englishFirst = String(w.firstNameEnglish || '').trim()
   const englishLast = String(w.lastNameEnglish || '').trim()
-  const applicantName = englishFirst.length > 2 && englishLast.length > 2
-    ? `${englishFirst} ${englishLast}`
-    : 'בקשה חדשה'
+  const applicantName = hebrewFirst && hebrewLast
+    ? `${hebrewFirst} ${hebrewLast}`
+    : (hebrewFirst || hebrewLast || (
+      englishFirst && englishLast ? `${englishFirst} ${englishLast}` : 'בקשה חדשה'
+    ))
   const guestCanSubmit = validateForTranslation(allFormValues).size === 0
 
   const submitGuestForm = async () => {
