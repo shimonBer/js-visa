@@ -48,7 +48,6 @@ import OcrReviewDialog from './OcrReviewDialog.jsx'
 import { compareOcrPasses, runTwoPassOcr } from './lib/ocrReview.js'
 import { applicantFilePrefix } from './lib/translatedFileName.js'
 import { fetchGrokI94Result, startGrokBotFill, startGrokI94Fill, startGrokSignup, storeGrokI94Result } from './lib/grokBotFill.js'
-import ApplicantStatusBadge from './ApplicantStatusBadge.jsx'
 import FlowPipeline from './FlowPipeline.jsx'
 import { MondayText } from './MondayLogo.jsx'
 import { splitUsStayAddress } from '../lib/usStayAddress.js'
@@ -3735,6 +3734,8 @@ export default function DS160IsraelForm({
   const w = {
     firstName: watch('firstName'),
     lastName: watch('lastName'),
+    firstNameEnglish: watch('firstNameEnglish'),
+    lastNameEnglish: watch('lastNameEnglish'),
     hadPreviousName: watch('hadPreviousName'),
     hasTelecode: watch('hasTelecode'),
     travelingWithOthers: watch('travelingWithOthers'),
@@ -4011,8 +4012,10 @@ export default function DS160IsraelForm({
     return () => nav.removeEventListener('wheel', onWheel)
   }, [])
 
-  const applicantName = w.firstName || w.lastName
-    ? `${w.firstName || ''} ${w.lastName || ''}`.trim()
+  const englishFirst = String(w.firstNameEnglish || '').trim()
+  const englishLast = String(w.lastNameEnglish || '').trim()
+  const applicantName = englishFirst.length > 2 && englishLast.length > 2
+    ? `${englishFirst} ${englishLast}`
     : 'בקשה חדשה'
   const guestCanSubmit = validateForTranslation(allFormValues).size === 0
 
@@ -4056,25 +4059,6 @@ export default function DS160IsraelForm({
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <h1 className="truncate text-base font-semibold text-ink">{guestMode ? (applicantName === 'בקשה חדשה' ? 'השאלון שלי' : applicantName) : applicantName}</h1>
-                {guestMode ? null : <ApplicantStatusBadge
-                  status={applicantStatus}
-                  detail={applicantDetail}
-                  signupStatus={signupStatus}
-                  signupDetail={signupDetail}
-                />
-                }
-                {guestMode ? null : <span
-                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ${
-                    String(mondayItemIdWatch || '').trim()
-                      ? 'bg-brand-soft text-brand-dark'
-                      : 'bg-slate-100 text-slate-500'
-                  }`}
-                  title={String(mondayItemIdWatch || '').trim() ? 'מחובר ל-Monday' : 'לא מחובר ל-Monday'}
-                >
-                  {String(mondayItemIdWatch || '').trim()
-                    ? <MondayText logoSize={12}>Monday</MondayText>
-                    : <span className="inline-flex items-center gap-1">ללא <MondayText logoSize={12}>Monday</MondayText></span>}
-                </span>}
               </div>
               {!guestMode && linkedToParent && (
                 <p className="mt-1 inline-flex max-w-full truncate rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-900">

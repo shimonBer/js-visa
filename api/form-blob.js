@@ -13,7 +13,7 @@ import { mondayItemIdForSave } from '../lib/mondayTarget.js'
 import { mondayIndexFields } from '../lib/mondayFormLink.js'
 import { hasDs160AutofillSuccess } from '../lib/ds160SubmittedPdfs.js'
 import { compareFormsByLastModifiedDesc, resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
-import { isPlaceholderApplicantName, nextStoredName, shownApplicantName } from '../lib/applicantListName.js'
+import { isEnglishFullName, isPlaceholderApplicantName, nextStoredName, shownApplicantName } from '../lib/applicantListName.js'
 
 const PREFIX = 'forms/'
 const STATUS_PATH = 'forms-meta/status.json'
@@ -298,9 +298,10 @@ export default async function handler(req, res) {
       const unnamed = blobPage.filter((f) => {
         if (statusIndex[f.pathname] === undefined) return false
         const row = statusIndex[f.pathname]
-        if (row?.displayName && !isPlaceholderApplicantName(row.displayName)) return false
-        if (row?.nameResolved) return false
-        return isPlaceholderApplicantName(f.displayName)
+        const stored = String(row?.displayName || '').trim()
+        if (isEnglishFullName(stored)) return false
+        if (row?.nameResolved && isPlaceholderApplicantName(stored)) return false
+        return true
       })
       let statusDirty = false
       const toRead = [...unnamed, ...missing].slice(0, 15)
