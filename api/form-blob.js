@@ -1,5 +1,6 @@
 import { verifyRequest } from '../lib/verifyToken.js'
-import { formStoreMode, formStoreReady, getFormObject, listFormObjects, putFormObject } from '../lib/formObjectStore.js'
+import { deleteFormObject, formStoreMode, formStoreReady, getFormObject, listFormObjects, putFormObject } from '../lib/formObjectStore.js'
+import { pathnameForSave } from '../lib/formPathname.js'
 import { fillStatusOnSave, i94StatusFields, normalizeFillStatus, signupStatusFields } from '../lib/applicantFillStatus.js'
 import {
   pipelineSnapshot,
@@ -12,6 +13,7 @@ import { mondayItemIdForSave } from '../lib/mondayTarget.js'
 import { mondayIndexFields } from '../lib/mondayFormLink.js'
 import { hasDs160AutofillSuccess } from '../lib/ds160SubmittedPdfs.js'
 import { compareFormsByLastModifiedDesc, resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
+import { isPlaceholderApplicantName, nextStoredName, shownApplicantName } from '../lib/applicantListName.js'
 
 const PREFIX = 'forms/'
 const STATUS_PATH = 'forms-meta/status.json'
@@ -45,40 +47,11 @@ function copyMondayItemToChildren(statusIndex, leaderFormId, mondayItemId, nowIs
   }
 }
 
-/** slug for path segment: spaces → underscores; strip unsafe chars (keep Hebrew/Latin letters, digits, underscore) */
-function slugSegment(str) {
-  let s = String(str ?? '').trim()
-  if (!s) return ''
-  s = s.replace(/\s+/g, '_')
-  s = s.replace(/[/\\?*:|"<>]/g, '')
-  s = s.replace(/[^\w\u0590-\u05FF.-]/g, '_')
-  return s.replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 80)
-}
-
-/**
- * Readable path under forms/: forms/{first}_{last}_{formId}.json
- * formId = UUID (new forms) | passportId_date (legacy) | incomplete
- */
-function blobPathnameForPayload(payload) {
-  const data = payload?.data && typeof payload.data === 'object' ? payload.data : {}
-  const first = slugSegment(data.firstName) || 'unnamed'
-  const last = slugSegment(data.lastName) || 'unnamed'
-
-  // UUID-based (new format)
-  if (typeof data.formUUID === 'string' && data.formUUID.trim()) {
-    return `${PREFIX}${first}_${last}_${data.formUUID.trim()}.json`
-  }
-
-  // Legacy: passportId_date
-  const fidRaw =
-    payload?.formId != null && String(payload.formId).trim() !== ''
-      ? String(payload.formId).trim()
-      : 'incomplete'
-  return `${PREFIX}${first}_${last}_${fidRaw}.json`
-}
-
 /** Parse new-style filename; returns null if not matched */
 function parseReadableFilename(inner) {
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(inner)) {
+    return { displayName: '', formId: inner }
+  }
   if (inner.endsWith('_incomplete')) {
     const namePart = inner.slice(0, -'_incomplete'.length)
     return {
@@ -322,9 +295,17 @@ export default async function handler(req, res) {
 
       // Backfill completeness for forms missing from the status index (up to 15, in parallel).
       const missing = blobPage.filter((f) => statusIndex[f.pathname] === undefined)
+      const unnamed = blobPage.filter((f) => {
+        if (statusIndex[f.pathname] === undefined) return false
+        const row = statusIndex[f.pathname]
+        if (row?.displayName && !isPlaceholderApplicantName(row.displayName)) return false
+        if (row?.nameResolved) return false
+        return isPlaceholderApplicantName(f.displayName)
+      })
       let statusDirty = false
-      if (missing.length > 0) {
-        const toFetch = missing.slice(0, 15)
+      const toRead = [...unnamed, ...missing].slice(0, 15)
+      if (toRead.length > 0) {
+        const toFetch = toRead
         const backfilled = await Promise.allSettled(
           toFetch.map(async (f) => {
             try {
@@ -337,6 +318,7 @@ export default async function handler(req, res) {
               const { isComplete, missingFields } = calculateCompleteness(formData)
               const prev = statusIndex[f.pathname] || {}
               const mondayItemId = typeof formData.mondayItemId === 'string' ? formData.mondayItemId.trim() : ''
+              const storedName = nextStoredName(prev, formData)
               const formKey =
                 (typeof formData.formUUID === 'string' && formData.formUUID.trim()) ||
                 f.formId ||
@@ -360,6 +342,7 @@ export default async function handler(req, res) {
                 parentId: storedParentId(formData),
                 createdAt: resolveCreatedAt(prev, payload, null),
                 updatedAt: resolveUpdatedAt(prev, { uploadedAt: f.uploadedAt }),
+                ...storedName,
               }
               return f.pathname
             } catch {
@@ -378,6 +361,7 @@ export default async function handler(req, res) {
         const status = statusIndex[f.pathname]
         return {
           ...f,
+          displayName: shownApplicantName(status?.displayName, f.displayName),
           isComplete: status?.isComplete ?? null,
           missingCount: status?.missingCount ?? null,
           guestToken: status?.guestToken ?? null,
@@ -426,18 +410,17 @@ export default async function handler(req, res) {
         res.status(400).json({ error: 'Missing payload' })
         return
       }
-      const isValidOverride =
-        typeof pathnameOverride === 'string' &&
-        pathnameOverride.startsWith('forms/') &&
-        pathnameOverride.endsWith('.json')
-      const pathname = isValidOverride ? pathnameOverride : blobPathnameForPayload(payload)
+      const requested = typeof pathnameOverride === 'string' ? pathnameOverride : ''
+      const pathname = pathnameForSave(requested, payload)
 
       // Calculate completeness and attach to payload
       const formData = payload?.data && typeof payload.data === 'object' ? payload.data : {}
+      formData.spouseBirthCityDoNotKnow = false
+      formData.spouseBirthCountryNA = false
       const completeness = calculateCompleteness(formData)
       const nowIso = new Date().toISOString()
       const statusIndex = await readStatusIndex()
-      const prev = statusIndex[pathname] || {}
+      const prev = statusIndex[pathname] || (requested && statusIndex[requested]) || {}
       const parentId = storedParentId(formData)
       const mondayItemId = mondayItemIdForSave(
         typeof formData.mondayItemId === 'string' ? formData.mondayItemId.trim() : '',
@@ -485,11 +468,18 @@ export default async function handler(req, res) {
         parentId: storedParentId(formData),
         createdAt,
         updatedAt,
+        ...nextStoredName(prev, formData),
       }
       if (!parentId && mondayItemId) {
         copyMondayItemToChildren(statusIndex, parseListEntry(pathname).formId, mondayItemId, nowIso)
       }
+      if (requested && requested !== pathname) delete statusIndex[requested]
       await writeStatusIndex(statusIndex)
+      if (requested && requested !== pathname) {
+        await deleteFormObject(requested).catch((err) => {
+          console.warn('[form-blob] old placeholder delete failed:', err?.message)
+        })
+      }
 
       res.status(200).json({ pathname, ok: true })
       return

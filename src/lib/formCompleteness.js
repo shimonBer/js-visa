@@ -53,6 +53,15 @@ export const FIELD_META = {
   motherSurnames:           { label: 'שם מלא של האם' },
   fatherUSStatus:           { label: 'סטטוס האב בארה״ב' },
   motherUSStatus:           { label: 'סטטוס האם בארה״ב' },
+  spouseSurnames:           { label: 'שם משפחה של בן/בת הזוג' },
+  spouseGivenNames:         { label: 'שם פרטי של בן/בת הזוג' },
+  spouseNationality:        { label: 'אזרחות בן/בת הזוג' },
+  spouseBirthDateDay:       { label: 'יום לידה של בן/בת הזוג' },
+  spouseBirthDateMonth:     { label: 'חודש לידה של בן/בת הזוג' },
+  spouseBirthDateYear:      { label: 'שנת לידה של בן/בת הזוג' },
+  spouseBirthCity:          { label: 'עיר לידה של בן/בת הזוג' },
+  spouseBirthCountry:       { label: 'מדינת לידה של בן/בת הזוג' },
+  spouseAddressType:        { label: 'כתובת בן/בת הזוג' },
   // Languages
   'languagesList.0.name':   { label: 'שפות (לפחות אחת)' },
   // Occupation
@@ -153,6 +162,8 @@ export function calculateCompleteness(data) {
     req('spouseBirthDateDay')
     req('spouseBirthDateMonth')
     req('spouseBirthDateYear')
+    req('spouseBirthCity')
+    req('spouseBirthCountry')
     req('spouseAddressType')
   }
 

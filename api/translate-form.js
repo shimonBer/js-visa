@@ -891,8 +891,8 @@ RELATIVES IN THE U.S.
     * Spouse Given Name → spouseGivenNames
     * Spouse Date of Birth
     * Spouse Nationality
-    * Spouse City of Birth
-    * Spouse Country of Birth
+    * Spouse City of Birth → spouseBirthCity. Required. Never DO NOT KNOW, never N/A.
+    * Spouse Country of Birth → spouseBirthCountry. Required. Never N/A.
     * Spouse Address
       Never use contactSurnames, contactGivenNames, or any usRelatives entry for
       the spouse name, even if a U.S. relative has relationship "SPOUSE".

@@ -384,9 +384,9 @@ export default function FormLanding({
             </span>
             {(f.createdAt || f.updatedAt) && (
               <span className="text-[11px] leading-snug text-slate-500">
-                {f.createdAt ? <span>נוצר {formatWhen(f.createdAt)}</span> : null}
+                {f.createdAt ? <span>נוצר <span dir="ltr">{formatWhen(f.createdAt)}</span></span> : null}
                 {f.createdAt && f.updatedAt ? <span> · </span> : null}
-                {f.updatedAt ? <span>עודכן {formatWhen(f.updatedAt)}</span> : null}
+                {f.updatedAt ? <span>עודכן <span dir="ltr">{formatWhen(f.updatedAt)}</span></span> : null}
               </span>
             )}
             {!isCompleted && f.isComplete === false && (

@@ -1251,7 +1251,7 @@ export default function DS160IsraelForm({
       spouseBirthCity: '',
       spouseBirthCityDoNotKnow: false,
       spouseBirthCountry: '',
-      spouseBirthCountryNA: true,
+      spouseBirthCountryNA: false,
       spouseAddressType: '',
       spouseAddressStreet: '',
       spouseAddressStreet2: '',
@@ -2096,6 +2096,8 @@ export default function DS160IsraelForm({
         ...data,
         formStartedDate: formStartedDateRef.current,
         formUUID: formUUIDRef.current || null,
+        spouseBirthCityDoNotKnow: false,
+        spouseBirthCountryNA: false,
       },
       fileMeta,
       s3Documents,
@@ -2947,6 +2949,8 @@ export default function DS160IsraelForm({
       req('spouseBirthDateDay')
       req('spouseBirthDateMonth')
       req('spouseBirthDateYear')
+      req('spouseBirthCity')
+      req('spouseBirthCountry')
       req('spouseAddressType')
       if (values.spouseAddressType === 'OTHER (SPECIFY ADDRESS)') {
         req('spouseAddressStreet')
@@ -3689,7 +3693,6 @@ export default function DS160IsraelForm({
     hasSpecializedSkills: watch('hasSpecializedSkills'),
     maritalStatus: watch('maritalStatus'),
     spouseAddressType: watch('spouseAddressType'),
-    spouseBirthCityDoNotKnow: watch('spouseBirthCityDoNotKnow'),
     mondayItemId: watch('mondayItemId'),
     specificTravelPlans: watch('specificTravelPlans'),
     hasExactAccommodationAddress: watch('hasExactAccommodationAddress'),
@@ -4571,35 +4574,15 @@ export default function DS160IsraelForm({
                     <div className="bg-white rounded border border-gray-200 p-3 space-y-3">
                       <p className="font-semibold text-sm text-gray-700">עיר ומדינת לידה</p>
                       <div className="flex flex-col gap-1">
-                        <label className="font-semibold text-sm text-gray-700">עיר</label>
-                        <div className="flex items-center gap-3">
-                          <input type="text" {...register('spouseBirthCity')} disabled={watch('spouseBirthCityDoNotKnow')}
-                            className={`rounded-md p-2 border flex-1 disabled:bg-gray-100 disabled:text-gray-400 ${cityTooLongMessage(watch('spouseBirthCity')) ? 'border-red-400 bg-red-50' : 'border-gray-300'}`} dir="ltr" />
-                          <label className="flex items-center gap-1 text-sm text-gray-600 whitespace-nowrap cursor-pointer">
-                            <input type="checkbox" {...register('spouseBirthCityDoNotKnow')} className="rounded" />
-                            לא ידוע
-                          </label>
-                        </div>
+                        <label className="font-semibold text-sm text-gray-700">עיר <span className="text-red-500">*</span></label>
+                        <input type="text" {...register('spouseBirthCity')}
+                          className={`rounded-md p-2 border ${translationErrors.has('spouseBirthCity') || cityTooLongMessage(watch('spouseBirthCity')) ? 'border-red-400 bg-red-50' : 'border-gray-300'}`} dir="ltr" />
+                        {translationErrors.has('spouseBirthCity') && <span className="text-red-500 text-xs">שדה חובה</span>}
                         {cityTooLongMessage(watch('spouseBirthCity')) && (
                           <span className="text-red-500 text-sm">{cityTooLongMessage(watch('spouseBirthCity'))}</span>
                         )}
                       </div>
-                      <div className="flex flex-col mb-4">
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="font-semibold text-gray-700">מדינה<OptionalBadge /></span>
-                          <label className="flex items-center gap-1 text-sm text-gray-500 cursor-pointer">
-                            <input type="checkbox" {...register('spouseBirthCountryNA')} className="rounded"
-                              onChange={e => { register('spouseBirthCountryNA').onChange(e); if (e.target.checked) setValue('spouseBirthCountry', '') }} />
-                            לא רלוונטי
-                          </label>
-                        </div>
-                        {!watch('spouseBirthCountryNA') && (
-                          <CountrySelect register={register} setValue={setValue} watch={watch} getFieldError={getFieldError} name="spouseBirthCountry" />
-                        )}
-                        {watch('spouseBirthCountryNA') && (
-                          <input type="text" disabled className="rounded-md p-2 border border-gray-300 bg-gray-100 text-gray-400" placeholder="לא רלוונטי" />
-                        )}
-                      </div>
+                      <CountrySelect register={register} setValue={setValue} watch={watch} getFieldError={getFieldError} label="מדינה" name="spouseBirthCountry" />
                     </div>
 
                     {/* Spouse's Address */}

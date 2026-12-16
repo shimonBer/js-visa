@@ -18,10 +18,12 @@
  */
 import crypto from 'crypto'
 import { verifyRequest } from '../lib/verifyToken.js'
-import { formStoreReady, getFormObject, listFormObjects, putFormObject } from '../lib/formObjectStore.js'
+import { deleteFormObject, formStoreReady, getFormObject, listFormObjects, putFormObject } from '../lib/formObjectStore.js'
+import { pathnameForSave } from '../lib/formPathname.js'
 import { findStaffUser, verifyPassword } from '../lib/staffAuth.js'
 import { calculateCompleteness } from '../src/lib/formCompleteness.js'
 import { resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
+import { nextStoredName } from '../lib/applicantListName.js'
 import { fillStatusOnSave, i94StatusFields, signupStatusFields } from '../lib/applicantFillStatus.js'
 import { mondayIndexFields } from '../lib/mondayFormLink.js'
 import { mergeGuestPayload } from '../lib/guestFormSave.js'
@@ -201,15 +203,18 @@ export default async function handler(req, res) {
 
       const merged = mergeGuestPayload(stored, body.payload)
       const formData = merged.data && typeof merged.data === 'object' ? merged.data : {}
+      formData.spouseBirthCityDoNotKnow = false
+      formData.spouseBirthCountryNA = false
       const completeness = calculateCompleteness(formData)
       const nowIso = new Date().toISOString()
       const statusIndex = await readStatusIndex()
       const prev = statusIndex[found.pathname] || {}
       const createdAt = resolveCreatedAt(prev, stored, nowIso)
       const updated = { ...merged, completeness, createdAt, updatedAt: nowIso }
-      await putFormObject(found.pathname, JSON.stringify(updated), { allowOverwrite: true })
+      const pathname = pathnameForSave(found.pathname, updated)
+      await putFormObject(pathname, JSON.stringify(updated), { allowOverwrite: true })
       const kept = fillStatusOnSave(prev)
-      statusIndex[found.pathname] = {
+      statusIndex[pathname] = {
         ...prev,
         isComplete: completeness.isComplete,
         missingCount: completeness.missingFields.length,
@@ -227,11 +232,16 @@ export default async function handler(req, res) {
         parentId: String(formData.parentId || '').trim().slice(0, 80),
         createdAt,
         updatedAt: resolveUpdatedAt(prev, { uploadedAt: nowIso }),
+        ...nextStoredName(prev, formData),
       }
+      if (pathname !== found.pathname) delete statusIndex[found.pathname]
       await writeStatusIndex(statusIndex)
+      if (pathname !== found.pathname) {
+        await deleteFormObject(found.pathname).catch(() => {})
+      }
       return res.status(200).json({
         ok: true,
-        pathname: found.pathname,
+        pathname,
         isComplete: completeness.isComplete,
         missingCount: completeness.missingFields.length,
       })
@@ -290,7 +300,7 @@ export default async function handler(req, res) {
       const { missingFields } = calculateCompleteness(formData)
       const allowedFields = new Set(missingFields.map((f) => f.field))
 
-      const mergedData = { ...formData }
+      const mergedData = { ...formData, spouseBirthCityDoNotKnow: false, spouseBirthCountryNA: false }
       for (const [field, value] of Object.entries(answers)) {
         if (allowedFields.has(field)) {
           mergedData[field] = value
@@ -310,19 +320,25 @@ export default async function handler(req, res) {
         ...(newCompleteness.isComplete ? { guestToken: null } : {}),
       }
 
-      await putFormObject(found.pathname, JSON.stringify(updatedPayload), { allowOverwrite: true })
+      const pathname = pathnameForSave(found.pathname, updatedPayload)
+      await putFormObject(pathname, JSON.stringify(updatedPayload), { allowOverwrite: true })
 
       const statusIndex = await readStatusIndex()
-      const prevStatus = statusIndex[found.pathname] || {}
-      statusIndex[found.pathname] = {
+      const prevStatus = statusIndex[pathname] || statusIndex[found.pathname] || {}
+      statusIndex[pathname] = {
         ...prevStatus,
         isComplete: newCompleteness.isComplete,
         missingCount: newCompleteness.missingFields.length,
         guestToken: newCompleteness.isComplete ? null : guestToken,
         createdAt: resolveCreatedAt(prevStatus, updatedPayload, null),
         updatedAt: nowIso,
+        ...nextStoredName(prevStatus, mergedData),
       }
+      if (pathname !== found.pathname) delete statusIndex[found.pathname]
       await writeStatusIndex(statusIndex)
+      if (pathname !== found.pathname) {
+        await deleteFormObject(found.pathname).catch(() => {})
+      }
 
       return res.status(200).json({
         ok: true,

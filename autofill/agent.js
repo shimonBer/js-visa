@@ -4159,7 +4159,8 @@ Spouse Information page rules:
   * Use values only from the 🟦 SPOUSE INFORMATION section. Never copy a name from RELATIVES IN THE U.S., U.S. CONTACT INFORMATION, or TRAVEL COMPANIONS.
   * Fill "Spouse's Surnames" from Spouse Surname and "Spouse's Given Names" from Spouse Given Name.
   * Before navigating, verify the entered spouse name exactly matches those two spouse-source fields.
-  * Spouse City of Birth — fill with {"type":"fill","label":"City","value":"<city>"}. Only check "Do Not Know" if the source explicitly says N/A or unknown for this field. NEVER check Do Not Know when the source provides a real city name.`,
+  * Spouse City of Birth — fill with {"type":"fill","label":"City","value":"<city>"}. Never check "Do Not Know".
+  * Spouse Country of Birth — {"type":"selectOption","label":"Country/Region","value":"<Spouse Country of Birth>"}. Never leave it as N/A.`,
 
   deceased_spouse: `
 Deceased Spouse page (Family Information: Deceased Spouse). Use only the 🟦 DECEASED SPOUSE section. Never copy SPOUSE INFORMATION, PREVIOUS SPOUSES, or a U.S. relative.
