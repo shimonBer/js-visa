@@ -33,11 +33,11 @@ export default function ErrorNotice({ message, onClose }) {
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <div className="w-full max-w-sm rounded-2xl border border-line bg-white p-5 shadow-2xl" dir="rtl">
+      <div className="flex max-h-[80vh] w-full max-w-md flex-col rounded-2xl border border-line bg-white p-5 shadow-2xl" dir="rtl">
         <h2 id="error-notice-title" className="text-base font-semibold text-ink">
           שגיאה
         </h2>
-        <p className="mt-2 text-sm leading-relaxed text-slate-700">{text}</p>
+        <p className="mt-2 overflow-y-auto text-sm leading-relaxed text-slate-700">{text}</p>
         <button
           ref={closeRef}
           type="button"

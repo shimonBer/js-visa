@@ -14,6 +14,16 @@ If the body has no `task`, or `task` is not `i94`, do what you do today.
 - Post sign-up status to `signupStatusUpdate`.
 - Do not start the I-94 bot.
 
+## When the request is a US sign-up retry
+
+`task` is `signup`. The portal sends this only to run the sign-up again. The DS-160 fill already finished or is not part of this request.
+
+1. Do not send this request to the DS-160 bot.
+2. Do not start the I-94 bot.
+3. Send the US sign-up to the sign-up bot.
+4. Post sign-up status only to `signupStatusUpdate`.
+5. There is no `statusUpdate` on this body. Do not invent a DS-160 status call.
+
 ## When the request is an I-94 lookup
 
 The portal posts the same kind of pointer it posts for a DS-160 run. `task` is `i94`.

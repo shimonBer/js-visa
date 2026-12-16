@@ -42,12 +42,16 @@ function StepMark({ index, state, working }) {
   return <span className={`${base} bg-slate-100 text-slate-400 ring-1 ring-slate-200`}>{index}</span>
 }
 
+const RERUN_STAGES = new Set(['i94', 'translation', 'official', 'monday', 'signup'])
+
 export default function FlowPipeline({
   record,
   hasTranslation = false,
   focus,
   variant = 'full',
   activeStage = '',
+  onRerunStage,
+  rerunning = false,
 }) {
   const flow = describeApplicationFlow(record, { hasTranslation, focus })
   const liveIds = liveStageIds(record, activeStage)
@@ -71,6 +75,13 @@ export default function FlowPipeline({
           ))}
         </ol>
         <p className="mt-1 truncate text-xs text-slate-600"><MondayText logoSize={12}>{flow.summary}</MondayText></p>
+        {flow.failures?.length > 0 && (
+          <ul className="mt-1 space-y-0.5">
+            {flow.failures.map((note) => (
+              <li key={note} className="text-xs leading-snug text-red-700">{note}</li>
+            ))}
+          </ul>
+        )}
       </div>
     )
   }
@@ -108,9 +119,28 @@ export default function FlowPipeline({
             }`}>
               {STATE_LABEL[stage.state]}
             </p>
+            {stage.state === 'failed' && onRerunStage && RERUN_STAGES.has(stage.id) && (
+              <button
+                type="button"
+                title="הרץ מחדש"
+                aria-label="הרץ מחדש"
+                disabled={rerunning}
+                onClick={() => onRerunStage(stage.id)}
+                className="mx-auto mt-1 flex h-6 w-6 items-center justify-center rounded-full border border-red-200 bg-white text-sm leading-none hover:bg-red-50 disabled:opacity-40"
+              >
+                🔄
+              </button>
+            )}
           </li>
         ))}
       </ol>
+      {flow.failures?.length > 0 && (
+        <ul className="mt-2 space-y-1">
+          {flow.failures.map((note) => (
+            <li key={note} className="text-sm leading-snug text-red-700">{note}</li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }

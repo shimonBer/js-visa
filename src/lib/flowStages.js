@@ -65,7 +65,7 @@ export function liveStageIds(record = {}, activeStage = '') {
   const ids = []
   if (OFFICIAL_ACTIVE.has(resolveShownFillStatus(record))) ids.push('official')
   if (OFFICIAL_ACTIVE.has(normalizeFillStatus(record?.i94Status))) ids.push('i94')
-  if (SIGNUP_STAGE_ACTIVE && OFFICIAL_ACTIVE.has(normalizeFillStatus(record?.signupStatus))) ids.push('signup')
+  if (OFFICIAL_ACTIVE.has(normalizeFillStatus(record?.signupStatus))) ids.push('signup')
   if (activeStage && !ids.includes(activeStage)) ids.push(activeStage)
   return ids
 }
@@ -94,6 +94,43 @@ function mondayWasSent(record, status) {
   return Boolean(itemId || sentAt || pdfKeys)
 }
 
+function pipelineFailures(record) {
+  const notes = []
+  if (normalizeFillStatus(record?.i94Status) === 'finished_failure') {
+    const detail = String(record?.i94Detail || '').trim()
+    notes.push(detail ? `I-94 נכשל: ${detail}` : 'בדיקת I-94 נכשלה')
+  }
+  if (record?.translationFailed) {
+    const detail = String(record?.translationDetail || '').trim()
+    notes.push(detail ? `התרגום נכשל: ${detail}` : 'התרגום נכשל')
+  }
+  if (record?.mondayFailed) {
+    const detail = String(record?.mondayDetail || '').trim()
+    notes.push(detail ? `Monday נכשל: ${detail}` : 'השליחה ל-Monday נכשלה')
+  }
+  if (normalizeFillStatus(record?.signupStatus) === 'finished_failure') {
+    const detail = String(record?.signupDetail || '').trim()
+    notes.push(detail ? `US Sign-up נכשל: ${detail}` : 'US Sign-up נכשל')
+  }
+  return notes
+}
+
+function applyStageFailures(stages, record) {
+  const signupStatus = normalizeFillStatus(record?.signupStatus)
+  return stages.map((stage) => {
+    if (stage.id === 'translation' && record?.translationFailed && stage.state !== 'done') {
+      return { ...stage, state: 'failed' }
+    }
+    if (stage.id === 'monday' && record?.mondayFailed) {
+      return { ...stage, state: 'failed' }
+    }
+    if (stage.id !== 'signup') return stage
+    if (signupStatus === 'finished_failure') return { ...stage, state: 'failed' }
+    if (OFFICIAL_ACTIVE.has(signupStatus)) return { ...stage, state: 'current' }
+    return stage
+  })
+}
+
 function i94StageState(record) {
   const status = normalizeFillStatus(record?.i94Status)
   if (status === 'finished_success' || status === 'sent_to_monday') return 'done'
@@ -111,7 +148,12 @@ function build(states, extra, record) {
     cursor += 1
     return { ...stage, state }
   })
-  return { stages, ...extra }
+  const failedStages = applyStageFailures(stages, record)
+  const failures = pipelineFailures(record)
+  const summary = failures.length && !failures.some((note) => String(extra.summary || '').includes(note))
+    ? [extra.summary, ...failures].filter(Boolean).join(' · ')
+    : extra.summary
+  return { stages: failedStages, ...extra, summary, failures }
 }
 
 /**

@@ -47,7 +47,7 @@ import CopyFromFormButton, { GuestModeContext, SectionCopyHeader } from './CopyF
 import OcrReviewDialog from './OcrReviewDialog.jsx'
 import { compareOcrPasses, runTwoPassOcr } from './lib/ocrReview.js'
 import { applicantFilePrefix } from './lib/translatedFileName.js'
-import { fetchGrokI94Result, startGrokBotFill, startGrokI94Fill, storeGrokI94Result } from './lib/grokBotFill.js'
+import { fetchGrokI94Result, startGrokBotFill, startGrokI94Fill, startGrokSignup, storeGrokI94Result } from './lib/grokBotFill.js'
 import ApplicantStatusBadge from './ApplicantStatusBadge.jsx'
 import FlowPipeline from './FlowPipeline.jsx'
 import { MondayText } from './MondayLogo.jsx'
@@ -2890,7 +2890,7 @@ export default function DS160IsraelForm({
       return
     }
     if (i94RunStatus === 'finished_failure') {
-      setI94State({ status: 'error', error: i94RunDetail || 'בדיקת I-94 נכשלה', data: null })
+      setI94State((s) => (s.status === 'error' ? s : { ...s, status: 'idle', error: '', data: s.data }))
     }
   }, [i94RunStatus, i94RunDetail])
 
@@ -3326,16 +3326,104 @@ export default function DS160IsraelForm({
     }
   }
 
+  async function handleRerunI94() {
+    if (rerunBusy || i94RunStatus !== 'finished_failure') return
+    const formKey = formUUIDRef.current || storageFormId
+    if (!formKey || formKey === 'incomplete') return
+    setRerunBusy(true)
+    setAsyncFlow({ phase: 'working', message: '' })
+    try {
+      const started = await startGrokI94Fill({ formId: formKey, ...i94ApplicantFields() })
+      if (!started.started) {
+        setAsyncFlow({ phase: 'error', message: started.error || 'בדיקת I-94 לא התחילה.' })
+        return
+      }
+      const now = new Date().toISOString()
+      applyI94Run('querying_request', now, '')
+      setI94State({ status: 'loading', error: '', data: null })
+      setAsyncFlow({ phase: 'idle', message: '' })
+    } catch (e) {
+      setAsyncFlow({ phase: 'error', message: e?.message || 'בדיקת I-94 לא התחילה.' })
+    } finally {
+      setRerunBusy(false)
+    }
+  }
+
+  function handleRerunStage(stageId) {
+    if (stageId === 'i94') return handleRerunI94()
+    if (stageId === 'translation') return handleRerunTranslation()
+    if (stageId === 'official') return handleRerunAutofill()
+    if (stageId === 'monday') return handleRerunMonday()
+    if (stageId === 'signup') return handleRerunSignup()
+    return undefined
+  }
+
+  async function handleRerunTranslation() {
+    if (rerunBusy || !String(translateUi.error || '').trim()) return
+    setRerunBusy(true)
+    setAsyncFlow({ phase: 'working', message: '' })
+    try {
+      await handleTranslateToEnglish({ withSave: true })
+      setAsyncFlow({ phase: 'idle', message: '' })
+    } catch (e) {
+      setAsyncFlow({ phase: 'error', message: e?.message || 'התרגום לא התחיל.' })
+    } finally {
+      setRerunBusy(false)
+    }
+  }
+
+  function handleRerunMonday() {
+    const failed = submittedPdfMonday.status === 'error' || submittedPdfMonday.status === 'not_found'
+    if (rerunBusy || !failed) return
+    mondayPdfAttemptRef.current = ''
+    setMondayPdfRetry((n) => n + 1)
+  }
+
+  async function savedTranslationText() {
+    let source = String(translateUi.text || translationRef.current?.translated || '').trim()
+    if (source) return source
+    const cached = await loadTranslationCache(storageFormId).catch(() => null)
+    return String(cached?.translated || '').trim()
+  }
+
+  async function handleRerunSignup() {
+    if (rerunBusy || signupStatus !== 'finished_failure') return
+    const formKey = formUUIDRef.current || storageFormId
+    if (!formKey || formKey === 'incomplete') return
+    setRerunBusy(true)
+    setAsyncFlow({ phase: 'working', message: '' })
+    try {
+      const source = await savedTranslationText()
+      if (!source) {
+        setAsyncFlow({ phase: 'error', message: 'אין תרגום שמור להרצה מחדש. שלחו את הטופס שוב.' })
+        return
+      }
+      const values = getValues()
+      const result = await startGrokSignup({
+        formId: formKey,
+        reviewText: source,
+        firstName: values.firstNameEnglish || values.firstName,
+        lastName: values.lastNameEnglish || values.lastName,
+      })
+      if (!result.started) {
+        setAsyncFlow({ phase: 'error', message: result.error || 'הרישום לא התחיל.' })
+        return
+      }
+      applySignupStatus('querying_request', new Date().toISOString(), '')
+      setAsyncFlow({ phase: 'idle', message: '' })
+    } catch (e) {
+      setAsyncFlow({ phase: 'error', message: e?.message || 'הרישום לא התחיל.' })
+    } finally {
+      setRerunBusy(false)
+    }
+  }
+
   async function handleRerunAutofill() {
     if (rerunBusy || applicantStatus !== 'finished_failure') return
     setRerunBusy(true)
     setAsyncFlow({ phase: 'working', message: '' })
     try {
-      let source = String(translateUi.text || translationRef.current?.translated || '').trim()
-      if (!source) {
-        const cached = await loadTranslationCache(storageFormId).catch(() => null)
-        source = String(cached?.translated || '').trim()
-      }
+      const source = await savedTranslationText()
       if (!source) {
         setAsyncFlow({ phase: 'error', message: 'אין תרגום שמור להרצה מחדש. שלחו את הטופס שוב.' })
         return
@@ -3843,9 +3931,7 @@ export default function DS160IsraelForm({
               ? { message: usLicenseOcr.message, dismiss: () => setUsLicenseOcr((s) => ({ ...s, message: '' })) }
               : previousVisaOcr.status === 'error' && previousVisaOcr.message
                 ? { message: previousVisaOcr.message, dismiss: () => setPreviousVisaOcr((s) => ({ ...s, message: '' })) }
-                : i94State.status === 'error' && i94State.error
-                  ? { message: i94State.error, dismiss: () => setI94State((s) => ({ ...s, error: '' })) }
-                  : mondayUi.searchError
+                : mondayUi.searchError
                     ? { message: mondayUi.searchError, dismiss: () => setMondayUi((s) => ({ ...s, searchError: '' })) }
                     : mondayUi.uploadError
                       ? { message: mondayUi.uploadError, dismiss: () => setMondayUi((s) => ({ ...s, uploadError: '' })) }
@@ -3866,6 +3952,14 @@ export default function DS160IsraelForm({
     mondayDs160PdfKeys: watch('mondayDs160PdfKeys'),
     i94Status: i94RunStatus,
     i94Detail: i94RunDetail,
+    translationFailed: Boolean(String(translateUi.error || '').trim()),
+    translationDetail: translateUi.error,
+    mondayFailed: submittedPdfMonday.status === 'error' || submittedPdfMonday.status === 'not_found',
+    mondayDetail: submittedPdfMonday.status === 'not_found'
+      ? 'לא נמצא כרטיס'
+      : submittedPdfMonday.message,
+    signupStatus,
+    signupDetail,
   }
   const hasTranslation = translationReady || Boolean(String(translateUi.text || '').trim())
   const sectionNav = [
@@ -3981,17 +4075,6 @@ export default function DS160IsraelForm({
                     ? <MondayText logoSize={12}>Monday</MondayText>
                     : <span className="inline-flex items-center gap-1">ללא <MondayText logoSize={12}>Monday</MondayText></span>}
                 </span>}
-                {!guestMode && applicantStatus === 'finished_failure' && (
-                  <button
-                    type="button"
-                    disabled={rerunBusy}
-                    onClick={() => { void handleRerunAutofill() }}
-                    title="שליחה מחדש למילוי הרשמי"
-                    className="shrink-0 rounded-full border border-red-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
-                  >
-                    {rerunBusy ? 'שולח…' : 'הרץ שוב'}
-                  </button>
-                )}
               </div>
               {!guestMode && linkedToParent && (
                 <p className="mt-1 inline-flex max-w-full truncate rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-900">
@@ -4079,6 +4162,8 @@ export default function DS160IsraelForm({
               record={flowRecord}
               hasTranslation={hasTranslation}
               activeStage={translateUi.loading ? 'translation' : ''}
+              onRerunStage={(stageId) => { void handleRerunStage(stageId) }}
+              rerunning={rerunBusy}
             />
           )}
           {guestMode && guestSent && (
@@ -5178,7 +5263,7 @@ export default function DS160IsraelForm({
                 </div>
               )}
 
-              {i94Enabled && (i94State.status === 'loading' || i94State.status === 'error' || i94State.data) && (
+              {i94Enabled && (i94State.status === 'loading' || i94State.status === 'error' || i94State.data || i94RunStatus === 'finished_failure') && (
                 <details className="rounded-lg border border-slate-200 bg-slate-50/90">
                   <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-brand-dark [&::-webkit-details-marker]:hidden">
                     הצג מידע שיובא מ-I-94
@@ -5187,8 +5272,8 @@ export default function DS160IsraelForm({
                     {i94State.status === 'loading' && (
                       <p className="text-sm text-brand">הבדיקה רצה ברקע. הביקורים הקודמים יתמלאו כשהיא מסתיימת.</p>
                     )}
-                    {i94State.status === 'error' && (
-                      <p className="text-sm text-red-700">{i94State.error || 'בדיקת I-94 נכשלה'}</p>
+                    {(i94State.status === 'error' || i94RunStatus === 'finished_failure') && (
+                      <p className="text-sm text-red-700">{i94State.error || i94RunDetail || 'בדיקת I-94 נכשלה'}</p>
                     )}
                     {i94State.data && (
                       <div className="overflow-x-auto">

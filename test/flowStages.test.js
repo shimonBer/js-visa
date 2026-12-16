@@ -132,6 +132,39 @@ test('US Sign-up stays off until it is switched on', () => {
   assert.equal(flow.stages.filter((stage) => stage.state !== 'disabled').length, 5)
 })
 
+test('a failed translation, Monday upload, or sign-up can be rerun on its own stage', () => {
+  const translated = describeApplicationFlow({
+    isComplete: true,
+    fillStatus: 'draft',
+    translationFailed: true,
+    translationDetail: 'timeout',
+  })
+  assert.equal(translated.stages[2].state, 'failed')
+  assert.equal(translated.failed, false)
+  assert.deepEqual(translated.failures, ['התרגום נכשל: timeout'])
+
+  const monday = describeApplicationFlow({
+    fillStatus: 'finished_success',
+    mondayFailed: true,
+    mondayDetail: 'לא נמצא כרטיס',
+  })
+  assert.equal(monday.stages[4].state, 'failed')
+  assert.equal(monday.failed, false)
+  assert.deepEqual(monday.failures, ['Monday נכשל: לא נמצא כרטיס'])
+
+  const signup = describeApplicationFlow({
+    fillStatus: 'sent_to_monday',
+    signupStatus: 'finished_failure',
+    signupDetail: 'portal down',
+  })
+  assert.equal(signup.stages.at(-1).state, 'failed')
+  assert.equal(signup.failed, false)
+  assert.deepEqual(signup.failures, ['US Sign-up נכשל: portal down'])
+  const running = describeApplicationFlow({ fillStatus: 'sent_to_monday', signupStatus: 'querying_request' })
+  assert.equal(running.stages.at(-1).state, 'current')
+  assert.equal(livePipelineStage({ signupStatus: 'querying_request' }), 'signup')
+})
+
 test('an I-94 lookup blinks its own stage and does not fail the DS-160 flow', () => {
   const running = describeApplicationFlow({ fillStatus: 'draft', i94Status: 'querying_request' })
   assert.equal(running.stages[1].id, 'i94')
@@ -144,4 +177,6 @@ test('an I-94 lookup blinks its own stage and does not fail the DS-160 flow', ()
   const failed = describeApplicationFlow({ fillStatus: 'draft', i94Status: 'finished_failure', i94Detail: 'captcha' })
   assert.equal(failed.stages[1].state, 'failed')
   assert.equal(failed.failed, false)
+  assert.deepEqual(failed.failures, ['I-94 נכשל: captcha'])
+  assert.match(failed.summary, /I-94 נכשל: captcha/)
 })

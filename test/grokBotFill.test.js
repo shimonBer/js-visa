@@ -5,6 +5,7 @@ import {
   buildGrokFillPackage,
   DS160_SECURITY_ANSWER,
   DS160_SECURITY_QUESTION,
+  grokSignupWebhookPost,
   verifyGrokCallbackToken,
   verifyGrokPayloadToken,
   verifyGrokSignupStatusToken,
@@ -62,6 +63,10 @@ test('webhook post is a pointer and the stored document keeps the review', () =>
   assert.equal(JSON.stringify(built.post).includes('UNIQUE_REVIEW_MARKER'), false)
   assert.equal(JSON.stringify(built.post).includes(DS160_SECURITY_ANSWER), false)
   assert.equal(JSON.stringify(built.post).includes(SECRET), false)
+  const signupPost = grokSignupWebhookPost(built.post)
+  assert.equal(signupPost.task, 'signup')
+  assert.equal(Object.hasOwn(signupPost, 'statusUpdate'), false)
+  assert.equal(signupPost.signupStatusUpdate.url, built.post.signupStatusUpdate.url)
 
   assert.match(built.stored.reviewText, /^# DS160_FORM_ID=form-1/)
   assert.equal(built.stored.reviewText.includes('UNIQUE_REVIEW_MARKER'), true)

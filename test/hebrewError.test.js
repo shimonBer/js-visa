@@ -21,10 +21,16 @@ test('translates an English fragment inside a Hebrew sentence', () => {
   )
 })
 
-test('falls back to Hebrew for unknown English', () => {
-  assert.equal(toHebrewError('something exploded on the server'), 'אירעה שגיאה. נסה שוב.')
+test('keeps an unknown English reason instead of hiding it', () => {
+  assert.equal(
+    toHebrewError('something exploded on the server'),
+    'אירעה שגיאה: something exploded on the server',
+  )
 })
 
-test('uses the status code when the English text is unknown', () => {
-  assert.equal(toHebrewError('upstream boom (503)'), 'אירעה שגיאה. השירות לא זמין כרגע. נסה שוב בעוד כמה רגעים.')
+test('uses the status code and keeps the original reason', () => {
+  assert.equal(
+    toHebrewError('upstream boom (503)'),
+    'אירעה שגיאה. השירות לא זמין כרגע. נסה שוב בעוד כמה רגעים. (upstream boom (503))',
+  )
 })

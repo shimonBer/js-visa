@@ -72,7 +72,9 @@ export function toHebrewError(raw) {
   const latin = (message.match(/[A-Za-z]/g) || []).length
   if (hebrew > 0 && hebrew >= latin) return message
 
-  const code = message.match(/\b([45]\d{2})\b/)
-  if (code) return `אירעה שגיאה. ${statusHebrew(code[1])}`
+  const detail = message.split('\n')[0].trim()
+  const code = detail.match(/\b([45]\d{2})\b/)
+  if (code) return `אירעה שגיאה. ${statusHebrew(code[1])} (${detail})`
+  if (detail) return `אירעה שגיאה: ${detail}`
   return 'אירעה שגיאה. נסה שוב.'
 }
