@@ -1,18 +1,23 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import zlib from 'node:zlib'
 
+import { PDFDocument } from 'pdf-lib'
+
+import { buildReviewPdf, displayRow, shapePdfText } from '../lib/ds160ReviewPdf.js'
 import {
   handleMondayRetry,
   handleTranslateCallback,
+  handleTranslateJob,
   handleTranslateStart,
   handleTranslateStatus,
   memoryJobStore,
 } from '../lib/ds160TranslateHandlers.js'
 import {
-  buildWebhookBody,
   clientJobView,
   displayedStatus,
   hashToken,
+  JOB_TIMEOUT_MS,
 } from '../lib/ds160TranslateJob.js'
 import {
   createTranslationUpdateQuery,
@@ -22,7 +27,26 @@ import {
 
 const PRESIGN = 'https://files.example/passport.jpg?X-Amz-Signature=sig'
 const SECRET = 'webhook-secret-value'
-const NOTE = 'Note: passport expiry in intake differs from scan; scan used.'
+const NOTE = "Applicant's maiden name LEVI entered as other surname."
+const WEBHOOK_KEYS = ['applicantName', 'callbackUrl', 'formId', 'jobId', 'jobToken', 'jobUrl', 'task']
+
+function pdfStreams(bytes) {
+  const raw = Buffer.from(bytes).toString('latin1')
+  const parts = []
+  const pattern = /stream\r?\n([\s\S]*?)\r?\nendstream/g
+  for (const match of raw.matchAll(pattern)) {
+    const buf = Buffer.from(match[1], 'latin1')
+    try {
+      parts.push(zlib.inflateSync(buf).toString('latin1'))
+    } catch {
+      parts.push(match[1])
+    }
+  }
+  return parts.join('\n').replace(/<([0-9A-Fa-f]+)>/g, (token, hex) => {
+    if (hex.length % 2) return token
+    return Buffer.from(hex, 'hex').toString('latin1')
+  })
+}
 
 function mockRes() {
   return {
@@ -51,6 +75,7 @@ function envelope() {
         lastNameEnglish: 'Cohen',
         mondayItemId: '1234567890',
         birthCity: 'תל אביב',
+        mondayTranslationFingerprint: 'x'.repeat(5000),
       },
       s3Documents: [{ field: 'passportScan', key: 'abc123/passport.jpg' }],
     },
@@ -76,6 +101,12 @@ function jsonResponse(body, status = 200) {
   }
 }
 
+async function attachmentPdf() {
+  const doc = await PDFDocument.create()
+  doc.addPage()
+  return doc.save()
+}
+
 function baseDeps(overrides = {}) {
   return {
     store: memoryJobStore(),
@@ -87,6 +118,11 @@ function baseDeps(overrides = {}) {
     presignPdf: async () => 'https://files.example/translation.pdf',
     putPdf: async (formId, jobId) => `ds160/translations/${formId}/${jobId}.pdf`,
     getPdf: async () => Buffer.from('%PDF-1.4'),
+    buildPdf: (input) => buildReviewPdf({ ...input, fontBytes: null }),
+    loadDocument: async () => ({ bytes: overrides.attachment, mimeType: 'application/pdf', fileName: 'passport.pdf' }),
+    fetch: async () => jsonResponse({
+      data: { create_update: { id: '1234567890' }, add_file_to_update: { id: '1' } },
+    }),
     ...overrides,
   }
 }
@@ -103,26 +139,17 @@ test('Monday file mutations use the translation contract', () => {
   assert.match(fileUpdateQuery('55'), /add_file_to_update \(update_id: 55, file: \$file\)/)
 })
 
-test('a large intake is sent as a payload URL instead of inline data', () => {
-  const built = buildWebhookBody({
-    jobId: 'job',
-    formId: 'abc123',
-    applicantName: 'Dana Cohen',
-    data: { blob: 'x'.repeat(80) },
-    completeness: { isComplete: true, missingFields: [] },
-    documents: [],
-    callbackUrl: 'https://portal.example/api/ds160/translate/callback',
-    callbackToken: 'cb',
-    payloadUrl: 'https://portal.example/api/ds160/translate/payload?formId=abc123',
-    payloadToken: 'pt',
-  }, { inlineLimit: 120 })
-  assert.equal(built.body.data, undefined)
-  assert.equal(built.body.payloadToken, 'pt')
-  assert.equal(built.payloadSnapshot.formId, 'abc123')
-  assert.equal(built.payloadSnapshot.data.blob.length, 80)
+test('money commas are display-only and Hebrew is shaped for the PDF', () => {
+  assert.equal(displayRow({ label: 'Monthly Income', value: '22000', type: 'money' }).value, '22,000')
+  assert.equal(displayRow({ label: 'Room', value: '22000' }).value, '22000')
+  assert.equal(displayRow({ label: 'Address', value: '', type: 'heading' }).kind, 'heading')
+  assert.equal(displayRow({ label: 'Street Address (Line 1)', value: '' }).kind, 'label')
+  assert.equal(shapePdfText('LEVI'), 'LEVI')
+  assert.notEqual(shapePdfText('לוי'), 'לוי')
+  assert.equal([...shapePdfText('לוי')].reverse().join(''), 'לוי')
 })
 
-test('start is idempotent until force, and logs omit secrets', async () => {
+test('the webhook body is the small v2 contract and a running job is reused', async () => {
   const store = memoryJobStore()
   const posts = []
   const logs = []
@@ -141,32 +168,65 @@ test('start is idempotent until force, and logs omit secrets', async () => {
     assert.equal(second.json.jobId, first.json.jobId)
     assert.equal(posts.length, 1)
 
-    const forced = sent(await postStart(deps, { formId: 'abc123', force: true }))
-    assert.notEqual(forced.json.jobId, first.json.jobId)
-    assert.equal(posts.length, 2)
-
     const body = JSON.parse(posts[0].init.body)
+    assert.deepEqual(Object.keys(body).sort(), WEBHOOK_KEYS)
     assert.equal(body.task, 'translate')
     assert.equal(body.formId, 'abc123')
     assert.equal(body.applicantName, 'Dana Cohen')
-    assert.equal(body.mondayItemId, '1234567890')
-    assert.equal(body.schema, 'ds160_israel_form_v1')
-    assert.equal(body.data.firstNameEnglish, 'Dana')
-    assert.equal(body.data.birthCity, 'תל אביב')
-    assert.equal(body.documents[0].field, 'passportScan')
-    assert.equal(body.documents[0].url, PRESIGN)
     assert.equal(body.callbackUrl, 'https://portal.example/api/ds160/translate/callback')
+    assert.equal(body.jobUrl, `https://portal.example/api/ds160/translate/jobs/${body.jobId}`)
+    assert.equal(body.data, undefined)
+    assert.equal(body.documents, undefined)
+    assert.equal(body.callbackToken, undefined)
+    assert.equal(body.payloadUrl, undefined)
+    assert.ok(JSON.stringify(body).length < 2000)
     assert.equal(posts[0].init.headers.Authorization, `Bearer ${SECRET}`)
 
     const stored = await store.get('abc123')
-    assert.equal(stored.jobId, forced.json.jobId)
-    assert.equal(stored.tokenHash, hashToken(JSON.parse(posts[1].init.body).callbackToken))
-    assert.equal(JSON.stringify(stored).includes(JSON.parse(posts[1].init.body).callbackToken), false)
+    assert.equal(stored.tokenHash, hashToken(body.jobToken))
+    assert.equal(stored.snapshot.data.birthCity, 'תל אביב')
+    assert.equal(stored.snapshot.data.mondayTranslationFingerprint, undefined)
+    assert.equal(stored.snapshot.documents[0].key, 'abc123/passport.jpg')
+    assert.equal(stored.snapshot.documents[0].url, undefined)
+    assert.equal(JSON.stringify(stored).includes(body.jobToken), false)
     assert.equal(JSON.stringify(stored).includes(SECRET), false)
+
+    const jobRes = mockRes()
+    await handleTranslateJob(mockReq({
+      method: 'GET',
+      url: `/api/ds160/translate/jobs/${body.jobId}`,
+      headers: { authorization: `Bearer ${body.jobToken}` },
+    }), jobRes, deps)
+    const jobJson = sent(jobRes).json
+    assert.equal(jobRes.statusCode, 200)
+    assert.equal(jobJson.data.birthCity, 'תל אביב')
+    assert.equal(jobJson.data.mondayTranslationFingerprint, undefined)
+    assert.equal(jobJson.documents[0].url, PRESIGN)
+    assert.equal(jobJson.documents[0].field, 'passportScan')
+    assert.equal(JSON.stringify(jobJson).includes('abc123/passport.jpg'), false)
+
+    const wrong = mockRes()
+    await handleTranslateJob(mockReq({
+      method: 'GET',
+      url: `/api/ds160/translate/jobs/${body.jobId}`,
+      headers: { authorization: 'Bearer nope' },
+    }), wrong, deps)
+    assert.equal(wrong.statusCode, 401)
+
+    const forced = sent(await postStart(deps, { formId: 'abc123', force: true }))
+    assert.notEqual(forced.json.jobId, first.json.jobId)
+    const stale = mockRes()
+    await handleTranslateJob(mockReq({
+      method: 'GET',
+      url: `/api/ds160/translate/jobs/${body.jobId}`,
+      headers: { authorization: `Bearer ${body.jobToken}` },
+    }), stale, deps)
+    assert.equal(stale.statusCode, 410)
+
     const logText = logs.join('\n')
     assert.equal(logText.includes(SECRET), false)
     assert.equal(logText.includes(PRESIGN), false)
-    assert.equal(logText.includes(JSON.parse(posts[1].init.body).callbackToken), false)
+    assert.equal(logText.includes(body.jobToken), false)
   } finally {
     console.info = original
   }
@@ -189,13 +249,27 @@ test('a webhook 5xx is retried once and stored as an error', async () => {
   assert.equal((await store.get('abc123')).status, 'error')
 })
 
+test('openai mode does not call the webhook', async () => {
+  let calls = 0
+  const res = sent(await postStart(baseDeps({
+    env: env({ DS160_TRANSLATE_MODE: 'openai' }),
+    fetch: async () => {
+      calls += 1
+      return jsonResponse({ ok: true })
+    },
+  })))
+  assert.equal(res.status, 200)
+  assert.equal(res.json.mode, 'openai')
+  assert.equal(calls, 0)
+})
+
 test('callback auth rejects a wrong token and a missing job', async () => {
   const store = memoryJobStore()
   await store.put(queuedJob())
   const wrong = mockRes()
   await handleTranslateCallback(mockReq({
     headers: { authorization: 'Bearer nope' },
-    body: { formId: 'abc123', jobId: 'job-1', status: 'validating' },
+    body: { formId: 'abc123', jobId: 'job-1', status: 'processing' },
   }), wrong, baseDeps({ store }))
   assert.equal(wrong.statusCode, 401)
   assert.equal((await store.get('abc123')).status, 'queued')
@@ -203,7 +277,7 @@ test('callback auth rejects a wrong token and a missing job', async () => {
   const missing = mockRes()
   await handleTranslateCallback(mockReq({
     headers: { authorization: 'Bearer token-1' },
-    body: { formId: 'missing', jobId: 'job-1', status: 'validating' },
+    body: { formId: 'missing', jobId: 'missing-job', status: 'processing' },
   }), missing, baseDeps({ store }))
   assert.equal(missing.statusCode, 404)
 })
@@ -215,17 +289,20 @@ test('a stale job id is ignored', async () => {
   const res = mockRes()
   await handleTranslateCallback(mockReq({
     headers: { authorization: 'Bearer token-1' },
-    body: { formId: 'abc123', jobId: 'newer-job', status: 'valid' },
+    body: { formId: 'abc123', jobId: 'newer-job', status: 'valid', reviewText: 'Surname: COHEN' },
   }), res, baseDeps({ store }))
   assert.equal(res.statusCode, 200)
   assert.deepEqual(sent(res).json, { ignored: 'stale job' })
   assert.equal(JSON.stringify(await store.get('abc123')), before)
 })
 
-test('a valid callback stores notes, uploads Monday once, and ignores a duplicate', async () => {
+test('a valid callback stores the review, builds the PDF, and uploads Monday once', async () => {
   const store = memoryJobStore()
   await store.put(queuedJob())
   const fileCalls = []
+  const storedPdfs = []
+  let builds = 0
+  const attachment = await attachmentPdf()
   const fetchImpl = async (url, init) => {
     const target = String(url)
     if (target.endsWith('/v2/file')) {
@@ -239,30 +316,55 @@ test('a valid callback stores notes, uploads Monday once, and ignores a duplicat
     assert.match(parsed.query, /DS-160 translation/)
     return jsonResponse({ data: { create_update: { id: '1234567890' } } })
   }
-  const deps = baseDeps({ store, fetch: fetchImpl })
+  const deps = baseDeps({
+    store,
+    fetch: fetchImpl,
+    attachment,
+    putPdf: async (formId, jobId, bytes) => {
+      storedPdfs.push(bytes)
+      return `ds160/translations/${formId}/${jobId}.pdf`
+    },
+    buildPdf: (input) => {
+      builds += 1
+      assert.equal(JSON.stringify(input).includes(NOTE), false)
+      return buildReviewPdf({ ...input, fontBytes: null })
+    },
+  })
   const first = mockRes()
   await handleTranslateCallback(callbackReq(), first, deps)
   assert.equal(first.statusCode, 200)
   assert.equal(fileCalls.length, 1)
+  assert.equal(builds, 1)
   const saved = await store.get('abc123')
   assert.equal(saved.status, 'valid')
+  assert.equal(saved.reviewText.includes('22000'), true)
+  assert.equal(saved.reviewText.includes('22,000'), false)
+  assert.equal(saved.sections[0].rows[0].value, '22000')
   assert.deepEqual(saved.translatorNotes, [NOTE])
   assert.equal(saved.mondayUpload, 'done')
+  assert.equal(saved.pdfStatus, 'done')
   assert.equal(saved.pdfBase64, undefined)
-  assert.equal(String(saved.translated).includes('15,000'), false)
+
+  const raw = pdfStreams(storedPdfs[0])
+  assert.match(raw, /22,000/)
+  assert.match(raw, /Room 4/)
+  assert.equal(raw.includes(NOTE), false)
+  assert.equal(raw.includes('maiden name'), false)
+  const pdf = await PDFDocument.load(storedPdfs[0])
+  assert.ok(pdf.getPageCount() >= 2)
 
   const duplicate = mockRes()
   await handleTranslateCallback(callbackReq(), duplicate, deps)
   assert.equal(duplicate.statusCode, 200)
   assert.equal(fileCalls.length, 1)
-  assert.equal((await store.get('abc123')).mondayUpload, 'done')
+  assert.equal(builds, 1)
 
   const late = mockRes()
   await handleTranslateCallback(mockReq({
     headers: { authorization: 'Bearer token-1' },
-    body: { formId: 'abc123', jobId: 'job-1', status: 'validating' },
+    body: { formId: 'abc123', jobId: 'job-1', status: 'processing' },
   }), late, deps)
-  assert.equal(sent(late).json.ignored, 'late validating')
+  assert.equal(sent(late).json.ignored, 'late processing')
   assert.equal((await store.get('abc123')).status, 'valid')
 
   const statusRes = mockRes()
@@ -272,19 +374,20 @@ test('a valid callback stores notes, uploads Monday once, and ignores a duplicat
   }), statusRes, deps)
   const view = sent(statusRes).json
   assert.equal(view.status, 'valid')
-  assert.equal(view.translated.includes('COHEN'), true)
+  assert.equal(view.reviewText.includes('COHEN'), true)
   assert.equal(Object.hasOwn(view, 'translatorNotes'), false)
-  assert.equal(JSON.stringify(view).includes('scan used'), false)
+  assert.equal(JSON.stringify(view).includes('LEVI'), false)
   assert.equal(view.mondayUpload, 'done')
   assert.equal(view.pdfUrl, 'https://files.example/translation.pdf')
+  assert.equal(view.pdfStatus, 'done')
 })
 
-test('status reports timeout without overwriting the job', async () => {
+test('a 20 minute timeout is stored as an error and a retry starts a new job', async () => {
   const now = Date.parse('2026-12-16T12:00:00.000Z')
   const store = memoryJobStore()
   await store.put({
     ...queuedJob(),
-    startedAt: new Date(now - (4 * 60 * 1000)).toISOString(),
+    startedAt: new Date(now - JOB_TIMEOUT_MS - 1000).toISOString(),
   })
   const res = mockRes()
   await handleTranslateStatus(mockReq({
@@ -292,23 +395,50 @@ test('status reports timeout without overwriting the job', async () => {
     url: '/api/ds160/translate/status?formId=abc123',
   }), res, baseDeps({ store, now: () => now }))
   assert.equal(sent(res).json.status, 'timeout')
-  assert.equal((await store.get('abc123')).status, 'queued')
+  assert.equal((await store.get('abc123')).status, 'error')
+  assert.equal((await store.get('abc123')).detail, 'timeout')
 
-  const validating = {
+  const posts = []
+  const started = sent(await postStart(baseDeps({
+    store,
+    now: () => now,
+    fetch: async (url, init) => {
+      posts.push(JSON.parse(init.body))
+      return jsonResponse({ ok: true })
+    },
+  })))
+  assert.equal(started.status, 200)
+  assert.notEqual(started.json.jobId, 'job-1')
+  assert.equal(posts.length, 1)
+
+  const legacy = {
     status: 'validating',
-    startedAt: new Date(now - (11 * 60 * 1000)).toISOString(),
+    startedAt: new Date(now - 60 * 1000).toISOString(),
   }
-  assert.equal(displayedStatus(validating, now), 'timeout')
-  assert.equal(displayedStatus({ status: 'validating', startedAt: new Date(now - (5 * 60 * 1000)).toISOString() }, now), 'validating')
+  assert.equal(displayedStatus(legacy, now), 'timeout')
   const hidden = clientJobView({
     ...queuedJob(),
     status: 'valid',
     translatorNotes: [NOTE],
-    translated: 'Surname: COHEN',
+    reviewText: 'Surname: COHEN',
     warnings: [],
   }, now)
   assert.equal(Object.hasOwn(hidden, 'translatorNotes'), false)
   assert.equal(JSON.stringify(hidden).includes(NOTE), false)
+})
+
+test('a valid callback may arrive after a timeout', async () => {
+  const store = memoryJobStore()
+  await store.put({ ...queuedJob(), status: 'error', detail: 'timeout' })
+  const res = mockRes()
+  await handleTranslateCallback(callbackReq(), res, baseDeps({
+    store,
+    buildPdf: async () => Buffer.from('%PDF-1.4'),
+    loadDocument: async () => null,
+  }))
+  assert.equal(res.statusCode, 200)
+  assert.equal((await store.get('abc123')).status, 'valid')
+  assert.equal((await store.get('abc123')).reviewText.includes('COHEN'), true)
 })
 
 test('Monday retry reads the stored PDF and uploads once', async () => {
@@ -317,8 +447,9 @@ test('Monday retry reads the stored PDF and uploads once', async () => {
     ...queuedJob(),
     status: 'valid',
     pdfKey: 'ds160/translations/abc123/job-1.pdf',
-    fileName: 'DS160_Translation_Dana_Cohen_abc123.pdf',
-    translated: 'Surname: COHEN',
+    pdfStatus: 'done',
+    fileName: 'DS160_Translation_DanaCohenabc123.pdf',
+    reviewText: 'Surname: COHEN',
     mondayUpload: 'failed',
     mondayUploadError: 'Monday HTTP 500',
     translatorNotes: [],
@@ -353,6 +484,13 @@ function queuedJob() {
     status: 'queued',
     startedAt: '2026-12-16T11:59:00.000Z',
     mondayItemId: '1234567890',
+    applicantName: 'Dana Cohen',
+    fileName: 'DS160_Translation_DanaCohenabc123.pdf',
+    snapshot: {
+      data: { firstNameEnglish: 'Dana', lastNameEnglish: 'Cohen' },
+      documents: [{ field: 'passportScan', key: 'abc123/passport.jpg', fileName: 'passport.jpg', mimeType: 'image/jpeg' }],
+      completeness: { isComplete: false, missingFields: [] },
+    },
   }
 }
 
@@ -363,12 +501,17 @@ function callbackReq() {
       formId: 'abc123',
       jobId: 'job-1',
       status: 'valid',
-      mondayItemId: '1234567890',
-      fileName: 'DS160_Translation_Dana_Cohen_abc123.pdf',
-      mimeType: 'application/pdf',
-      pdfBase64: Buffer.from('%PDF-1.4\n').toString('base64'),
-      translated: 'Surname: COHEN\nMonthly Salary: 15000\n\n━━━ DS160_ANSWER_SHEET ━━━\n{}',
-      answerSheet: { schema: 'ds160_review_sheet_v1', formId: 'abc123' },
+      sentAt: '2026-12-16T20:40:00+02:00',
+      sections: [
+        {
+          title: 'WORK / EDUCATION / TRAINING',
+          rows: [
+            { label: 'Monthly Income in Local Currency (if employed)', value: '22000', type: 'money' },
+            { label: 'Room', value: 'Room 4' },
+          ],
+        },
+      ],
+      reviewText: '# DS160_FORM_ID: abc123\nSurname: COHEN\nMonthly Income: 22000\n',
       warnings: [{ field: 'passportExpirationDate', label: 'תוקף', severity: 'warning', message: 'קצר' }],
       translatorNotes: [NOTE],
     },

@@ -44,6 +44,7 @@ export default function TranslateJobPanel({
   warnings,
   detail,
   pdfUrl,
+  pdfStatus,
   mondayUpload,
   mondayUploadError,
   busy,
@@ -114,6 +115,9 @@ export default function TranslateJobPanel({
                 נסו שוב להעלות ל-Monday
               </button>
             )}
+            {pdfStatus === 'pending' && !pdfUrl ? (
+              <span className="text-sm text-slate-500">מכינים את ה-PDF…</span>
+            ) : null}
             {pdfUrl ? (
               <a
                 href={pdfUrl}

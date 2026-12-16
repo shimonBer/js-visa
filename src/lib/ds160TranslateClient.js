@@ -48,5 +48,11 @@ export async function retryDs160MondayUpload(formId, fetchImpl = globalThis.fetc
 }
 
 export function translationJobIsRunning(status) {
-  return status === 'queued' || status === 'validating'
+  return status === 'queued' || status === 'processing'
+}
+
+export function translationJobNeedsPoll(status) {
+  if (!status || typeof status !== 'object') return translationJobIsRunning(status)
+  if (translationJobIsRunning(status.status)) return true
+  return status.status === 'valid' && status.pdfStatus === 'pending'
 }

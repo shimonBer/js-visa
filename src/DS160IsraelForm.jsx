@@ -27,6 +27,7 @@ import {
   retryDs160MondayUpload,
   startDs160Translation,
   translationJobIsRunning,
+  translationJobNeedsPoll,
 } from './lib/ds160TranslateClient.js'
 import TranslateJobPanel from './TranslateJobPanel.jsx'
 import {
@@ -1821,6 +1822,7 @@ export default function DS160IsraelForm({
     jobId: '',
     pdfUrl: '',
     fileName: '',
+    pdfStatus: '',
     mondayUpload: '',
     mondayUploadError: '',
     detail: '',
@@ -3611,7 +3613,7 @@ export default function DS160IsraelForm({
 
   async function rememberRoutineTranslation(status) {
     const jobId = String(status?.jobId || '')
-    const translated = String(status?.translated || '').trim()
+    const translated = String(status?.reviewText || '').trim()
     if (!jobId || !translated || rememberedTranslateJobRef.current === jobId) return
     rememberedTranslateJobRef.current = jobId
     const values = getValues()
@@ -3655,7 +3657,7 @@ export default function DS160IsraelForm({
     if (status.status === 'valid') {
       setTranslateUi({
         open: true,
-        text: String(status.translated || ''),
+        text: String(status.reviewText || ''),
         loading: false,
         error: '',
         attachmentLabels: [],
@@ -3666,6 +3668,7 @@ export default function DS160IsraelForm({
         jobId: status.jobId || '',
         pdfUrl: status.pdfUrl || '',
         fileName: status.fileName || '',
+        pdfStatus: status.pdfStatus || '',
         mondayUpload: status.mondayUpload || '',
         mondayUploadError: status.mondayUploadError || '',
         detail: '',
@@ -3707,7 +3710,7 @@ export default function DS160IsraelForm({
       try {
         const status = await fetchDs160TranslationStatus(formId)
         applyRemoteTranslation(status)
-        if (!translationJobIsRunning(status?.status)) stopTranslatePoll()
+        if (!translationJobNeedsPoll(status)) stopTranslatePoll()
       } catch {
         /* a missed poll should not abandon the job */
       }
@@ -3801,6 +3804,7 @@ export default function DS160IsraelForm({
         jobId: '',
         pdfUrl: '',
         fileName: '',
+        pdfStatus: '',
         mondayUpload: '',
         mondayUploadError: '',
         detail: '',
@@ -3809,7 +3813,7 @@ export default function DS160IsraelForm({
       const formKey = formUUIDRef.current || storageFormId
       void fetchDs160TranslationStatus(formKey)
         .then((status) => {
-          if (status?.status !== 'valid' || String(status.translated || '') !== cached.translated) return
+          if (status?.status !== 'valid' || String(status.reviewText || '') !== cached.translated) return
           setTranslateUi((state) => (
             state.reused && state.text === cached.translated
               ? {
@@ -3817,6 +3821,7 @@ export default function DS160IsraelForm({
                 phase: 'valid',
                 pdfUrl: status.pdfUrl || '',
                 fileName: status.fileName || '',
+                pdfStatus: status.pdfStatus || '',
                 warnings: Array.isArray(status.warnings) ? status.warnings : [],
                 mondayUpload: status.mondayUpload || '',
                 mondayUploadError: status.mondayUploadError || '',
@@ -3922,6 +3927,7 @@ export default function DS160IsraelForm({
           jobId: '',
           pdfUrl: '',
           fileName: '',
+          pdfStatus: '',
           mondayUpload: '',
           mondayUploadError: '',
           detail: '',
@@ -4329,7 +4335,7 @@ export default function DS160IsraelForm({
     let cancelled = false
     fetchDs160TranslationStatus(formId)
       .then((status) => {
-        if (cancelled || !translationJobIsRunning(status?.status)) return
+        if (cancelled || !translationJobNeedsPoll(status)) return
         translatePollApiRef.current.apply(status)
         translatePollApiRef.current.start(formId)
       })
@@ -7147,6 +7153,7 @@ export default function DS160IsraelForm({
                 warnings={translateUi.warnings}
                 detail={translateUi.detail || translateUi.error}
                 pdfUrl={translateUi.pdfUrl}
+                pdfStatus={translateUi.pdfStatus}
                 mondayUpload={translateUi.mondayUpload}
                 mondayUploadError={translateUi.mondayUploadError}
                 busy={translateUi.loading}
@@ -7361,6 +7368,7 @@ export default function DS160IsraelForm({
                 warnings={translateUi.warnings}
                 detail={translateUi.detail || translateUi.error}
                 pdfUrl={translateUi.pdfUrl}
+                pdfStatus={translateUi.pdfStatus}
                 mondayUpload={translateUi.mondayUpload}
                 mondayUploadError={translateUi.mondayUploadError}
                 busy={translateUi.loading}
