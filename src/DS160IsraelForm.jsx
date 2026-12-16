@@ -4123,8 +4123,8 @@ export default function DS160IsraelForm({
 
       <div ref={formBarRef} data-form-sticky className="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">
         <div className="flex flex-col gap-2 px-3 py-2">
-          <div dir="ltr" className="flex items-center gap-3 overflow-x-auto">
-            <div className="flex shrink-0 gap-2">
+          <div dir="ltr" className="flex min-h-[4.75rem] items-center gap-3 overflow-x-auto">
+            <div className="flex shrink-0 gap-3">
               <button
                 type="button"
                 onClick={() => void onSaveDraft()}
@@ -4138,7 +4138,7 @@ export default function DS160IsraelForm({
                     ? 'יש למלא שם פרטי ושם משפחה כדי לשמור'
                     : undefined
                 }
-                className="rounded-lg border border-brand px-3 py-1.5 text-xs font-semibold text-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
+                className="rounded-lg border border-brand px-[1.125rem] py-[0.5625rem] text-lg font-semibold leading-none text-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {guestMode ? 'שמירה' : 'שמור טיוטה'}
               </button>
@@ -4148,7 +4148,7 @@ export default function DS160IsraelForm({
                   onClick={() => { void submitGuestForm() }}
                   disabled={asyncFlow.phase === 'working' || !guestCanSubmit}
                   title={guestCanSubmit ? undefined : 'אפשר לשלוח רק אחרי שכל שדות החובה מלאים'}
-                  className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
+                  className="rounded-lg bg-brand px-[1.125rem] py-[0.5625rem] text-lg font-semibold leading-none text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   שליחה
                 </button>
@@ -4157,7 +4157,7 @@ export default function DS160IsraelForm({
                   type="button"
                   onClick={() => handleSubmitForAutofill()}
                   disabled={asyncFlow.phase === 'working' || translateUi.loading}
-                  className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
+                  className="rounded-lg bg-brand px-[1.125rem] py-[0.5625rem] text-lg font-semibold leading-none text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {translateUi.loading ? 'מתרגם…' : 'המשך לתרגום'}
                 </button>
@@ -4166,7 +4166,7 @@ export default function DS160IsraelForm({
                 <button
                   type="button"
                   onClick={() => { void onExitToHome() }}
-                  className="rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-paper"
+                  className="rounded-lg border border-line bg-white px-[1.125rem] py-[0.5625rem] text-lg font-semibold leading-none text-slate-700 hover:bg-paper"
                 >
                   לרשימה
                 </button>
@@ -4186,7 +4186,7 @@ export default function DS160IsraelForm({
             )}
             {guestMode && <div className="min-w-0 flex-1" />}
             <div className="min-w-0 shrink-0">
-              <h1 dir="rtl" className="max-w-[16rem] truncate text-base font-semibold text-ink">{guestMode ? (applicantName === 'בקשה חדשה' ? 'השאלון שלי' : applicantName) : applicantName}</h1>
+              <h1 dir="rtl" className="max-w-[24rem] truncate text-2xl font-semibold text-ink">{guestMode ? (applicantName === 'בקשה חדשה' ? 'השאלון שלי' : applicantName) : applicantName}</h1>
               {!guestMode && linkedToParent && (
                 <p dir="rtl" className="mt-0.5 max-w-[16rem] truncate text-[11px] font-semibold text-indigo-900">
                   מקושר אל {parentLinkName || 'טופס אחר'}

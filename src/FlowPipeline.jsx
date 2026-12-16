@@ -44,7 +44,7 @@ function RerunIcon() {
 
 function StepMark({ index, state, working, size = 'md' }) {
   const base = size === 'sm'
-    ? 'relative z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold'
+    ? 'relative z-10 flex h-[1.875rem] w-[1.875rem] shrink-0 items-center justify-center rounded-full text-[15px] font-semibold'
     : 'relative z-10 flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold'
   if (state === 'done') {
     return <span className={`${base} bg-brand text-white`}>✓</span>
@@ -81,7 +81,7 @@ export default function FlowPipeline({
   if (variant === 'header') {
     return (
       <div data-flow-pipeline="header" className="min-w-0">
-        <ol dir="rtl" className="flex items-center gap-2" aria-label="שלבי הבקשה">
+        <ol dir="rtl" className="flex items-center gap-3" aria-label="שלבי הבקשה">
           {flow.stages.map((stage, index) => (
             <li
               key={stage.id}
@@ -92,13 +92,13 @@ export default function FlowPipeline({
               title={`${stage.title}: ${STATE_LABEL[stage.state]}`}
             >
               <StepMark index={index + 1} state={stage.state} working={isWorking(stage, liveIds)} size="sm" />
-              <span className={`truncate text-[11px] font-semibold leading-none ${
+              <span className={`truncate text-base font-semibold leading-none ${
                 stage.state === 'upcoming' || stage.state === 'disabled' ? 'text-slate-400' : 'text-ink'
               }`}>
                 {stage.id === 'monday'
                   ? (
                     <span dir="ltr" className={`inline-flex items-center gap-1 ${stage.state === 'upcoming' ? 'opacity-40' : ''}`}>
-                      <MondayLogo size={12} />
+                      <MondayLogo size={18} />
                       <span>Monday</span>
                     </span>
                   )
@@ -113,7 +113,7 @@ export default function FlowPipeline({
                   aria-label="הרץ מחדש"
                   disabled={rerunning}
                   onClick={() => onRerunStage(stage.id)}
-                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-ink disabled:opacity-40"
+                  className="flex h-[1.875rem] w-[1.875rem] shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-ink disabled:opacity-40"
                 >
                   <RerunIcon />
                 </button>
