@@ -9,6 +9,18 @@ async function readJson(res) {
   }
 }
 
+/** The OpenAI rollback still rewrites intake in the browser. The bot does that itself. */
+export function translatorRewritesIntake(mode) {
+  return mode === 'openai'
+}
+
+export async function fetchDs160TranslateMode(fetchImpl = globalThis.fetch) {
+  const res = await fetchImpl('/api/ds160/translate/mode', { headers: authHeaders() })
+  const json = await readJson(res)
+  if (!res.ok) throw new Error(json.error || `Translate mode failed (${res.status})`)
+  return json.mode === 'openai' ? 'openai' : 'routine'
+}
+
 export async function startDs160Translation({ formId, force = false } = {}, fetchImpl = globalThis.fetch) {
   const res = await fetchImpl('/api/ds160/translate/start', {
     method: 'POST',

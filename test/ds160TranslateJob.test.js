@@ -9,6 +9,7 @@ import {
   handleMondayRetry,
   handleTranslateCallback,
   handleTranslateJob,
+  handleTranslateMode,
   handleTranslateStart,
   handleTranslateStatus,
   memoryJobStore,
@@ -247,6 +248,23 @@ test('a webhook 5xx is retried once and stored as an error', async () => {
   assert.equal(res.status, 502)
   assert.equal(res.json.detail, 'webhook 502')
   assert.equal((await store.get('abc123')).status, 'error')
+})
+
+test('translate mode is public and follows DS160_TRANSLATE_MODE', async () => {
+  const openai = mockRes()
+  await handleTranslateMode({ method: 'GET' }, openai, baseDeps({
+    env: env({ DS160_TRANSLATE_MODE: 'openai' }),
+  }))
+  assert.equal(sent(openai).status, 200)
+  assert.equal(sent(openai).json.mode, 'openai')
+
+  const routine = mockRes()
+  await handleTranslateMode({ method: 'GET' }, routine, baseDeps())
+  assert.equal(sent(routine).json.mode, 'routine')
+
+  const rejected = mockRes()
+  await handleTranslateMode({ method: 'POST' }, rejected, baseDeps())
+  assert.equal(sent(rejected).status, 405)
 })
 
 test('openai mode does not call the webhook', async () => {

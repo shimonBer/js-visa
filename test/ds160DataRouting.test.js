@@ -252,8 +252,10 @@ test('IDF / military service implies specialized skills firearms training', () =
   const civilian = normalizeDs160SourceData({
     servedInMilitary: 'no',
     hasSpecializedSkills: 'no',
+    specializedSkillsDescription: 'FIREARMS - MILITARY TRAINING',
   })
   assert.equal(civilian.hasSpecializedSkills, 'no')
+  assert.equal(civilian.specializedSkillsDescription, '')
 
   const custom = normalizeDs160SourceData({
     servedInMilitary: 'yes',

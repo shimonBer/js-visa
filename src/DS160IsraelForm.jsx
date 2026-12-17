@@ -23,12 +23,14 @@ import { extractUsVisaDatesFromFile } from './lib/usVisaOcr.js'
 import { fetchI94TravelHistory } from './lib/i94Lookup.js'
 import { translateFormToEnglish } from './lib/translateForm.js'
 import {
+  fetchDs160TranslateMode,
   fetchDs160TranslationStatus,
   retryDs160MondayUpload,
   startDs160Translation,
   translationJobIsRunning,
   translationJobNeedsPoll,
   translationReviewShouldOpen,
+  translatorRewritesIntake,
 } from './lib/ds160TranslateClient.js'
 import TranslateJobPanel from './TranslateJobPanel.jsx'
 import {
@@ -785,6 +787,7 @@ function AccommodationBlock({
   excludePathname,
   excludeFormId,
   onStreetBlur,
+  fillHotelsStreet,
 }) {
   function handleCityPreset(e) {
     const val = e.target.value
@@ -792,13 +795,13 @@ function AccommodationBlock({
     if (val === '__MANUAL__') {
       setValue('accommodationCity', '', { shouldDirty: true })
       setValue('accommodationState', '', { shouldDirty: true })
-      setValue('accommodationStreet1', 'Hotels', { shouldDirty: true })
+      if (fillHotelsStreet) setValue('accommodationStreet1', 'Hotels', { shouldDirty: true })
     } else if (val) {
       const preset = CITY_PRESETS.find((p) => p.city === val)
       if (preset) {
         setValue('accommodationCity', preset.city, { shouldDirty: true })
         setValue('accommodationState', preset.state, { shouldDirty: true })
-        setValue('accommodationStreet1', 'Hotels', { shouldDirty: true })
+        if (fillHotelsStreet) setValue('accommodationStreet1', 'Hotels', { shouldDirty: true })
       }
     }
   }
@@ -1303,7 +1306,7 @@ export default function DS160IsraelForm({
       motherInUS: 'no',
       hasOrganizations: 'no',
       hasSpecializedSkills: 'no',
-      specializedSkillsDescription: 'FIREARMS - MILITARY TRAINING',
+      specializedSkillsDescription: '',
       organizations: [],
       // legacy kept for backward compat
       visaRefused: 'no',
@@ -1650,6 +1653,9 @@ export default function DS160IsraelForm({
     [formId],
   )
   const [asyncFlow, setAsyncFlow] = useState({ phase: 'idle', message: '' })
+  const [intakeTranslateMode, setIntakeTranslateMode] = useState('')
+  const intakeTranslateModeRef = useRef('')
+  const rewriteIntakeInBrowser = translatorRewritesIntake(intakeTranslateMode)
   const [submittedPdfs, setSubmittedPdfs] = useState(
     () => submittedPdfsFromDocuments(initialBlob?.s3Documents, formUUID || ''),
   )
@@ -1704,6 +1710,29 @@ export default function DS160IsraelForm({
     if (at) i94StatusAtRef.current = String(at)
     setI94RunStatus(status)
     setI94RunDetail(status === 'finished_failure' ? String(detail || '') : '')
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    fetchDs160TranslateMode()
+      .then((mode) => {
+        if (cancelled) return
+        intakeTranslateModeRef.current = mode
+        setIntakeTranslateMode(mode)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  async function currentTranslateMode() {
+    const known = intakeTranslateModeRef.current
+    if (known === 'openai' || known === 'routine') return known
+    const mode = await fetchDs160TranslateMode()
+    intakeTranslateModeRef.current = mode
+    setIntakeTranslateMode(mode)
+    return mode
   }
 
   useEffect(() => {
@@ -3077,7 +3106,6 @@ export default function DS160IsraelForm({
       req('departureDateUS')
       req('arrivalCity')
       req('departureCity')
-      req('accommodationStreet1')
       req('accommodationCity')
       const locs = values.locationsToVisit || []
       if (!locs.length || locs.every((l) => !String(l?.location || '').trim())) {
@@ -3086,8 +3114,10 @@ export default function DS160IsraelForm({
     } else {
       req('plannedStayValue')
       req('plannedStayUnit')
-      req('accommodationStreet1')
       req('accommodationCity')
+    }
+    if (values.hasExactAccommodationAddress !== 'no' || translatorRewritesIntake(intakeTranslateModeRef.current)) {
+      req('accommodationStreet1')
     }
     req('tripPayerType')
     const ptype = values.tripPayerType
@@ -3548,8 +3578,18 @@ export default function DS160IsraelForm({
     setValue('accommodationStreet1', 'Hotels', { shouldDirty: true })
   }
 
-  function handleSubmitForAutofill() {
-    ensureCityOnlyHotelStreet()
+  async function handleSubmitForAutofill() {
+    try {
+      await currentTranslateMode()
+    } catch (e) {
+      setTranslateUi((state) => ({
+        ...state,
+        loading: false,
+        error: e?.message || 'לא ניתן לדעת את מצב התרגום',
+      }))
+      return
+    }
+    if (translatorRewritesIntake(intakeTranslateModeRef.current)) ensureCityOnlyHotelStreet()
     const missing = validateForTranslation(getValues())
     if (missing.size > 0) {
       setTranslationErrors(missing)
@@ -3806,8 +3846,22 @@ export default function DS160IsraelForm({
   }
 
   async function handleTranslateToEnglish({ withSave = false, force = false } = {}) {
-    ensureCityOnlyHotelStreet()
-    repairPackedUsAddresses()
+    let mode
+    try {
+      mode = await currentTranslateMode()
+    } catch (e) {
+      setTranslateUi((state) => ({
+        ...state,
+        loading: false,
+        error: e?.message || 'לא ניתן לדעת את מצב התרגום',
+      }))
+      return
+    }
+    const rewriteIntake = translatorRewritesIntake(mode)
+    if (rewriteIntake) {
+      ensureCityOnlyHotelStreet()
+      repairPackedUsAddresses()
+    }
     if (ocrReview) {
       setTranslateUi((state) => ({
         ...state,
@@ -3817,17 +3871,19 @@ export default function DS160IsraelForm({
       return
     }
     const values = getValues()
-    const hasContactPerson =
-      String(values.contactSurnames ?? '').trim() &&
-      String(values.contactGivenNames ?? '').trim()
-    const hasContactOrganization = String(values.contactOrganization ?? '').trim()
-    if (hasContactOrganization && !hasContactPerson) {
-      setValue('contactNameDoNotKnow', true)
-      setValue('contactSurnames', '')
-      setValue('contactGivenNames', '')
-    } else if (hasContactPerson && !hasContactOrganization) {
-      setValue('contactOrganizationDoNotKnow', true)
-      setValue('contactOrganization', '')
+    if (rewriteIntake) {
+      const hasContactPerson =
+        String(values.contactSurnames ?? '').trim() &&
+        String(values.contactGivenNames ?? '').trim()
+      const hasContactOrganization = String(values.contactOrganization ?? '').trim()
+      if (hasContactOrganization && !hasContactPerson) {
+        setValue('contactNameDoNotKnow', true)
+        setValue('contactSurnames', '')
+        setValue('contactGivenNames', '')
+      } else if (hasContactPerson && !hasContactOrganization) {
+        setValue('contactOrganizationDoNotKnow', true)
+        setValue('contactOrganization', '')
+      }
     }
     const missing = validateForTranslation(getValues())
     if (missing.size > 0) {
@@ -4202,6 +4258,7 @@ export default function DS160IsraelForm({
   }
 
   useEffect(() => {
+    if (!translatorRewritesIntake(intakeTranslateMode)) return
     if (w.hasUSContact !== 'no') return
     setValue('contactSurnames', '')
     setValue('contactGivenNames', '')
@@ -4218,7 +4275,7 @@ export default function DS160IsraelForm({
     setValue('contactPhone', '0000000000')
     setValue('contactEmail', '')
     setValue('contactEmailDoesNotApply', true)
-  }, [w.hasUSContact, w.accommodationCity, w.accommodationState, setValue])
+  }, [intakeTranslateMode, w.hasUSContact, w.accommodationCity, w.accommodationState, setValue])
 
   const felonyAnswerRef = useRef(undefined)
   useEffect(() => {
@@ -5383,7 +5440,8 @@ export default function DS160IsraelForm({
                     cityPreset={w.accommodationCityPreset}
                     excludePathname={loadedBlobKeyRef.current}
                     excludeFormId={formUUIDRef.current || storageFormId}
-                    onStreetBlur={() => repairPackedUsAddress('stay')}
+                    onStreetBlur={rewriteIntakeInBrowser ? () => repairPackedUsAddress('stay') : undefined}
+                    fillHotelsStreet={rewriteIntakeInBrowser}
                   />
                 </div>
               )}
@@ -5427,7 +5485,8 @@ export default function DS160IsraelForm({
                     cityPreset={w.accommodationCityPreset}
                     excludePathname={loadedBlobKeyRef.current}
                     excludeFormId={formUUIDRef.current || storageFormId}
-                    onStreetBlur={() => repairPackedUsAddress('stay')}
+                    onStreetBlur={rewriteIntakeInBrowser ? () => repairPackedUsAddress('stay') : undefined}
+                    fillHotelsStreet={rewriteIntakeInBrowser}
                   />
                 </div>
               )}
@@ -5982,7 +6041,7 @@ export default function DS160IsraelForm({
                 <div className="bg-white rounded border border-gray-200 p-4 space-y-3">
                   <p className="font-semibold text-gray-700 text-sm">כתובת וטלפון של איש הקשר</p>
                   <div className="grid grid-cols-1 gap-3">
-                    <FormInput register={register} getFieldError={getFieldError} label="כתובת רחוב — שורה 1" name="contactStreet" hint="לדוגמה: 123 Main St" onBlur={() => repairPackedUsAddress('contact')} />
+                    <FormInput register={register} getFieldError={getFieldError} label="כתובת רחוב — שורה 1" name="contactStreet" hint="לדוגמה: 123 Main St" onBlur={rewriteIntakeInBrowser ? () => repairPackedUsAddress('contact') : undefined} />
                     <FormInput register={register} getFieldError={getFieldError} label="כתובת רחוב — שורה 2" name="contactStreet2" optional />
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       <FormInput register={register} getFieldError={getFieldError} label="עיר" name="contactCity" hint="לדוגמה: Miami" />
@@ -6016,7 +6075,7 @@ export default function DS160IsraelForm({
                 <p className="text-sm text-gray-600">
                   פרטי המלון ימולאו אוטומטית לפי העיר והמדינה שהוזנו בתכנון הנסיעה.
                 </p>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {rewriteIntakeInBrowser && <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {[
                     ['שם ארגון', 'contactOrganization'],
                     ['כתובת רחוב — שורה 1', 'contactStreet'],
@@ -6038,7 +6097,7 @@ export default function DS160IsraelForm({
                       )}
                     </div>
                   ))}
-                </div>
+                </div>}
               </div>
             )}
           </section>
