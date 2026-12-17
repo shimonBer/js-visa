@@ -1196,6 +1196,12 @@ const COUNTRY_CODES = [
   { code: '64', flag: '🇳🇿', name: 'New Zealand' },
 ]
 
+function translationReviewBlocksProgress(state) {
+  const phase = state?.phase
+  if (phase === 'invalid' || phase === 'error' || phase === 'timeout') return true
+  return (state?.issues || []).some((issue) => issue?.severity !== 'warning')
+}
+
 function i94InputReady(fields) {
   if (!fields || typeof fields !== 'object') return false
   const pad = (n) => String(n ?? '').trim().padStart(2, '0')
@@ -1860,6 +1866,7 @@ export default function DS160IsraelForm({
   const translatePollRef = useRef(0)
   const translateDismissedRef = useRef(false)
   const mondayAfterApprovalRef = useRef(false)
+  const officialFillSentRef = useRef(false)
   const mondayUploadFlightRef = useRef(false)
   const rememberedTranslateJobRef = useRef('')
   const translatePollApiRef = useRef({ apply: () => {}, start: () => {}, stop: () => {} })
@@ -3441,6 +3448,7 @@ export default function DS160IsraelForm({
       message: 'נשלח למילוי אוטומטי. הקבצים יופיעו כאן כש-Grok יסיים.',
     })
     if (translateUi.phase === 'valid') {
+      officialFillSentRef.current = true
       void requestTranslationMondayUpload(formKey)
     } else if (pdf) {
       uploadTranslationToMonday(pdf).catch(() => {})
@@ -3563,6 +3571,8 @@ export default function DS160IsraelForm({
       }
       const saved = await setApplicantStatus(formKey, 'submitted_for_autofill', { restart: true })
       applyApplicantStatus(saved.fillStatus || 'submitted_for_autofill', saved.fillStatusAt)
+      officialFillSentRef.current = true
+      void requestTranslationMondayUpload(formKey)
       setAsyncFlow({ phase: 'idle', message: 'נשלח שוב למילוי אוטומטי.' })
     } catch (e) {
       setAsyncFlow({ phase: 'error', message: e?.message || 'ההרצה מחדש נכשלה.' })
@@ -3720,8 +3730,8 @@ export default function DS160IsraelForm({
         pdfUrl: status.pdfUrl || '',
         fileName: status.fileName || '',
         pdfStatus: status.pdfStatus || '',
-        mondayUpload: status.mondayUpload || state.mondayUpload || '',
-        mondayUploadError: status.mondayUploadError || '',
+        mondayUpload: officialFillSentRef.current ? (status.mondayUpload || state.mondayUpload || '') : '',
+        mondayUploadError: officialFillSentRef.current ? (status.mondayUploadError || '') : '',
         detail: '',
       }))
       void rememberRoutineTranslation(status)
@@ -3763,6 +3773,7 @@ export default function DS160IsraelForm({
         applyRemoteTranslation(status)
         const mondayWaiting = status.mondayUpload === 'pending' || !status.mondayUpload
         if (
+          officialFillSentRef.current &&
           mondayAfterApprovalRef.current &&
           status.status === 'valid' &&
           status.pdfStatus === 'done' &&
@@ -3940,8 +3951,8 @@ export default function DS160IsraelForm({
                 fileName: status.fileName || '',
                 pdfStatus: status.pdfStatus || '',
                 warnings: Array.isArray(status.warnings) ? status.warnings : [],
-                mondayUpload: status.mondayUpload || '',
-                mondayUploadError: status.mondayUploadError || '',
+                mondayUpload: officialFillSentRef.current ? (status.mondayUpload || '') : '',
+                mondayUploadError: officialFillSentRef.current ? (status.mondayUploadError || '') : '',
                 jobId: status.jobId || '',
               }
               : state
@@ -4313,7 +4324,10 @@ export default function DS160IsraelForm({
   }
 
   function renderTranslatedText(text) {
-    const normalized = text.replace(/\n{3,}/g, '\n\n')
+    const normalized = String(text || '')
+      .replace(/^#\s*DS160_FORM_ID\b.*(?:\r?\n)?/gim, '')
+      .replace(/^\n+/, '')
+      .replace(/\n{3,}/g, '\n\n')
     const lines = normalized.split('\n')
     const HIGHLIGHT_PATTERNS = [
       /hold or have you held another nationality\?.*YES/i,
@@ -4454,7 +4468,6 @@ export default function DS160IsraelForm({
     fetchDs160TranslationStatus(formId)
       .then((status) => {
         if (cancelled) return
-        if (status?.mondayUpload === 'pending') mondayAfterApprovalRef.current = true
         if (!translationJobNeedsPoll(status)) return
         translatePollApiRef.current.apply(status, { reveal: translationReviewShouldOpen(status) })
         translatePollApiRef.current.start(formId)
@@ -7458,30 +7471,35 @@ export default function DS160IsraelForm({
                     <p className={`mt-1 text-xs ${grokFillFailed ? 'text-red-700' : 'text-emerald-700'}`}>{grokFillNote}</p>
                   ) : null}
                 </div>
-                <div className="flex shrink-0 gap-2">
-                  <button
-                    type="button"
-                    disabled={grokFillBusy || translateUi.phase === 'running'}
-                    className="rounded-lg border border-line px-3 py-1.5 text-sm text-slate-700 hover:bg-paper disabled:opacity-50"
-                    onClick={() => {
-                      translateDismissedRef.current = true
-                      resetMondayUi()
-                      setGrokFillNote('')
-                      setGrokFillFailed(false)
-                      setTranslateUi((state) => ({ ...state, open: false }))
-                    }}
-                  >
-                    חזרה לעריכה
-                  </button>
-                  <button
-                    type="button"
-                    disabled={grokFillBusy || !translateUi.text || translateUi.phase === 'running' || translateUi.phase === 'invalid'}
-                    className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
-                    onClick={() => { void handlePreviewSubmit() }}
-                  >
-                    {grokFillBusy ? 'שולח…' : 'אשר ושלח למילוי הרשמי'}
-                  </button>
-                </div>
+                {translateUi.phase !== 'running' && (
+                  <div className="flex shrink-0 gap-2">
+                    {translationReviewBlocksProgress(translateUi) ? (
+                      <button
+                        type="button"
+                        className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark"
+                        onClick={() => {
+                          translateDismissedRef.current = true
+                          resetMondayUi()
+                          setGrokFillNote('')
+                          setGrokFillFailed(false)
+                          setTranslateUi((state) => ({ ...state, open: false }))
+                        }}
+                      >
+                        חזרה לעריכה
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark"
+                        onClick={() => {
+                          document.getElementById('translation-review-text')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                        }}
+                      >
+                        המשך לתרגום
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
               <FlowPipeline record={flowRecord} hasTranslation focus="translation-review" />
             </div>
@@ -7493,12 +7511,13 @@ export default function DS160IsraelForm({
                 detail={translateUi.detail || translateUi.error}
                 pdfUrl={translateUi.pdfUrl}
                 pdfStatus={translateUi.pdfStatus}
-                mondayUpload={translateUi.mondayUpload}
-                mondayUploadError={translateUi.mondayUploadError}
+                mondayUpload=""
+                mondayUploadError=""
                 busy={translateUi.loading}
                 onRetry={() => { void handleTranslateToEnglish({ withSave: true, force: true }) }}
                 onJumpToField={jumpToTranslateIssue}
                 onRetryMonday={() => { void retryTranslationMonday() }}
+                hideActions
               />
             ) : (
               <>
@@ -7509,12 +7528,13 @@ export default function DS160IsraelForm({
                     warnings={translateUi.warnings}
                     detail=""
                     pdfUrl={translateUi.pdfUrl}
-                    mondayUpload={translateUi.mondayUpload}
-                    mondayUploadError={translateUi.mondayUploadError}
+                    mondayUpload=""
+                    mondayUploadError=""
                     busy={translateUi.loading}
                     onRetry={() => { void handleTranslateToEnglish({ withSave: true, force: true }) }}
                     onJumpToField={jumpToTranslateIssue}
                     onRetryMonday={() => { void retryTranslationMonday() }}
+                    hideActions
                   />
                 )}
                 {translateUi.attachmentLabels?.length > 0 && (
@@ -7522,7 +7542,7 @@ export default function DS160IsraelForm({
                     Analyzed documents: {translateUi.attachmentLabels.join(', ')}
                   </p>
                 )}
-                <div className="p-4 overflow-y-auto text-sm text-gray-800 font-sans text-left" dir="ltr">
+                <div id="translation-review-text" className="p-4 overflow-y-auto text-sm text-gray-800 font-sans text-left" dir="ltr">
                   {renderTranslatedText(translateUi.text)}
                 </div>
               </>

@@ -52,6 +52,7 @@ export default function TranslateJobPanel({
   onJumpToField,
   onRetryMonday,
   onOpenReview,
+  hideActions = false,
 }) {
   if (phase === 'running') {
     return (
@@ -66,16 +67,18 @@ export default function TranslateJobPanel({
     return (
       <div className="space-y-3 px-4 py-4">
         <IssueList items={issues} onJumpToField={onJumpToField} />
-        <div className="flex justify-end">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onRetry}
-            className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
-          >
-            תיקנתי, לבדוק שוב
-          </button>
-        </div>
+        {!hideActions && onRetry && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onRetry}
+              className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
+            >
+              תיקנתי, לבדוק שוב
+            </button>
+          </div>
+        )}
       </div>
     )
   }
@@ -84,16 +87,18 @@ export default function TranslateJobPanel({
     return (
       <div className="space-y-3 px-4 py-4" dir="rtl">
         <p className="text-sm text-red-800">{detail || 'התרגום נכשל.'}</p>
-        <div className="flex justify-end">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onRetry}
-            className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
-          >
-            נסו שוב
-          </button>
-        </div>
+        {!hideActions && onRetry && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onRetry}
+              className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
+            >
+              נסו שוב
+            </button>
+          </div>
+        )}
       </div>
     )
   }
@@ -105,7 +110,7 @@ export default function TranslateJobPanel({
         <IssueList items={warnings} />
         <div className="flex flex-wrap items-center justify-between gap-2" dir="rtl">
           <div className="text-sm text-slate-600">{monday}</div>
-          <div className="flex gap-2">
+          {!hideActions && <div className="flex gap-2">
             {mondayUpload === 'failed' && (
               <button
                 type="button"
@@ -138,7 +143,7 @@ export default function TranslateJobPanel({
                 הורדת PDF
               </a>
             ) : null}
-          </div>
+          </div>}
         </div>
       </div>
     )
