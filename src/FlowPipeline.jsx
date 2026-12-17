@@ -1,4 +1,5 @@
 import MondayLogo, { MondayText } from './MondayLogo.jsx'
+import { isStageRetryable } from '../lib/flowConfig.js'
 import { describeApplicationFlow, liveStageIds } from './lib/flowStages.js'
 
 const STATE_LABEL = {
@@ -20,6 +21,12 @@ const BAR = {
 function isWorking(stage, liveIds) {
   if (stage.state === 'done' || stage.state === 'failed' || stage.state === 'disabled') return false
   return liveIds.includes(stage.id)
+}
+
+function modeLabel(mode) {
+  if (mode === 'auto') return 'אוטומטי'
+  if (mode === 'manual') return 'ידני'
+  return ''
 }
 
 function RerunIcon() {
@@ -67,7 +74,37 @@ function StepMark({ index, state, working, size = 'md', background = false }) {
   return <span className={`${base} bg-slate-100 text-slate-400 ring-1 ring-slate-200`}>{index}</span>
 }
 
-const RERUN_STAGES = new Set(['i94', 'translation', 'official', 'monday', 'signup'])
+function canRetry(stage, liveIds, config, staff, onRerunStage) {
+  if (!staff || !onRerunStage) return false
+  if (!isStageRetryable(config, stage.id)) return false
+  if (stage.state !== 'done' && stage.state !== 'failed') return false
+  if (isWorking(stage, liveIds) || liveIds.includes(stage.id)) return false
+  return true
+}
+
+function RetryButton({ busy, compact, onClick }) {
+  return (
+    <button
+      type="button"
+      title="הרץ שוב"
+      aria-label="הרץ שוב"
+      disabled={busy}
+      onClick={onClick}
+      className={compact
+        ? 'flex h-[1.875rem] shrink-0 items-center gap-0.5 rounded-full px-1 text-[11px] font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-ink disabled:opacity-40'
+        : 'mx-auto mt-1.5 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-ink disabled:opacity-40'}
+    >
+      <RerunIcon />
+      <span>הרץ שוב</span>
+    </button>
+  )
+}
+
+function stageTitle(stage, staff) {
+  const mode = staff ? modeLabel(stage.mode) : ''
+  const base = `${stage.title}: ${STATE_LABEL[stage.state] || ''}`
+  return mode ? `${base} · ${mode}` : base
+}
 
 export default function FlowPipeline({
   record,
@@ -77,8 +114,10 @@ export default function FlowPipeline({
   activeStage = '',
   onRerunStage,
   rerunning = false,
+  config,
+  staff = false,
 }) {
-  const flow = describeApplicationFlow(record, { hasTranslation, focus })
+  const flow = describeApplicationFlow(record, { hasTranslation, focus, config })
   const liveIds = liveStageIds(record, activeStage)
   let stepCursor = 0
   const shownStages = flow.stages
@@ -99,7 +138,7 @@ export default function FlowPipeline({
               aria-current={stage.state === 'current' ? 'step' : undefined}
               aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
               aria-busy={isWorking(stage, liveIds) ? 'true' : undefined}
-              title={`${stage.title}: ${STATE_LABEL[stage.state]}`}
+              title={stageTitle(stage, staff)}
             >
               <StepMark index={stage.step} state={stage.state} working={isWorking(stage, liveIds)} size="sm" background={stage.background} />
               <span className={`truncate text-base font-semibold leading-none ${
@@ -116,17 +155,8 @@ export default function FlowPipeline({
                     ? <span dir="ltr">{stage.label}</span>
                     : stage.label}
               </span>
-              {stage.state === 'failed' && onRerunStage && RERUN_STAGES.has(stage.id) && (
-                <button
-                  type="button"
-                  title="הרץ מחדש"
-                  aria-label="הרץ מחדש"
-                  disabled={rerunning}
-                  onClick={() => onRerunStage(stage.id)}
-                  className="flex h-[1.875rem] w-[1.875rem] shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-ink disabled:opacity-40"
-                >
-                  <RerunIcon />
-                </button>
+              {canRetry(stage, liveIds, config, staff, onRerunStage) && (
+                <RetryButton compact busy={rerunning} onClick={() => onRerunStage(stage.id)} />
               )}
             </li>
           ))}
@@ -146,7 +176,7 @@ export default function FlowPipeline({
               aria-current={stage.state === 'current' ? 'step' : undefined}
               aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
               aria-busy={isWorking(stage, liveIds) ? 'true' : undefined}
-              title={`${stage.title}: ${STATE_LABEL[stage.state]}`}
+              title={stageTitle(stage, staff)}
             >
               <span className={`block h-1.5 rounded-full ${isWorking(stage, liveIds) ? 'stage-blink' : BAR[stage.state]}`} />
               <span className="sr-only">{stage.label} {STATE_LABEL[stage.state]}</span>
@@ -172,6 +202,7 @@ export default function FlowPipeline({
             aria-current={stage.state === 'current' ? 'step' : undefined}
             aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
             aria-busy={isWorking(stage, liveIds) ? 'true' : undefined}
+            title={stageTitle(stage, staff)}
           >
             <div className="flex justify-center">
               <StepMark index={stage.step} state={stage.state} working={isWorking(stage, liveIds)} background={stage.background} />
@@ -189,23 +220,17 @@ export default function FlowPipeline({
                 : stage.id === 'signup'
                   ? <span dir="ltr">{stage.label}</span>
                   : stage.label}
+              {staff && modeLabel(stage.mode) ? (
+                <span className="ms-1 text-[10px] font-medium text-slate-400">{modeLabel(stage.mode)}</span>
+              ) : null}
             </p>
             <p className={`text-[11px] leading-tight ${
               stage.state === 'failed' ? 'text-red-600' : 'text-slate-500'
             }`}>
               {STATE_LABEL[stage.state]}
             </p>
-            {stage.state === 'failed' && onRerunStage && RERUN_STAGES.has(stage.id) && (
-              <button
-                type="button"
-                title="הרץ מחדש"
-                aria-label="הרץ מחדש"
-                disabled={rerunning}
-                onClick={() => onRerunStage(stage.id)}
-                className="mx-auto mt-1.5 flex h-5 w-5 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-ink disabled:opacity-40"
-              >
-                <RerunIcon />
-              </button>
+            {canRetry(stage, liveIds, config, staff, onRerunStage) && (
+              <RetryButton busy={rerunning} onClick={() => onRerunStage(stage.id)} />
             )}
           </li>
         ))}

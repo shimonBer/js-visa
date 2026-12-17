@@ -27,6 +27,7 @@
 
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { gateStageDispatch } from '../lib/flowConfig.js'
 
 const MONDAY_GRAPHQL_URL = 'https://api.monday.com/v2'
 const MONDAY_FILE_URL = 'https://api.monday.com/v2/file'
@@ -575,6 +576,15 @@ export default async function handler(req, res) {
     const metadata = body.metadata
     const fileName = typeof body.fileName === 'string' ? body.fileName : ''
     const updateBody = typeof body.updateBody === 'string' ? body.updateBody : ''
+
+    const stageGate = await gateStageDispatch('monday', {
+      retry: body.retry === true,
+      automatic: body.automatic === true && body.retry !== true,
+    })
+    if (!stageGate.ok) {
+      if (stageGate.silent) return jsonResponse(res, 200, { success: false, skipped: true })
+      return jsonResponse(res, stageGate.status, { success: false, ...stageGate.body })
+    }
 
     const result = await sendPdfToMonday({
       apiToken: mondayEnv.apiToken,

@@ -7,6 +7,7 @@ import LoginPage from './LoginPage.jsx'
 import MiniFormGuest from './MiniFormGuest.jsx'
 import SessionExpiryGuard from './SessionExpiryGuard.jsx'
 import { activeStageCountPhrase, numberedStageIndex, visibleFlowStageDefs } from './lib/flowStages.js'
+import { useFlowConfig } from './lib/useFlowConfig.js'
 import MondayLogo from './MondayLogo.jsx'
 import { generateFormUUID } from './lib/formId.js'
 import { listFormBlobsFromApi, fetchFormBlobPayload } from './lib/formBlob.js'
@@ -33,6 +34,7 @@ function parseFillRoute(path) {
 }
 
 export default function App() {
+  const { stages: flowStages } = useFlowConfig()
   const [screen, setScreen] = useState('loading')
   const [formMountKey, setFormMountKey] = useState(0)
   const [loadedBlob, setLoadedBlob] = useState(null)
@@ -310,16 +312,16 @@ export default function App() {
                   <p className="text-xs font-semibold tracking-wide text-brand">איך בקשה מתקדמת</p>
                   <h2 className="mt-1 text-2xl font-semibold text-ink">בחרו בקשה כדי לראות איפה היא עומדת</h2>
                   <p className="mt-2 text-sm leading-6 text-slate-600">
-                    כל בקשה עוברת {activeStageCountPhrase()}. הרשימה מימין מראה מה כבר נעשה ומה השלב הבא.
+                    כל בקשה עוברת {activeStageCountPhrase(flowStages)}. הרשימה מימין מראה מה כבר נעשה ומה השלב הבא.
                   </p>
                 </div>
                 <ol className="space-y-3">
-                  {visibleFlowStageDefs().map((stage) => (
+                  {visibleFlowStageDefs(flowStages).map((stage) => (
                     <li key={stage.id} className={`flex items-start gap-3 rounded-2xl border border-line bg-white px-4 py-3 ${stage.disabled ? 'opacity-60' : ''}`}>
                       <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
                         stage.background ? 'bg-slate-100 text-slate-400' : 'bg-brand-soft text-brand'
                       }`}>
-                        {numberedStageIndex(stage.id) ?? '·'}
+                        {numberedStageIndex(stage.id, flowStages) ?? '·'}
                       </span>
                       <span>
                         <span className="flex items-center gap-1 text-sm font-semibold text-ink">

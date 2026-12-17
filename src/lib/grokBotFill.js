@@ -6,6 +6,7 @@ export async function startGrokSignup({
   reviewText,
   firstName,
   lastName,
+  retry = false,
   fetchImpl = globalThis.fetch,
 } = {}) {
   if (!String(reviewText || '').trim() || typeof fetchImpl !== 'function') {
@@ -15,7 +16,7 @@ export async function startGrokSignup({
     const res = await fetchImpl('/api/upload?grok=signup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify({ formId, reviewText, firstName, lastName }),
+      body: JSON.stringify({ formId, reviewText, firstName, lastName, retry: retry === true }),
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok || data.started === false) {
@@ -36,6 +37,7 @@ export async function startGrokBotFill({
   reviewText,
   firstName,
   lastName,
+  retry = false,
   fetchImpl = globalThis.fetch,
 } = {}) {
   if (!String(reviewText || '').trim() || typeof fetchImpl !== 'function') {
@@ -45,7 +47,7 @@ export async function startGrokBotFill({
     const res = await fetchImpl('/api/upload?grok=fill', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify({ formId, reviewText, firstName, lastName }),
+      body: JSON.stringify({ formId, reviewText, firstName, lastName, retry: retry === true }),
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok || data.started === false) {
@@ -68,6 +70,7 @@ export async function startGrokI94Fill({
   birthDate,
   passportNumber,
   country,
+  retry = false,
   fetchImpl = globalThis.fetch,
 } = {}) {
   if (typeof fetchImpl !== 'function') return { started: false, error: 'Missing I-94 applicant fields' }
@@ -75,7 +78,7 @@ export async function startGrokI94Fill({
     const res = await fetchImpl('/api/upload?grok=i94', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify({ formId, firstName, lastName, birthDate, passportNumber, country }),
+      body: JSON.stringify({ formId, firstName, lastName, birthDate, passportNumber, country, retry: retry === true }),
     })
     const data = await res.json().catch(() => ({}))
     if (res.status === 503) {

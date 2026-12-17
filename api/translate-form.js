@@ -13,6 +13,7 @@ import {
   resolveMissingInstitutionAddresses,
 } from '../lib/institutionAddresses.js'
 import { lockAnswerSheetToReview } from '../lib/alignReviewValues.js'
+import { gateStageDispatch } from '../lib/flowConfig.js'
 import { OPENAI_MODELS } from '../lib/openaiModels.js'
 import {
   normalizeCeacNameFieldsInAnswerSheet,
@@ -1508,6 +1509,9 @@ export default async function handler(req, res) {
     return jsonResponse(res, 405, { error: 'Method not allowed' })
   }
 
+  const stageGate = await gateStageDispatch('translation')
+  if (!stageGate.ok) return jsonResponse(res, stageGate.status, stageGate.body)
+
   if (translateMode() !== 'openai') {
     return jsonResponse(res, 409, {
       error: 'Translation runs as a background job. POST /api/ds160/translate/start.',
@@ -1527,6 +1531,11 @@ export default async function handler(req, res) {
       return jsonResponse(res, 400, { error: 'Missing data object' })
     }
     const data = normalizeDs160SourceData(sourceData)
+
+    if (body?.force === true) {
+      const retryGate = await gateStageDispatch('translation', { retry: true })
+      if (!retryGate.ok) return jsonResponse(res, retryGate.status, retryGate.body)
+    }
 
     const attachments = Array.isArray(body.attachments) ? body.attachments : []
     /** @type {{ field: string, fileName: string, mimeType: string, bytes: Uint8Array }[]} */

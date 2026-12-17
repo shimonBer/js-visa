@@ -61,6 +61,8 @@ import { applicantFilePrefix } from './lib/translatedFileName.js'
 import { fetchGrokI94Result, startGrokBotFill, startGrokI94Fill, startGrokSignup, storeGrokI94Result } from './lib/grokBotFill.js'
 import FlowPipeline from './FlowPipeline.jsx'
 import { stageProgressLabel } from './lib/flowStages.js'
+import { useFlowConfig } from './lib/useFlowConfig.js'
+import { isStageAuto, isStageEnabled, isStageRetryable } from '../lib/flowConfig.js'
 import { MondayText } from './MondayLogo.jsx'
 import { splitUsStayAddress } from '../lib/usStayAddress.js'
 import {
@@ -1328,6 +1330,9 @@ export default function DS160IsraelForm({
   guestMode = false,
   guestToken = '',
 } = {}) {
+  const { stages: flowStages, ready: flowConfigReady } = useFlowConfig()
+  const flowStagesRef = useRef(flowStages)
+  flowStagesRef.current = flowStages
   /** ISO date (YYYY-MM-DD) when this form session started; used for draft/S3 id, not user-editable. */
   const formStartedDateRef = useRef(new Date().toISOString().slice(0, 10))
   /** Canonical form UUID — set from prop or restored from blob. Used as S3 prefix and blob key. */
@@ -1771,6 +1776,7 @@ export default function DS160IsraelForm({
   const [submittedPdfMonday, setSubmittedPdfMonday] = useState({ status: '', itemId: '', message: '' })
   const [mondayPdfRetry, setMondayPdfRetry] = useState(0)
   const mondayPdfAttemptRef = useRef('')
+  const mondayPdfForceRef = useRef(false)
   const [applicantStatus, setApplicantStatusState] = useState('draft')
   const [applicantDetail, setApplicantDetail] = useState('')
   const [signupStatus, setSignupStatus] = useState('')
@@ -2786,12 +2792,18 @@ export default function DS160IsraelForm({
   }
 
   useEffect(() => {
+    if (!flowConfigReady) return undefined
+    const config = flowStagesRef.current
+    const forcing = mondayPdfForceRef.current
+    if (!isStageEnabled(config, 'monday')) return undefined
+    if (!forcing && !isStageAuto(config, 'monday')) return undefined
     if (submittedPdfs.length === 0) return undefined
     const values = getValues()
     const uploaded = new Set(
       String(values.mondayDs160PdfKeys || '').split('\n').map((key) => key.trim()).filter(Boolean),
     )
-    const pending = submittedPdfs.filter((doc) => doc?.key && !uploaded.has(doc.key))
+    const pending = submittedPdfs.filter((doc) => doc?.key && (forcing || !uploaded.has(doc.key)))
+    if (forcing) mondayPdfForceRef.current = false
     if (pending.length === 0) return undefined
     const attemptKey = `${mondayPdfRetry}|${String(pdfParentId || '')}|${pending.map((doc) => doc.key).sort().join('|')}`
     if (mondayPdfAttemptRef.current === attemptKey) return undefined
@@ -2824,6 +2836,8 @@ export default function DS160IsraelForm({
             mondayItemId: itemId,
             fileName: submittedPdfDownloadName(doc),
             updateBody: submittedPdfUpdateBody(doc),
+            automatic: !forcing,
+            retry: forcing,
           })
           uploaded.add(doc.key)
         }
@@ -2851,7 +2865,7 @@ export default function DS160IsraelForm({
     return () => {
       active = false
     }
-  }, [submittedPdfs, pdfPhoneCode, pdfPhoneNumber, pdfEmail, pdfParentId, pdfFirstName, pdfLastName, pdfFirstNameHe, pdfLastNameHe, mondayPdfRetry, getValues, setValue])
+  }, [submittedPdfs, pdfPhoneCode, pdfPhoneNumber, pdfEmail, pdfParentId, pdfFirstName, pdfLastName, pdfFirstNameHe, pdfLastNameHe, mondayPdfRetry, getValues, setValue, flowConfigReady])
 
   /** Controlled by VITE_I94_ENABLED env var. Defaults to enabled when not set. */
   const i94Enabled = import.meta.env.VITE_I94_ENABLED !== 'false'
@@ -3089,6 +3103,9 @@ export default function DS160IsraelForm({
   }, [i94InputsSettled, canRunI94])
 
   useEffect(() => {
+    if (!flowConfigReady) return
+    const config = flowStagesRef.current
+    if (!isStageEnabled(config, 'i94') || !isStageAuto(config, 'i94')) return
     if (!i94Enabled || !i94InputsSettled || !i94ArmRef.current || i94AutoRanRef.current) return
     if (!canRunI94 || i94VisitsAlreadyFilled() || !i94RawChecked) return
     const busy = ['submitted_for_autofill', 'querying_request', 'starting_request'].includes(i94RunStatus)
@@ -3108,7 +3125,7 @@ export default function DS160IsraelForm({
     i94ArmRef.current = false
     void startI94Background({ silent: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [i94InputsSettled, i94ArmTick, canRunI94, i94StatusKnown, i94RunStatus, i94RawChecked, guestMode, i94Enabled])
+  }, [i94InputsSettled, i94ArmTick, canRunI94, i94StatusKnown, i94RunStatus, i94RawChecked, guestMode, i94Enabled, flowConfigReady])
 
   useEffect(() => {
     if (!i94RunStatus) return
@@ -3511,6 +3528,11 @@ export default function DS160IsraelForm({
   }
 
   async function handlePreviewSubmit() {
+    if (!isStageEnabled(flowStagesRef.current, 'ds-160')) {
+      setGrokFillFailed(true)
+      setGrokFillNote('השלב כבוי כרגע.')
+      return
+    }
     const source = String(translateUi.text || '').trim()
     if (!source || grokFillBusy) return
     setGrokFillBusy(true)
@@ -3554,22 +3576,33 @@ export default function DS160IsraelForm({
     })
     if (translateUi.phase === 'valid') {
       officialFillSentRef.current = true
-      void requestTranslationMondayUpload(formKey)
-    } else if (pdf) {
+      if (isStageAuto(flowStagesRef.current, 'monday')) void requestTranslationMondayUpload(formKey)
+    } else if (pdf && isStageAuto(flowStagesRef.current, 'monday')) {
       uploadTranslationToMonday(pdf).catch(() => {})
     }
   }
 
+  function ranStatus(status) {
+    return status === 'finished_failure' || status === 'finished_success' || status === 'sent_to_monday'
+  }
+
+  function stageDispatchNote(error) {
+    if (error === 'stage_disabled') return 'השלב כבוי כרגע.'
+    if (error === 'stage_not_retryable') return 'אי אפשר להריץ את השלב הזה שוב.'
+    return error || ''
+  }
+
   async function handleRerunI94() {
-    if (rerunBusy || i94RunStatus !== 'finished_failure') return
+    if (rerunBusy || !ranStatus(i94RunStatus)) return
+    if (!isStageRetryable(flowStagesRef.current, 'i94')) return
     const formKey = formUUIDRef.current || storageFormId
     if (!formKey || formKey === 'incomplete') return
     setRerunBusy(true)
     setAsyncFlow({ phase: 'working', message: '' })
     try {
-      const started = await startGrokI94Fill({ formId: formKey, ...i94ApplicantFields() })
+      const started = await startGrokI94Fill({ formId: formKey, retry: true, ...i94ApplicantFields() })
       if (!started.started) {
-        setAsyncFlow({ phase: 'error', message: started.error || 'בדיקת I-94 לא התחילה.' })
+        setAsyncFlow({ phase: 'error', message: stageDispatchNote(started.error) || 'בדיקת I-94 לא התחילה.' })
         return
       }
       const now = new Date().toISOString()
@@ -3584,20 +3617,30 @@ export default function DS160IsraelForm({
   }
 
   function handleRerunStage(stageId) {
+    if (rerunBusy) return
+    if (stageId === 'ds-160' || stageId === 'signup') {
+      const question = stageId === 'ds-160'
+        ? 'להריץ שוב את המילוי באתר הרשמי?'
+        : 'להריץ שוב את ההרשמה לאתר הוויזה?'
+      if (typeof window !== 'undefined' && !window.confirm(question)) return
+    }
     if (stageId === 'i94') return handleRerunI94()
     if (stageId === 'translation') return handleRerunTranslation()
-    if (stageId === 'official') return handleRerunAutofill()
+    if (stageId === 'ds-160') return handleRerunAutofill()
     if (stageId === 'monday') return handleRerunMonday()
     if (stageId === 'signup') return handleRerunSignup()
     return undefined
   }
 
   async function handleRerunTranslation() {
-    if (rerunBusy || !String(translateUi.error || '').trim()) return
+    const failed = Boolean(String(translateUi.error || '').trim())
+    const done = translateUi.phase === 'valid' || Boolean(String(translateUi.text || '').trim())
+    if (rerunBusy || (!failed && !done)) return
+    if (!isStageRetryable(flowStagesRef.current, 'translation')) return
     setRerunBusy(true)
     setAsyncFlow({ phase: 'working', message: '' })
     try {
-      await handleTranslateToEnglish({ withSave: true })
+      await handleTranslateToEnglish({ withSave: true, force: true })
       setAsyncFlow({ phase: 'idle', message: '' })
     } catch (e) {
       setAsyncFlow({ phase: 'error', message: e?.message || 'התרגום לא התחיל.' })
@@ -3607,10 +3650,18 @@ export default function DS160IsraelForm({
   }
 
   function handleRerunMonday() {
+    if (rerunBusy || !isStageRetryable(flowStagesRef.current, 'monday')) return
     const failed = submittedPdfMonday.status === 'error' || submittedPdfMonday.status === 'not_found'
-    if (rerunBusy || !failed) return
-    mondayPdfAttemptRef.current = ''
-    setMondayPdfRetry((n) => n + 1)
+    const done = submittedPdfMonday.status === 'uploaded'
+    const stageRan = failed || done || ['finished_success', 'sent_to_monday'].includes(applicantStatus)
+    if (!stageRan) return
+    if (failed || done) {
+      mondayPdfForceRef.current = done
+      mondayPdfAttemptRef.current = ''
+      setMondayPdfRetry((n) => n + 1)
+    }
+    const formKey = formUUIDRef.current || storageFormId
+    if (formKey && formKey !== 'incomplete') void requestTranslationMondayUpload(formKey, { explicit: true })
   }
 
   async function savedTranslationText() {
@@ -3621,7 +3672,8 @@ export default function DS160IsraelForm({
   }
 
   async function handleRerunSignup() {
-    if (rerunBusy || signupStatus !== 'finished_failure') return
+    if (rerunBusy || !ranStatus(signupStatus)) return
+    if (!isStageRetryable(flowStagesRef.current, 'signup')) return
     const formKey = formUUIDRef.current || storageFormId
     if (!formKey || formKey === 'incomplete') return
     setRerunBusy(true)
@@ -3638,9 +3690,10 @@ export default function DS160IsraelForm({
         reviewText: source,
         firstName: values.firstNameEnglish || values.firstName,
         lastName: values.lastNameEnglish || values.lastName,
+        retry: true,
       })
       if (!result.started) {
-        setAsyncFlow({ phase: 'error', message: result.error || 'הרישום לא התחיל.' })
+        setAsyncFlow({ phase: 'error', message: stageDispatchNote(result.error) || 'הרישום לא התחיל.' })
         return
       }
       applySignupStatus('querying_request', new Date().toISOString(), '')
@@ -3653,7 +3706,8 @@ export default function DS160IsraelForm({
   }
 
   async function handleRerunAutofill() {
-    if (rerunBusy || applicantStatus !== 'finished_failure') return
+    if (rerunBusy || !ranStatus(applicantStatus)) return
+    if (!isStageRetryable(flowStagesRef.current, 'ds-160')) return
     setRerunBusy(true)
     setAsyncFlow({ phase: 'working', message: '' })
     try {
@@ -3669,9 +3723,10 @@ export default function DS160IsraelForm({
         reviewText: source,
         firstName: values.firstNameEnglish || values.firstName,
         lastName: values.lastNameEnglish || values.lastName,
+        retry: true,
       })
       if (!result.started) {
-        setAsyncFlow({ phase: 'error', message: result.error || 'ההרצה מחדש לא התחילה.' })
+        setAsyncFlow({ phase: 'error', message: stageDispatchNote(result.error) || 'ההרצה מחדש לא התחילה.' })
         return
       }
       const saved = await setApplicantStatus(formKey, 'submitted_for_autofill', { restart: true })
@@ -3694,6 +3749,10 @@ export default function DS160IsraelForm({
   }
 
   async function handleSubmitForAutofill() {
+    if (!isStageEnabled(flowStagesRef.current, 'translation')) {
+      setTranslateUi((state) => ({ ...state, loading: false, error: 'השלב כבוי כרגע.' }))
+      return
+    }
     try {
       await currentTranslateMode()
     } catch (e) {
@@ -3909,7 +3968,11 @@ export default function DS160IsraelForm({
     setTranslateUi((state) => ({ ...state, open: true }))
   }
 
-  async function requestTranslationMondayUpload(formKey) {
+  async function requestTranslationMondayUpload(formKey, options = {}) {
+    const explicit = options.explicit === true
+    const config = flowStagesRef.current
+    if (!isStageEnabled(config, 'monday')) return
+    if (!explicit && !isStageAuto(config, 'monday')) return
     if (mondayUploadFlightRef.current) return
     mondayUploadFlightRef.current = true
     mondayAfterApprovalRef.current = true
@@ -3920,7 +3983,10 @@ export default function DS160IsraelForm({
       mondayUploadError: '',
     }))
     try {
-      const result = await retryDs160MondayUpload(formKey)
+      const result = await retryDs160MondayUpload(formKey, globalThis.fetch, {
+        automatic: !explicit,
+        retry: explicit,
+      })
       const upload = result.mondayUpload || ''
       mondayAfterApprovalRef.current = upload === 'pending'
       setTranslateUi((state) => ({
@@ -3943,10 +4009,11 @@ export default function DS160IsraelForm({
   }
 
   async function retryTranslationMonday() {
+    if (!isStageRetryable(flowStagesRef.current, 'monday')) return
     const formKey = formUUIDRef.current || storageFormId
     setTranslateUi((state) => ({ ...state, mondayUpload: 'pending', mondayUploadError: '' }))
     try {
-      const result = await retryDs160MondayUpload(formKey)
+      const result = await retryDs160MondayUpload(formKey, globalThis.fetch, { retry: true })
       setTranslateUi((state) => ({
         ...state,
         mondayUpload: result.mondayUpload || state.mondayUpload,
@@ -3962,6 +4029,14 @@ export default function DS160IsraelForm({
   }
 
   async function handleTranslateToEnglish({ withSave = false, force = false } = {}) {
+    if (!isStageEnabled(flowStagesRef.current, 'translation')) {
+      setTranslateUi((state) => ({ ...state, loading: false, error: 'השלב כבוי כרגע.' }))
+      return
+    }
+    if (force && !isStageRetryable(flowStagesRef.current, 'translation')) {
+      setTranslateUi((state) => ({ ...state, loading: false, error: 'אי אפשר להריץ את השלב הזה שוב.' }))
+      return
+    }
     let mode
     try {
       mode = await currentTranslateMode()
@@ -4250,6 +4325,7 @@ export default function DS160IsraelForm({
         mondayItemId: itemId,
         fileName: translationMondayFileName(),
         updateBody: 'Translation Form',
+        automatic: true,
       })
       await rememberMondayCard(destination, result.itemId)
       if (fingerprint) setValue('mondayTranslationFingerprint', fingerprint, { shouldDirty: false })
@@ -4731,6 +4807,8 @@ export default function DS160IsraelForm({
                   activeStage={translateUi.loading || translateUi.phase === 'running' ? 'translation' : ''}
                   onRerunStage={(stageId) => { void handleRerunStage(stageId) }}
                   rerunning={rerunBusy}
+                  config={flowStages}
+                  staff
                 />
               </div>
             )}
@@ -7447,9 +7525,9 @@ export default function DS160IsraelForm({
                 mondayUpload={translateUi.mondayUpload}
                 mondayUploadError={translateUi.mondayUploadError}
                 busy={translateUi.loading}
-                onRetry={() => { void handleTranslateToEnglish({ withSave: true, force: true }) }}
+                onRetry={isStageRetryable(flowStages, 'translation') ? () => { void handleTranslateToEnglish({ withSave: true, force: true }) } : undefined}
                 onJumpToField={jumpToTranslateIssue}
-                onRetryMonday={() => { void retryTranslationMonday() }}
+                onRetryMonday={isStageRetryable(flowStages, 'monday') ? () => { void retryTranslationMonday() } : undefined}
                 onOpenReview={translateUi.phase === 'valid' ? openTranslationReview : undefined}
               />
             )}
@@ -7632,7 +7710,7 @@ export default function DS160IsraelForm({
             <div className="space-y-3 border-b border-line px-4 py-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="text-xs font-semibold text-brand">{stageProgressLabel('translation')}</p>
+                  <p className="text-xs font-semibold text-brand">{stageProgressLabel('translation', flowStages)}</p>
                   <h2 id="translate-title" className="text-lg font-semibold text-ink">
                     בדיקת התרגום
                   </h2>
@@ -7669,7 +7747,7 @@ export default function DS160IsraelForm({
                   </div>
                 )}
               </div>
-              <FlowPipeline record={flowRecord} hasTranslation focus="translation-review" />
+              <FlowPipeline record={flowRecord} hasTranslation focus="translation-review" config={flowStages} staff={!guestMode} />
             </div>
             {(translateUi.phase === 'running' || translateUi.phase === 'invalid' || translateUi.phase === 'error' || translateUi.phase === 'timeout') ? (
               <TranslateJobPanel
@@ -7682,9 +7760,9 @@ export default function DS160IsraelForm({
                 mondayUpload=""
                 mondayUploadError=""
                 busy={translateUi.loading}
-                onRetry={() => { void handleTranslateToEnglish({ withSave: true, force: true }) }}
+                onRetry={isStageRetryable(flowStages, 'translation') ? () => { void handleTranslateToEnglish({ withSave: true, force: true }) } : undefined}
                 onJumpToField={jumpToTranslateIssue}
-                onRetryMonday={() => { void retryTranslationMonday() }}
+                onRetryMonday={isStageRetryable(flowStages, 'monday') ? () => { void retryTranslationMonday() } : undefined}
                 hideActions
               />
             ) : (
@@ -7699,9 +7777,9 @@ export default function DS160IsraelForm({
                     mondayUpload=""
                     mondayUploadError=""
                     busy={translateUi.loading}
-                    onRetry={() => { void handleTranslateToEnglish({ withSave: true, force: true }) }}
+                    onRetry={isStageRetryable(flowStages, 'translation') ? () => { void handleTranslateToEnglish({ withSave: true, force: true }) } : undefined}
                     onJumpToField={jumpToTranslateIssue}
-                    onRetryMonday={() => { void retryTranslationMonday() }}
+                    onRetryMonday={isStageRetryable(flowStages, 'monday') ? () => { void retryTranslationMonday() } : undefined}
                     hideActions
                   />
                 )}

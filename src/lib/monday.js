@@ -106,6 +106,8 @@ export async function sendPdfToMonday(payload, opts = {}) {
         : {}),
       ...(payload.status != null && payload.status !== '' ? { status: payload.status } : {}),
       ...(payload.metadata && typeof payload.metadata === 'object' ? { metadata: payload.metadata } : {}),
+      ...(payload.automatic === true ? { automatic: true } : {}),
+      ...(payload.retry === true ? { retry: true } : {}),
     }),
   })
 

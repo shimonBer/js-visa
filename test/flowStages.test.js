@@ -26,7 +26,7 @@ test('a complete questionnaire is ready for translation', () => {
 
 test('a stored translation is done and the official filling is next', () => {
   const flow = describeApplicationFlow({ fillStatus: 'draft', isComplete: false }, { hasTranslation: true })
-  assert.equal(flow.currentId, 'official')
+  assert.equal(flow.currentId, 'ds-160')
   assert.deepEqual(states({ fillStatus: 'draft' }, { hasTranslation: true }), [
     'done', 'upcoming', 'done', 'current', 'upcoming', 'disabled',
   ])
@@ -36,7 +36,7 @@ test('a stored translation is done and the official filling is next', () => {
 test('official filling keeps its live status until Monday', () => {
   for (const fillStatus of ['submitted_for_autofill', 'querying_request', 'starting_request']) {
     const flow = describeApplicationFlow({ fillStatus, isComplete: true })
-    assert.equal(flow.currentId, 'official', fillStatus)
+    assert.equal(flow.currentId, 'ds-160', fillStatus)
     assert.equal(flow.stages[3].state, 'current')
     assert.equal(flow.stages[4].state, 'upcoming')
     assert.equal(flow.failed, false)
@@ -51,7 +51,7 @@ test('a failed official filling does not advance to Monday', () => {
     fillDetail: 'captcha',
     isComplete: true,
   })
-  assert.equal(flow.currentId, 'official')
+  assert.equal(flow.currentId, 'ds-160')
   assert.equal(flow.failed, true)
   assert.deepEqual(states({ fillStatus: 'finished_failure', fillDetail: 'captcha' }), [
     'done', 'upcoming', 'done', 'failed', 'upcoming', 'disabled',
@@ -123,9 +123,9 @@ test('a running translation blinks that stage without taking over another form',
 })
 
 test('official filling is live only while the bot is running', () => {
-  assert.equal(livePipelineStage({ fillStatus: 'submitted_for_autofill' }), 'official')
-  assert.equal(livePipelineStage({ fillStatus: 'querying_request' }), 'official')
-  assert.equal(livePipelineStage({ fillStatus: 'starting_request' }), 'official')
+  assert.equal(livePipelineStage({ fillStatus: 'submitted_for_autofill' }), 'ds-160')
+  assert.equal(livePipelineStage({ fillStatus: 'querying_request' }), 'ds-160')
+  assert.equal(livePipelineStage({ fillStatus: 'starting_request' }), 'ds-160')
   assert.equal(livePipelineStage({ fillStatus: 'finished_success' }), null)
   assert.equal(livePipelineStage({ fillStatus: 'finished_failure' }), null)
 })
@@ -178,7 +178,7 @@ test('an I-94 lookup blinks its own stage and does not fail the DS-160 flow', ()
   assert.equal(running.stages[1].state, 'current')
   assert.equal(running.failed, false)
   assert.equal(livePipelineStage({ i94Status: 'starting_request' }), 'i94')
-  assert.equal(livePipelineStage({ fillStatus: 'querying_request', i94Status: 'starting_request' }), 'official')
+  assert.equal(livePipelineStage({ fillStatus: 'querying_request', i94Status: 'starting_request' }), 'ds-160')
   const done = describeApplicationFlow({ fillStatus: 'draft', i94Status: 'finished_success' })
   assert.equal(done.stages[1].state, 'done')
   const failed = describeApplicationFlow({ fillStatus: 'draft', i94Status: 'finished_failure', i94Detail: 'captcha' })

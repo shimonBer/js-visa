@@ -20,6 +20,7 @@ import { writeFileSync, readFileSync, existsSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { randomUUID } from 'crypto'
+import { gateStageDispatch } from '../lib/flowConfig.js'
 
 // ─── CBP API constants (reverse-engineered from i94.cbp.dhs.gov bundle) ──────
 const CBP_BASE            = 'https://i94.cbp.dhs.gov'
@@ -237,6 +238,14 @@ export default async function handler(req, res) {
 
   // ── action = "create" ──────────────────────────────────────────────────────
   if (action === 'create') {
+    const stageGate = await gateStageDispatch('i94', {
+      retry: body?.retry === true,
+      automatic: body?.automatic === true,
+    })
+    if (!stageGate.ok) {
+      if (stageGate.silent) return jsonResponse(res, 200, { pending: false, skipped: true, success: false, history: [] })
+      return jsonResponse(res, stageGate.status, stageGate.body)
+    }
     const firstName      = String(body?.firstName      ?? '').trim()
     const lastName       = String(body?.lastName       ?? '').trim()
     const birthDate      = String(body?.birthDate      ?? '').trim()

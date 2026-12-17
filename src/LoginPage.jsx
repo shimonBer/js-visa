@@ -3,9 +3,11 @@ import ErrorNotice from './ErrorNotice.jsx'
 import BrandMark from './BrandMark.jsx'
 import { setToken } from './lib/auth.js'
 import { numberedStageIndex, visibleFlowStageDefs } from './lib/flowStages.js'
+import { useFlowConfig } from './lib/useFlowConfig.js'
 import MondayLogo from './MondayLogo.jsx'
 
 export default function LoginPage({ onLogin }) {
+  const { stages: flowStages } = useFlowConfig()
   const [userId, setUserId] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
@@ -43,10 +45,10 @@ export default function LoginPage({ onLogin }) {
         <div className="mt-10 md:mt-0">
           <h1 className="text-2xl font-semibold leading-snug">הגשת ויזה, שלב אחרי שלב</h1>
           <ol className="mt-6 space-y-3">
-            {visibleFlowStageDefs().map((stage) => (
+            {visibleFlowStageDefs(flowStages).map((stage) => (
               <li key={stage.id} className="flex items-start gap-3">
                 <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 text-xs font-semibold">
-                  {numberedStageIndex(stage.id) ?? '·'}
+                  {numberedStageIndex(stage.id, flowStages) ?? '·'}
                 </span>
                 <span>
                   <span className="flex items-center gap-1 text-sm font-semibold">

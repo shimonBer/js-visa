@@ -2,62 +2,81 @@
  * Display-only map from the stored fill status onto the stages
  * applicants and agents actually move through. It does not write status.
  *
- * US Sign-up stays disabled until SIGNUP_STAGE_ACTIVE is turned on.
+ * Which stages are on, and in what order, comes from the flow config.
+ * I-94 stays unnumbered: it runs beside the questionnaire.
  */
 import { FILL_STATUS_META, normalizeFillStatus, resolveShownFillStatus } from '../../lib/applicantFillStatus.js'
+import {
+  DEFAULT_FLOW_STAGES,
+  getOrderedStages,
+  getStageMode,
+  isStageEnabled,
+  isStageRetryable,
+} from '../../lib/flowConfig.js'
 
-/** Live sign-up status does not move this stage while this is false. */
-export const SIGNUP_STAGE_ACTIVE = false
-
-export const FLOW_STAGE_DEFS = [
-  {
-    id: 'filling',
+const STAGE_COPY = {
+  filling: {
     label: 'מילוי',
     title: 'מילוי השאלון',
     description: 'המבקש או הסוכן ממלאים את השאלון בעברית.',
   },
-  {
-    id: 'i94',
+  i94: {
     label: 'בדיקת I-94 (ברקע)',
     title: 'בדיקת I-94 (ברקע)',
     description: 'רצה ברקע בזמן מילוי השאלון, בלי לחכות לה לפני שממשיכים.',
     background: true,
   },
-  {
-    id: 'translation',
+  translation: {
     label: 'תרגום',
     title: 'תרגום לאנגלית',
     description: 'התשובות מתורגמות מעברית לאנגלית ונבדקות לפני השליחה.',
   },
-  {
-    id: 'official',
+  'ds-160': {
     label: 'מילוי רשמי',
     title: 'מילוי באתר הרשמי',
     description: 'הטופס DS-160 ממולא ומוגש באתר CEAC.',
   },
-  {
-    id: 'monday',
+  monday: {
     label: 'Monday',
     title: 'שליחה',
     description: 'התוצאה נשמרת בכרטיס.',
   },
-  {
-    id: 'signup',
+  signup: {
     label: 'US Sign-up',
     title: 'US Sign-up',
     description: 'הרשמה לאתר הוויזה. השלב כבוי עד שיופעל.',
-    disabled: !SIGNUP_STAGE_ACTIVE,
   },
-]
+}
 
-/** Stages shown in the pipeline. Signup stays out while it is switched off. */
-export function visibleFlowStageDefs() {
-  return FLOW_STAGE_DEFS.filter((stage) => !stage.disabled)
+function resolveConfig(config) {
+  return getOrderedStages(config || DEFAULT_FLOW_STAGES)
+}
+
+function presentStage(id, config) {
+  const copy = STAGE_COPY[id]
+  return {
+    id,
+    label: copy.label,
+    title: copy.title,
+    description: copy.description,
+    background: copy.background === true,
+    disabled: !isStageEnabled(config, id),
+    mode: getStageMode(config, id),
+    retryable: isStageRetryable(config, id),
+  }
+}
+
+export const FLOW_STAGE_DEFS = resolveConfig(DEFAULT_FLOW_STAGES).map((stage) => presentStage(stage.id, DEFAULT_FLOW_STAGES))
+
+/** Stages shown in the pipeline. A switched-off stage stays out. */
+export function visibleFlowStageDefs(config = DEFAULT_FLOW_STAGES) {
+  const ordered = resolveConfig(config)
+  return ordered.filter((stage) => isStageEnabled(ordered, stage.id)).map((stage) => presentStage(stage.id, ordered))
 }
 
 /** Stages the person moves through. The background I-94 check is not one of them. */
-export function numberedFlowStageDefs() {
-  return FLOW_STAGE_DEFS.filter((stage) => !stage.disabled && !stage.background)
+export function numberedFlowStageDefs(config = DEFAULT_FLOW_STAGES) {
+  return visibleFlowStageDefs(config).filter((stage) => !stage.background)
 }
 
 const ACTIVE_COUNT_PHRASE = {
@@ -69,25 +88,25 @@ const ACTIVE_COUNT_PHRASE = {
   6: 'שישה שלבים פעילים',
 }
 
-export function activeStageCountPhrase() {
-  const count = numberedFlowStageDefs().length
+export function activeStageCountPhrase(config = DEFAULT_FLOW_STAGES) {
+  const count = numberedFlowStageDefs(config).length
   return ACTIVE_COUNT_PHRASE[count] || `${count} שלבים פעילים`
 }
 
 /** 1-based index among numbered stages, or null for a background/hidden stage. */
-export function numberedStageIndex(stageId) {
-  const index = numberedFlowStageDefs().findIndex((stage) => stage.id === stageId)
+export function numberedStageIndex(stageId, config = DEFAULT_FLOW_STAGES) {
+  const index = numberedFlowStageDefs(config).findIndex((stage) => stage.id === stageId)
   return index < 0 ? null : index + 1
 }
 
-export function stageProgressLabel(stageId) {
-  const index = numberedStageIndex(stageId)
-  const total = numberedFlowStageDefs().length
+export function stageProgressLabel(stageId, config = DEFAULT_FLOW_STAGES) {
+  const index = numberedStageIndex(stageId, config)
+  const total = numberedFlowStageDefs(config).length
   if (!index || !total) return ''
   return `שלב ${index} מתוך ${total}`
 }
 
-const OFFICIAL_ACTIVE = new Set([
+const LIVE_FILL = new Set([
   'submitted_for_autofill',
   'querying_request',
   'starting_request',
@@ -102,9 +121,9 @@ const OFFICIAL_ACTIVE = new Set([
  */
 export function liveStageIds(record = {}, activeStage = '') {
   const ids = []
-  if (OFFICIAL_ACTIVE.has(resolveShownFillStatus(record))) ids.push('official')
-  if (OFFICIAL_ACTIVE.has(normalizeFillStatus(record?.i94Status))) ids.push('i94')
-  if (OFFICIAL_ACTIVE.has(normalizeFillStatus(record?.signupStatus))) ids.push('signup')
+  if (LIVE_FILL.has(resolveShownFillStatus(record))) ids.push('ds-160')
+  if (LIVE_FILL.has(normalizeFillStatus(record?.i94Status))) ids.push('i94')
+  if (LIVE_FILL.has(normalizeFillStatus(record?.signupStatus))) ids.push('signup')
   if (record?.translationRunning === true) ids.push('translation')
   if (activeStage && !ids.includes(activeStage)) ids.push(activeStage)
   return ids
@@ -112,7 +131,7 @@ export function liveStageIds(record = {}, activeStage = '') {
 
 export function livePipelineStage(record = {}) {
   const ids = liveStageIds(record)
-  if (ids.includes('official')) return 'official'
+  if (ids.includes('ds-160')) return 'ds-160'
   if (ids.includes('signup')) return 'signup'
   if (ids.includes('i94')) return 'i94'
   if (ids.includes('translation')) return 'translation'
@@ -159,18 +178,21 @@ function pipelineFailures(record) {
 function applyStageFailures(stages, record) {
   const signupStatus = normalizeFillStatus(record?.signupStatus)
   return stages.map((stage) => {
-    if (stage.id === 'translation' && record?.translationRunning === true) {
+    if (stage.id === 'translation' && record?.translationRunning === true && stage.state !== 'disabled') {
       return { ...stage, state: 'current' }
     }
-    if (stage.id === 'translation' && record?.translationFailed && stage.state !== 'done') {
+    if (stage.id === 'translation' && record?.translationFailed && stage.state !== 'done' && stage.state !== 'disabled') {
       return { ...stage, state: 'failed' }
     }
-    if (stage.id === 'monday' && record?.mondayFailed) {
+    if (stage.id === 'monday' && record?.mondayFailed && stage.state !== 'disabled') {
       return { ...stage, state: 'failed' }
     }
     if (stage.id !== 'signup') return stage
     if (signupStatus === 'finished_failure') return { ...stage, state: 'failed' }
-    if (OFFICIAL_ACTIVE.has(signupStatus)) return { ...stage, state: 'current' }
+    if (LIVE_FILL.has(signupStatus)) return { ...stage, state: 'current' }
+    if (!stage.disabled && (signupStatus === 'finished_success' || signupStatus === 'sent_to_monday')) {
+      return { ...stage, state: 'done' }
+    }
     return stage
   })
 }
@@ -179,41 +201,35 @@ function i94StageState(record) {
   const status = normalizeFillStatus(record?.i94Status)
   if (status === 'finished_success' || status === 'sent_to_monday') return 'done'
   if (status === 'finished_failure') return 'failed'
-  if (OFFICIAL_ACTIVE.has(status)) return 'current'
+  if (LIVE_FILL.has(status)) return 'current'
   return 'upcoming'
 }
 
-function build(states, extra, record) {
-  const withI94 = [states[0], i94StageState(record), ...states.slice(1)]
-  let cursor = 0
-  const stages = FLOW_STAGE_DEFS.map((stage) => {
-    if (stage.disabled) return { ...stage, state: 'disabled' }
-    const state = withI94[cursor] ?? 'upcoming'
-    cursor += 1
-    return { ...stage, state }
-  })
-  const failedStages = applyStageFailures(stages, record)
-  const failures = pipelineFailures(record)
-  return { stages: failedStages, ...extra, failures }
+function blankMain() {
+  return { filling: 'upcoming', translation: 'upcoming', 'ds-160': 'upcoming', monday: 'upcoming' }
 }
 
 /**
- * @param {object} [record]
- * @param {{ hasTranslation?: boolean, focus?: 'translation-review' | 'guest' }} [options]
+ * @param {object} record
+ * @param {{ hasTranslation?: boolean, focus?: string }} options
  */
-export function describeApplicationFlow(record = {}, options = {}) {
+function logicalMain(record, options) {
   const status = resolveShownFillStatus(record)
   const hasTranslation = options.hasTranslation === true
   const complete = record?.isComplete === true
   const missingCount = missingCountOf(record)
   const failureNote = status === 'finished_failure' ? String(record?.fillDetail || '').trim() : ''
   const activeLabel = FILL_STATUS_META[status]?.label || ''
+  const ds160Done = status === 'finished_success' || status === 'sent_to_monday'
+  const mondayDone = mondayWasSent(record, status)
+  const ds160Active = LIVE_FILL.has(status)
+  const ds160Failed = status === 'finished_failure'
 
   if (options.focus === 'guest') {
     const waiting = (missingCount ?? 0) > 0
-    return build(
-      waiting ? ['current', 'upcoming', 'upcoming', 'upcoming'] : ['done', 'upcoming', 'upcoming', 'upcoming'],
-      {
+    return {
+      states: { ...blankMain(), filling: waiting ? 'current' : 'done' },
+      extra: {
         status,
         currentId: waiting ? 'filling' : null,
         failed: false,
@@ -224,107 +240,152 @@ export function describeApplicationFlow(record = {}, options = {}) {
           : 'אפשר לעדכן את הפרטים ולשלוח שוב.',
         nextText: 'התרגום והמילוי הרשמי מטופלים אחר כך על ידי הסוכנות.',
       },
-      record,
-    )
+    }
   }
 
   if (options.focus === 'translation-review') {
-    return build(['done', 'current', 'upcoming', 'upcoming'], {
-      status,
-      currentId: 'translation',
-      failed: false,
-      summary: 'בדיקת תרגום',
-      nowTitle: 'תרגום לאנגלית',
-      nowDetail: 'בדקו את התרגום לפני שהוא נשלח למילוי הרשמי.',
-      nextText: 'אחרי האישור הבקשה עוברת למילוי ולהגשה באתר CEAC.',
-    }, record)
+    return {
+      states: { ...blankMain(), filling: 'done', translation: 'current' },
+      extra: {
+        status,
+        currentId: 'translation',
+        failed: false,
+        summary: 'בדיקת תרגום',
+        nowTitle: 'תרגום לאנגלית',
+        nowDetail: 'בדקו את התרגום לפני שהוא נשלח למילוי הרשמי.',
+        nextText: 'אחרי האישור הבקשה עוברת למילוי ולהגשה באתר CEAC.',
+      },
+    }
   }
-
-  const officialDone = status === 'finished_success' || status === 'sent_to_monday'
-  const mondayDone = mondayWasSent(record, status)
-  const officialActive = OFFICIAL_ACTIVE.has(status)
-  const officialFailed = status === 'finished_failure'
 
   if (mondayDone) {
-    return build(['done', 'done', 'done', 'done'], {
-      status,
-      currentId: null,
-      failed: false,
-      summary: 'נשלח',
-      nowTitle: 'הכל הושלם',
-      nowDetail: 'התוצאה נשלחה.',
-      nextText: 'אין שלב פתוח.',
-    }, record)
+    return {
+      states: { filling: 'done', translation: 'done', 'ds-160': 'done', monday: 'done' },
+      extra: {
+        status,
+        currentId: null,
+        failed: false,
+        summary: 'נשלח',
+        nowTitle: 'הכל הושלם',
+        nowDetail: 'התוצאה נשלחה.',
+        nextText: 'אין שלב פתוח.',
+      },
+    }
   }
 
-  if (officialDone) {
-    return build(['done', 'done', 'done', 'upcoming'], {
-      status,
-      currentId: null,
-      failed: false,
-      summary: 'הוגש',
-      nowTitle: 'הטופס הוגש',
-      nowDetail: 'הטופס הרשמי הוגש.',
-      nextText: '',
-    }, record)
+  if (ds160Done) {
+    return {
+      states: { filling: 'done', translation: 'done', 'ds-160': 'done', monday: 'upcoming' },
+      extra: {
+        status,
+        currentId: null,
+        failed: false,
+        summary: 'הוגש',
+        nowTitle: 'הטופס הוגש',
+        nowDetail: 'הטופס הרשמי הוגש.',
+        nextText: '',
+      },
+    }
   }
 
-  if (officialFailed) {
-    return build(['done', 'done', 'failed', 'upcoming'], {
-      status,
-      currentId: 'official',
-      failed: true,
-      summary: failureNote ? `נכשל · ${failureNote}` : 'המילוי הרשמי נכשל',
-      nowTitle: 'מילוי באתר הרשמי',
-      nowDetail: failureNote || 'המילוי הרשמי נכשל לפני ההגשה.',
-      nextText: 'אפשר להריץ את המילוי הרשמי שוב מאותו תרגום.',
-    }, record)
+  if (ds160Failed) {
+    return {
+      states: { filling: 'done', translation: 'done', 'ds-160': 'failed', monday: 'upcoming' },
+      extra: {
+        status,
+        currentId: 'ds-160',
+        failed: true,
+        summary: failureNote ? `נכשל · ${failureNote}` : 'המילוי הרשמי נכשל',
+        nowTitle: 'מילוי באתר הרשמי',
+        nowDetail: failureNote || 'המילוי הרשמי נכשל לפני ההגשה.',
+        nextText: 'אפשר להריץ את המילוי הרשמי שוב מאותו תרגום.',
+      },
+    }
   }
 
-  if (officialActive) {
-    return build(['done', 'done', 'current', 'upcoming'], {
-      status,
-      currentId: 'official',
-      failed: false,
-      summary: activeLabel || 'מילוי רשמי בתהליך',
-      nowTitle: 'מילוי באתר הרשמי',
-      nowDetail: activeLabel,
-      nextText: 'כשההגשה מסתיימת, השלב האחרון רץ לבד.',
-    }, record)
+  if (ds160Active) {
+    return {
+      states: { filling: 'done', translation: 'done', 'ds-160': 'current', monday: 'upcoming' },
+      extra: {
+        status,
+        currentId: 'ds-160',
+        failed: false,
+        summary: activeLabel || 'מילוי רשמי בתהליך',
+        nowTitle: 'מילוי באתר הרשמי',
+        nowDetail: activeLabel,
+        nextText: 'כשההגשה מסתיימת, השלב האחרון רץ לבד.',
+      },
+    }
   }
 
   if (hasTranslation) {
-    return build(['done', 'done', 'current', 'upcoming'], {
-      status,
-      currentId: 'official',
-      failed: false,
-      summary: 'התרגום מוכן לשליחה',
-      nowTitle: 'מילוי באתר הרשמי',
-      nowDetail: 'התרגום מוכן. נשאר לאשר אותו ולשלוח למילוי באתר CEAC.',
-      nextText: 'אחרי האישור מתחיל המילוי הרשמי.',
-    }, record)
+    return {
+      states: { filling: 'done', translation: 'done', 'ds-160': 'current', monday: 'upcoming' },
+      extra: {
+        status,
+        currentId: 'ds-160',
+        failed: false,
+        summary: 'התרגום מוכן לשליחה',
+        nowTitle: 'מילוי באתר הרשמי',
+        nowDetail: 'התרגום מוכן. נשאר לאשר אותו ולשלוח למילוי באתר CEAC.',
+        nextText: 'אחרי האישור מתחיל המילוי הרשמי.',
+      },
+    }
   }
 
   if (complete) {
-    return build(['done', 'current', 'upcoming', 'upcoming'], {
-      status,
-      currentId: 'translation',
-      failed: false,
-      summary: 'מוכן לתרגום',
-      nowTitle: 'תרגום לאנגלית',
-      nowDetail: 'השאלון מלא. השליחה מתרגמת את התשובות ובודקת אותן.',
-      nextText: 'השלב הבא: מילוי והגשה באתר הרשמי.',
-    }, record)
+    return {
+      states: { filling: 'done', translation: 'current', 'ds-160': 'upcoming', monday: 'upcoming' },
+      extra: {
+        status,
+        currentId: 'translation',
+        failed: false,
+        summary: 'מוכן לתרגום',
+        nowTitle: 'תרגום לאנגלית',
+        nowDetail: 'השאלון מלא. השליחה מתרגמת את התשובות ובודקת אותן.',
+        nextText: 'השלב הבא: מילוי והגשה באתר הרשמי.',
+      },
+    }
   }
 
   const missingText = missingCount > 0 ? `חסרים ${missingCount} שדות` : ''
-  return build(['current', 'upcoming', 'upcoming', 'upcoming'], {
-    status,
-    currentId: 'filling',
-    failed: false,
-    summary: missingText ? `מילוי השאלון · ${missingText}` : 'מילוי השאלון',
-    nowTitle: 'מילוי השאלון',
-    nowDetail: missingText ? `${missingText} חובה.` : 'השלימו את פרטי המבקש.',
-    nextText: 'השלב הבא: תרגום התשובות מעברית לאנגלית.',
-  }, record)
+  return {
+    states: { ...blankMain(), filling: 'current' },
+    extra: {
+      status,
+      currentId: 'filling',
+      failed: false,
+      summary: missingText ? `מילוי השאלון · ${missingText}` : 'מילוי השאלון',
+      nowTitle: 'מילוי השאלון',
+      nowDetail: missingText ? `${missingText} חובה.` : 'השלימו את פרטי המבקש.',
+      nextText: 'השלב הבא: תרגום התשובות מעברית לאנגלית.',
+    },
+  }
+}
+
+function assemble(record, plan, config) {
+  const ordered = resolveConfig(config)
+  const stages = ordered.map((item) => {
+    const stage = presentStage(item.id, ordered)
+    if (!isStageEnabled(ordered, item.id)) return { ...stage, state: 'disabled' }
+    if (item.id === 'i94') return { ...stage, state: i94StageState(record) }
+    if (item.id === 'signup') return { ...stage, state: 'upcoming' }
+    return { ...stage, state: plan.states[item.id] || 'upcoming' }
+  })
+  return { stages: applyStageFailures(stages, record), ...plan.extra, failures: pipelineFailures(record) }
+}
+
+function readOptions(options) {
+  if (Array.isArray(options)) return { config: options }
+  return options && typeof options === 'object' ? options : {}
+}
+
+/**
+ * @param {object} [record]
+ * @param {{ hasTranslation?: boolean, focus?: 'translation-review' | 'guest', config?: object[] } | object[]} [options]
+ */
+export function describeApplicationFlow(record = {}, options = {}) {
+  const parsed = readOptions(options)
+  const config = parsed.config || DEFAULT_FLOW_STAGES
+  return assemble(record, logicalMain(record, parsed), config)
 }

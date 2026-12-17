@@ -46,11 +46,15 @@ export async function fetchDs160TranslationStatus(formId, fetchImpl = globalThis
   return json
 }
 
-export async function retryDs160MondayUpload(formId, fetchImpl = globalThis.fetch) {
+export async function retryDs160MondayUpload(formId, fetchImpl = globalThis.fetch, options = {}) {
   const res = await fetchImpl('/api/ds160/translate/monday-retry', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeaders() },
-    body: JSON.stringify({ formId }),
+    body: JSON.stringify({
+      formId,
+      retry: options.retry === true,
+      automatic: options.automatic === true,
+    }),
   })
   const json = await readJson(res)
   if (!res.ok && !json.mondayUpload) {
