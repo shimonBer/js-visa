@@ -82,7 +82,21 @@ function canRetry(stage, liveIds, config, staff, onRerunStage) {
   return true
 }
 
-function RetryButton({ busy, compact, onClick }) {
+/** Stages a staff member can run again. The header lists these beside the actions, not under each step. */
+export function rerunnableStages({
+  record,
+  hasTranslation = false,
+  focus,
+  activeStage = '',
+  config,
+  staff = false,
+}) {
+  const flow = describeApplicationFlow(record, { hasTranslation, focus, config })
+  const liveIds = liveStageIds(record, activeStage)
+  return flow.stages.filter((stage) => canRetry(stage, liveIds, config, staff, true))
+}
+
+function RetryButton({ busy, onClick }) {
   return (
     <button
       type="button"
@@ -90,9 +104,7 @@ function RetryButton({ busy, compact, onClick }) {
       aria-label="הרץ שוב"
       disabled={busy}
       onClick={onClick}
-      className={compact
-        ? 'flex h-[1.875rem] shrink-0 items-center gap-0.5 rounded-full px-1 text-[11px] font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-ink disabled:opacity-40'
-        : 'mx-auto mt-1.5 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-ink disabled:opacity-40'}
+      className="mx-auto mt-1.5 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-ink disabled:opacity-40"
     >
       <RerunIcon />
       <span>הרץ שוב</span>
@@ -155,9 +167,6 @@ export default function FlowPipeline({
                     ? <span dir="ltr">{stage.label}</span>
                     : stage.label}
               </span>
-              {canRetry(stage, liveIds, config, staff, onRerunStage) && (
-                <RetryButton compact busy={rerunning} onClick={() => onRerunStage(stage.id)} />
-              )}
             </li>
           ))}
         </ol>

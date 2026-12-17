@@ -59,7 +59,7 @@ import OcrReviewDialog from './OcrReviewDialog.jsx'
 import { compareOcrPasses, runTwoPassOcr } from './lib/ocrReview.js'
 import { applicantFilePrefix } from './lib/translatedFileName.js'
 import { fetchGrokI94Result, startGrokBotFill, startGrokI94Fill, startGrokSignup, storeGrokI94Result } from './lib/grokBotFill.js'
-import FlowPipeline from './FlowPipeline.jsx'
+import FlowPipeline, { rerunnableStages } from './FlowPipeline.jsx'
 import { stageProgressLabel } from './lib/flowStages.js'
 import { useFlowConfig } from './lib/useFlowConfig.js'
 import { isStageAuto, isStageEnabled, isStageRetryable } from '../lib/flowConfig.js'
@@ -4612,6 +4612,20 @@ export default function DS160IsraelForm({
     signupDetail,
   }
   const hasTranslation = translationReady || Boolean(String(translateUi.text || '').trim())
+  const RERUN_SHORT_LABEL = {
+    i94: 'בדיקה',
+    translation: 'תרגום',
+    'ds-160': 'מילוי רשמי',
+    monday: 'Monday',
+    signup: 'US Sign-up',
+  }
+  const stagesToRerun = guestMode ? [] : rerunnableStages({
+    record: flowRecord,
+    hasTranslation,
+    activeStage: translateUi.loading || translateUi.phase === 'running' ? 'translation' : '',
+    config: flowStages,
+    staff: true,
+  })
   const sectionNav = [
     { label: 'מידע אישי', id: 'section-personal' },
     { label: 'כתובות', id: 'section-address' },
@@ -4739,7 +4753,8 @@ export default function DS160IsraelForm({
       <div ref={formBarRef} data-form-sticky className="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">
         <div className="flex flex-col gap-2 px-3 py-2">
           <div dir="ltr" className="flex min-h-[4.75rem] items-center gap-3 overflow-x-auto">
-            <div className="flex shrink-0 gap-3">
+            <div className="flex shrink-0 flex-col items-start gap-1">
+            <div className="flex gap-3">
               <button
                 type="button"
                 onClick={() => void onSaveDraft()}
@@ -4797,6 +4812,23 @@ export default function DS160IsraelForm({
                   לרשימה
                 </button>
               )}
+            </div>
+            {!guestMode && stagesToRerun.length > 0 && (
+              <div dir="rtl" className="flex flex-wrap items-center gap-x-2 text-[11px] leading-none text-slate-500">
+                <span>הרץ שוב</span>
+                {stagesToRerun.map((stage) => (
+                  <button
+                    key={stage.id}
+                    type="button"
+                    disabled={rerunBusy}
+                    onClick={() => { void handleRerunStage(stage.id) }}
+                    className="font-semibold text-slate-600 hover:text-ink hover:underline disabled:opacity-40"
+                  >
+                    {RERUN_SHORT_LABEL[stage.id] || stage.label}
+                  </button>
+                ))}
+              </div>
+            )}
             </div>
             {!guestMode && (
               <div className="min-w-0 flex-1">
