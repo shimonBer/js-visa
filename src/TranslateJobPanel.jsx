@@ -33,7 +33,7 @@ function IssueList({ items, onJumpToField }) {
 function mondayLine(mondayUpload, mondayUploadError) {
   if (mondayUpload === 'pending') return 'מעלה את ה-PDF ל-Monday…'
   if (mondayUpload === 'done') return 'ה-PDF עלה ל-Monday'
-  if (mondayUpload === 'skipped') return 'no Monday item linked'
+  if (mondayUpload === 'skipped') return 'אין כרטיס Monday מקושר'
   if (mondayUpload === 'failed') return mondayUploadError || 'העלאת ה-PDF ל-Monday נכשלה'
   return ''
 }

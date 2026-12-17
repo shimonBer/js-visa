@@ -2,7 +2,7 @@ import { useState } from 'react'
 import ErrorNotice from './ErrorNotice.jsx'
 import BrandMark from './BrandMark.jsx'
 import { setToken } from './lib/auth.js'
-import { FLOW_STAGE_DEFS } from './lib/flowStages.js'
+import { numberedStageIndex, visibleFlowStageDefs } from './lib/flowStages.js'
 import MondayLogo from './MondayLogo.jsx'
 
 export default function LoginPage({ onLogin }) {
@@ -43,10 +43,10 @@ export default function LoginPage({ onLogin }) {
         <div className="mt-10 md:mt-0">
           <h1 className="text-2xl font-semibold leading-snug">הגשת ויזה, שלב אחרי שלב</h1>
           <ol className="mt-6 space-y-3">
-            {FLOW_STAGE_DEFS.map((stage, index) => (
-              <li key={stage.id} className={`flex items-start gap-3 ${stage.disabled ? 'opacity-50' : ''}`}>
+            {visibleFlowStageDefs().map((stage) => (
+              <li key={stage.id} className="flex items-start gap-3">
                 <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 text-xs font-semibold">
-                  {stage.disabled ? '–' : index + 1}
+                  {numberedStageIndex(stage.id) ?? '·'}
                 </span>
                 <span>
                   <span className="flex items-center gap-1 text-sm font-semibold">

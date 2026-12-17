@@ -60,6 +60,7 @@ import { compareOcrPasses, runTwoPassOcr } from './lib/ocrReview.js'
 import { applicantFilePrefix } from './lib/translatedFileName.js'
 import { fetchGrokI94Result, startGrokBotFill, startGrokI94Fill, startGrokSignup, storeGrokI94Result } from './lib/grokBotFill.js'
 import FlowPipeline from './FlowPipeline.jsx'
+import { stageProgressLabel } from './lib/flowStages.js'
 import { MondayText } from './MondayLogo.jsx'
 import { splitUsStayAddress } from '../lib/usStayAddress.js'
 import {
@@ -265,7 +266,7 @@ function DocumentFileSlot({
         }`}
       >
         {fileInput}
-        <p className="text-xs text-gray-500 mt-3 text-center">גרור קובץ לכאן או בחר מהמכשיר</p>
+        <p className="text-xs text-gray-500 mt-3 text-center">גרור קובץ לכאן או בחרו מהמכשיר</p>
         {displayName ? (
           <p className="text-xs font-medium text-green-700 mt-2 text-center truncate" title={displayName}>
             נבחר: {displayName}
@@ -818,7 +819,7 @@ function AccommodationBlock({
         />
       </div>
       <div className="flex flex-col gap-1">
-        <label className="font-semibold text-sm text-gray-700">האם יש לך כתובת מדויקת?</label>
+        <label className="font-semibold text-sm text-gray-700">האם יש לכם כתובת מדויקת?</label>
         <div className="flex gap-4">
           {[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }].map((opt) => (
             <label key={opt.value} className="flex items-center gap-2 cursor-pointer text-sm">
@@ -842,17 +843,17 @@ function AccommodationBlock({
       {hasExact === 'no' && (
         <div className="space-y-3">
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-sm text-gray-700">בחר עיר</label>
+            <label className="font-semibold text-sm text-gray-700">בחרו עיר</label>
             <select
               value={cityPreset || ''}
               onChange={handleCityPreset}
               className="rounded-md p-2 border border-gray-300 bg-white"
             >
-              <option value="">בחר עיר...</option>
+              <option value="">בחרו עיר...</option>
               {CITY_PRESETS.map((p) => (
                 <option key={p.city} value={p.city}>{p.label}</option>
               ))}
-              <option value="__MANUAL__">הזן ידנית</option>
+              <option value="__MANUAL__">הזינו ידנית</option>
             </select>
           </div>
           {(cityPreset === '__MANUAL__' || CITY_PRESETS.some((p) => p.city === cityPreset)) && (
@@ -1014,11 +1015,109 @@ function DateSelectInput({
   )
 }
 
+const SECTION_ROOTS = {
+  'section-personal': ['passportId', 'passportIssuingCountry', 'passportIssuingCity', 'passportType', 'passportIssueDate', 'passportExpirationDate', 'firstName', 'lastName', 'firstNameEnglish', 'lastNameEnglish', 'hadPreviousName', 'hasTelecode', 'sex', 'maritalStatus', 'birthDateDay', 'birthDateMonth', 'birthDateYear', 'birthCity', 'birthCountry', 'nationality', 'idNumber', 'hasForeignCitizenship', 'isPermanentResidentElsewhere', 'formerSpouses', 'deceasedSpouseName', 'deceasedSpouseBirthDate', 'deceasedSpouseCitizenship', 'deceasedSpouseBirthCityCountry', 'spouseSurnames', 'spouseGivenNames', 'spouseNationality', 'spouseBirthDateDay', 'spouseBirthDateMonth', 'spouseBirthDateYear', 'spouseBirthCity', 'spouseBirthCountry', 'spouseAddressType', 'previousNames', 'foreignNationalities', 'permanentResidencies', 'hasSocialSecurityNumber', 'socialSecurityNumber', 'hasTaxpayerID', 'taxpayerIDNumber', 'lostPassports', 'numberOfFormerSpouses'],
+  'section-address': ['addressStreet', 'addressCity', 'addressCountry', 'addressStreet2', 'mailingStreet', 'mailingCity', 'mailingCountry', 'mailingAddressSame'],
+  'section-contact': ['phoneCountryCode', 'phoneNumber', 'email', 'otherPhonesLastFiveYears', 'otherEmailsLastFiveYears'],
+  'section-travel': ['specificTravelPlans', 'plannedArrivalDate', 'plannedStayValue', 'plannedStayUnit', 'departureDateUS', 'arrivalCity', 'departureCity', 'accommodationStreet1', 'accommodationCity', 'tripPayerType', 'tripPayerSurname', 'tripPayerGivenName', 'tripPayerPhone', 'tripPayerRelationship', 'tripPayerOrgName', 'tripPayerOrgRelationship', 'tripPayerAddressStreet1', 'tripPayerAddressCity', 'tripPayerAddressCountry', 'locationsToVisit', 'travelingAsGroup', 'visaClass'],
+  'section-prior-visits': ['visitedUSBefore', 'previousUSVisits', 'hasUSDriversLicense', 'usDriversLicenses', 'hadUSVisa', 'visaNumber', 'lastVisaIssueDate', 'sameVisaType', 'tenPrinted'],
+  'section-us-contact': ['contactSurnames', 'contactGivenNames', 'contactOrganization', 'contactRelationship', 'contactStreet', 'contactCity', 'contactState', 'contactZip', 'contactPhone', 'contactEmail', 'hasUSContact'],
+  'section-family': ['fatherSurnames', 'fatherGivenNames', 'motherSurnames', 'motherGivenNames', 'fatherUSStatus', 'motherUSStatus', 'fatherInUS', 'motherInUS', 'hasCloseRelativesInUS', 'usRelatives', 'hasOtherRelativesInUS'],
+  'section-employment': ['currentOccupation', 'jobTitle', 'employerName', 'employerStreet', 'employerCity', 'employerPhone', 'employmentStartDate', 'previousEmployments', 'workedAnotherJobLast5Years', 'studentInstitutionName', 'studentDegree', 'studentStartDate', 'studentInstitutionPhone', 'studentInstitutionStreet', 'studentInstitutionCity'],
+  'section-education': ['hasEducation', 'educationRecords', 'languagesList', 'countriesVisited', 'organizations', 'visitedAbroadLast5Years', 'hasOrganizations', 'hasClanOrTribe', 'hasSpecializedSkills'],
+  'section-military': ['servedInMilitary', 'militaryService', 'militaryCountry', 'militaryBranch', 'militaryRole', 'hasParamilitary'],
+  'section-security': ['arrestedOrConvicted', 'illegalStayInUS', 'communicableDisease', 'mentalDisorder', 'drugAbuser', 'violatedControlledSubstances', 'engagedInProstitution', 'moneyLaundering', 'humanTrafficking', 'aidedHumanTrafficking', 'spouseOfTrafficker', 'espionage', 'terroristActivities', 'supportedTerrorists', 'terroristMember', 'spouseOfTerrorist', 'genocide', 'torture', 'extrajudicialKillings', 'childSoldiers', 'religiousFreedomViolations', 'populationControls', 'organTransplantation', 'removalHearing', 'immigrationFraud', 'failedToAttendHearing', 'visaViolation', 'deportedFromCountry', 'withheldCustody', 'votedIllegally', 'renouncedCitizenship', 'publicSchoolWithoutReimbursement'],
+  'section-social': ['hasSocialMedia', 'socialMediaAccounts'],
+  'section-interview': ['interviewLocation'],
+}
+
+const FIELD_SECTION = Object.fromEntries(
+  Object.entries(SECTION_ROOTS).flatMap(([sectionId, roots]) => roots.map((root) => [root, sectionId])),
+)
+
+const PREFILLED_VALUES = {
+  passportType: 'REGULAR',
+  passportIssuingCountry: 'Israel',
+  phoneCountryCode: '972',
+  tripPayerType: 'SELF',
+  visaClass: 'B1/B2 — תיירות ועסקים',
+  interviewLocation: 'tel_aviv',
+  hasUSContact: 'yes',
+  mailingAddressSame: 'yes',
+  employerCountry: 'Israel',
+  spouseAddressCountry: 'Israel',
+  visaIssuedInIsrael: 'yes',
+  sameVisaType: 'yes',
+}
+
+function valueIsUserInput(value, root) {
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (!trimmed || trimmed === 'no') return false
+    if (PREFILLED_VALUES[root] === trimmed) return false
+    return true
+  }
+  if (Array.isArray(value)) return value.some((item) => valueIsUserInput(item, root))
+  if (value && typeof value === 'object') {
+    return Object.entries(value).some(([key, item]) => valueIsUserInput(item, key))
+  }
+  return false
+}
+
+function sectionHasUserInput(sectionId, values) {
+  const roots = SECTION_ROOTS[sectionId]
+  if (!roots || !values) return false
+  return roots.some((root) => valueIsUserInput(values[root], root))
+}
+
+function sectionHasAnswer(sectionId, values) {
+  const roots = SECTION_ROOTS[sectionId]
+  if (!roots || !values) return false
+  return roots.some((root) => {
+    const value = values[root]
+    if (typeof value === 'string') return Boolean(value.trim()) && value.trim() !== 'no'
+    return valueIsUserInput(value, root)
+  })
+}
+
+/** complete | progress | empty — from the same required fields as MissingFieldsPanel. */
+function sectionCompletion(sectionId, missingFields, values) {
+  if (sectionId === 'section-ds160-pdfs') return 'complete'
+  if (!SECTION_ROOTS[sectionId]) return 'empty'
+  const missing = missingFields.some((item) => FIELD_SECTION[String(item.field || '').split('.')[0]] === sectionId)
+  if (missing) return sectionHasUserInput(sectionId, values) ? 'progress' : 'empty'
+  return sectionHasAnswer(sectionId, values) ? 'complete' : 'empty'
+}
+
+const SECTION_STATUS_TEXT = {
+  complete: 'הושלם',
+  progress: 'בתהליך',
+  empty: 'לא התחיל',
+}
+
+function SectionStatusMark({ status }) {
+  if (status === 'complete') {
+    return <span aria-hidden="true" className="text-sm font-bold leading-none text-brand">✓</span>
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className={`h-1.5 w-1.5 shrink-0 rounded-full ${status === 'progress' ? 'bg-amber-500' : 'bg-slate-300'}`}
+    />
+  )
+}
+
 /** Sticky panel listing unfilled required fields. Clicking an item scrolls to the field. */
-function MissingFieldsPanel({ values }) {
-  const [open, setOpen] = useState(false)
+function MissingFieldsPanel({ values, open, onOpenChange }) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+  const isOpen = open ?? uncontrolledOpen
   const result = useMemo(() => calculateCompleteness(values), [values])
   const { isComplete, missingFields } = result
+
+  function setOpen(next) {
+    if (onOpenChange) onOpenChange(next)
+    else setUncontrolledOpen(next)
+  }
 
   if (isComplete || missingFields.length === 0) return null
 
@@ -1032,15 +1131,15 @@ function MissingFieldsPanel({ values }) {
       <div className="overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-lg">
         <button
           type="button"
-          onClick={() => setOpen((o) => !o)}
+          onClick={() => setOpen(!isOpen)}
           className="flex w-full items-center justify-between gap-2 bg-amber-50 px-4 py-3 text-right hover:bg-amber-100"
         >
           <span className="text-sm font-semibold text-amber-900">
             {missingFields.length} שדות חסרים
           </span>
-          <span className="text-xs text-amber-700">{open ? 'סגור' : 'הצג'}</span>
+          <span className="text-xs text-amber-700">{isOpen ? 'סגור' : 'הצג'}</span>
         </button>
-        {open && (
+        {isOpen && (
           <ul className="max-h-64 overflow-y-auto divide-y divide-gray-100">
             {missingFields.map((f) => (
               <li key={f.field}>
@@ -1064,7 +1163,10 @@ function MissingFieldsPanel({ values }) {
 function scrollWithinForm(el, block) {
   if (!el) return
   const scroller = el.closest('main')
-  if (!scroller) return
+  if (!scroller) {
+    el.scrollIntoView({ block: block === 'center' ? 'center' : 'start', behavior: 'smooth' })
+    return
+  }
   const sticky = scroller.querySelector('[data-form-sticky]')
   const offset = (sticky?.getBoundingClientRect().height || 0) + 12
   const elRect = el.getBoundingClientRect()
@@ -1971,7 +2073,10 @@ export default function DS160IsraelForm({
   }
 
   /** Fields that failed the "translate" pre-flight validation (Set of field names). */
-  const [translationErrors, setTranslationErrors] = useState(/** @type {Set<string>} */ (new Set()))
+  const [errorsRevealed, setErrorsRevealed] = useState(false)
+  const [missingOpen, setMissingOpen] = useState(false)
+  const touchedFieldsRef = useRef(/** @type {Set<string>} */ (new Set()))
+  const [touchedVersion, setTouchedVersion] = useState(0)
 
   /** JSON snapshot of non-file form values at the time of last successful save (or initial load). */
   const lastSavedSnapshotRef = useRef(/** @type {string | null} */ (null))
@@ -2130,8 +2235,6 @@ export default function DS160IsraelForm({
       extraDocumentScan3: undefined,
     }
     reset(resetValues)
-    // Highlight missing fields immediately so the user sees what needs filling on open
-    setTranslationErrors(validateForTranslation(resetValues))
     // Snapshot after RHF applies values, then again after load-time setValue effects.
     captureCleanSnapshot()
     const loadTimer = window.setTimeout(() => {
@@ -2264,7 +2367,7 @@ export default function DS160IsraelForm({
         loadedBlobKeyRef.current = blobResult.pathname
       }
       lastSavedSnapshotRef.current = getSerializableSnapshot()
-      setAsyncFlow({ phase: 'idle', message: guestMode ? 'הפרטים נשמרו' : 'Saved successfully' })
+      setAsyncFlow({ phase: 'idle', message: guestMode ? 'הפרטים נשמרו' : 'נשמר בהצלחה' })
       window.dispatchEvent(new CustomEvent('ds160-forms-changed'))
       // S3 upload runs after the success message — failures are non-blocking.
       try {
@@ -2301,7 +2404,7 @@ export default function DS160IsraelForm({
     } catch (e) {
       setAsyncFlow({
         phase: 'error',
-        message: e?.message || 'Save failed',
+        message: e?.message || 'השמירה נכשלה',
       })
       return false
     }
@@ -3602,7 +3705,7 @@ export default function DS160IsraelForm({
     if (translatorRewritesIntake(intakeTranslateModeRef.current)) ensureCityOnlyHotelStreet()
     const missing = validateForTranslation(getValues())
     if (missing.size > 0) {
-      setTranslationErrors(missing)
+      setErrorsRevealed(true)
       setTranslateUi((state) => ({ ...state, loading: false, error: '' }))
       const firstField = [...missing][0]
       setTimeout(() => {
@@ -3830,7 +3933,7 @@ export default function DS160IsraelForm({
         ...state,
         open: translateDismissedRef.current ? false : state.open,
         mondayUpload: 'failed',
-        mondayUploadError: e?.message || 'Monday upload failed',
+        mondayUploadError: e?.message || 'העלאה ל-Monday נכשלה',
       }))
     } finally {
       mondayUploadFlightRef.current = false
@@ -3851,7 +3954,7 @@ export default function DS160IsraelForm({
       setTranslateUi((state) => ({
         ...state,
         mondayUpload: 'failed',
-        mondayUploadError: e?.message || 'Monday upload failed',
+        mondayUploadError: e?.message || 'העלאה ל-Monday נכשלה',
       }))
     }
   }
@@ -3898,11 +4001,11 @@ export default function DS160IsraelForm({
     }
     const missing = validateForTranslation(getValues())
     if (missing.size > 0) {
-      setTranslationErrors(missing)
+      setErrorsRevealed(true)
       setTranslateUi((s) => ({ ...s, loading: false, error: '' }))
       return
     }
-    setTranslationErrors(new Set())
+    setErrorsRevealed(false)
     if (withSave) {
       try { await onSaveDraft() } catch { /* non-blocking */ }
     }
@@ -4298,6 +4401,25 @@ export default function DS160IsraelForm({
   }, [w.arrestedOrConvicted])
 
   const allFormValues = watch()
+  const translationErrors = useMemo(() => {
+    const missing = validateForTranslation(allFormValues)
+    const visible = new Set()
+    for (const path of missing) {
+      if (errorsRevealed || touchedFieldsRef.current.has(path)) visible.add(path)
+    }
+    return visible
+  }, [allFormValues, errorsRevealed, touchedVersion])
+
+  function rememberTouchedField(event) {
+    const target = event.target
+    const named = typeof target?.name === 'string' ? target.name : ''
+    const holder = typeof target?.closest === 'function' ? target.closest('[id^="field-"]') : null
+    const fromId = holder?.id?.startsWith('field-') ? holder.id.slice('field-'.length) : ''
+    const path = named || fromId
+    if (!path || path === 'securitySectionToggle' || touchedFieldsRef.current.has(path)) return
+    touchedFieldsRef.current.add(path)
+    setTouchedVersion((version) => version + 1)
+  }
 
   function getFieldError(path) {
     if (!path) return undefined
@@ -4427,6 +4549,9 @@ export default function DS160IsraelForm({
     { label: 'ראיון', id: 'section-interview' },
     ...(!guestMode && submittedPdfs.length > 0 ? [{ label: 'קבצי DS-160', id: 'section-ds160-pdfs' }] : []),
   ]
+  const sectionStatusById = Object.fromEntries(
+    sectionNav.map((section) => [section.id, sectionCompletion(section.id, completeness.missingFields, allFormValues)]),
+  )
   const [guestSent, setGuestSent] = useState(false)
   const formBarRef = useRef(null)
   const sectionNavRef = useRef(null)
@@ -4489,10 +4614,19 @@ export default function DS160IsraelForm({
       englishFirst && englishLast ? `${englishFirst} ${englishLast}` : 'בקשה חדשה'
     ))
   const guestCanSubmit = validateForTranslation(allFormValues).size === 0
+  const guestMissingCount = completeness.missingFields.length
+  function revealMissingFields() {
+    setMissingOpen(true)
+    const first = completeness.missingFields[0]?.field
+    if (!first) return
+    window.setTimeout(() => {
+      scrollWithinForm(document.getElementById(`field-${first}`), 'center')
+    }, 50)
+  }
 
   const submitGuestForm = async () => {
     const missing = validateForTranslation(getValues())
-    setTranslationErrors(missing)
+    setErrorsRevealed(true)
     if (missing.size > 0) {
       setAsyncFlow({
         phase: 'error',
@@ -4522,7 +4656,7 @@ export default function DS160IsraelForm({
         onApprove={approveOcrReview}
         onDiscard={discardOcrReview}
       />
-      <MissingFieldsPanel values={allFormValues} />
+      <MissingFieldsPanel values={allFormValues} open={missingOpen} onOpenChange={setMissingOpen} />
 
       <div ref={formBarRef} data-form-sticky className="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">
         <div className="flex flex-col gap-2 px-3 py-2">
@@ -4546,15 +4680,26 @@ export default function DS160IsraelForm({
                 {guestMode ? 'שמירה' : 'שמור טיוטה'}
               </button>
               {guestMode ? (
-                <button
-                  type="button"
-                  onClick={() => { void submitGuestForm() }}
-                  disabled={asyncFlow.phase === 'working' || !guestCanSubmit}
-                  title={guestCanSubmit ? undefined : 'אפשר לשלוח רק אחרי שכל שדות החובה מלאים'}
-                  className="rounded-lg bg-brand px-[1.125rem] py-[0.5625rem] text-lg font-semibold leading-none text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  שליחה
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { void submitGuestForm() }}
+                    disabled={asyncFlow.phase === 'working' || !guestCanSubmit}
+                    className="rounded-lg bg-brand px-[1.125rem] py-[0.5625rem] text-lg font-semibold leading-none text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    שליחה
+                  </button>
+                  {guestMissingCount > 0 && (
+                    <button
+                      type="button"
+                      dir="rtl"
+                      onClick={revealMissingFields}
+                      className="whitespace-nowrap text-sm font-semibold text-amber-800 underline decoration-amber-300"
+                    >
+                      נשארו {guestMissingCount} שדות למילוי
+                    </button>
+                  )}
+                </div>
               ) : (
                 <button
                   type="button"
@@ -4626,20 +4771,25 @@ export default function DS160IsraelForm({
           )}
           {guestMode && guestSent && (
             <p className="rounded-xl border border-brand/20 bg-brand-soft px-3 py-2 text-sm text-brand-dark">
-              השאלון נשלח. אפשר עדיין לעדכן פרטים ולשמור שוב.
+              השאלון התקבל, נציג יבדוק ויחזור אליכם. אפשר עדיין לעדכן ולשמור.
             </p>
           )}
           <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:hidden">
-            {sectionNav.map((section) => (
-              <button
-                key={section.id}
-                type="button"
-                onClick={() => scrollToFormSection(section.id)}
-                className="shrink-0 rounded-full border border-line bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
-              >
-                {section.label}
-              </button>
-            ))}
+            {sectionNav.map((section) => {
+              const status = sectionStatusById[section.id]
+              return (
+                <button
+                  key={section.id}
+                  type="button"
+                  onClick={() => scrollToFormSection(section.id)}
+                  aria-label={`${section.label}, ${SECTION_STATUS_TEXT[status] || ''}`}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
+                >
+                  <SectionStatusMark status={status} />
+                  {section.label}
+                </button>
+              )
+            })}
           </div>
         </div>
       </div>
@@ -4650,6 +4800,7 @@ export default function DS160IsraelForm({
           onSubmit={(event) => {
             event.preventDefault()
           }}
+          onBlur={rememberTouchedField}
           className="jvisa-form space-y-10 p-4 sm:p-8"
         >
 
@@ -4787,7 +4938,7 @@ export default function DS160IsraelForm({
 
                   {/* ── Lost / Stolen Passport ── */}
                   <div className="border-t border-gray-200 pt-4 space-y-3">
-                    <FormRadioGroup register={register} getFieldError={getFieldError} label="האם אי פעם אבד או נגנב לך דרכון?" name="passportLostOrStolen" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
+                    <FormRadioGroup register={register} getFieldError={getFieldError} label="האם אי פעם אבד או נגנב לכם דרכון?" name="passportLostOrStolen" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                     {w.passportLostOrStolen === 'yes' && (
                       <div className="space-y-4">
                         {lostPassportFields.map((field, i) => (
@@ -4836,7 +4987,7 @@ export default function DS160IsraelForm({
                 <FormInput register={register} getFieldError={getFieldError} label="שם משפחה באנגלית (מהדרכון)" name="lastNameEnglish" hint="ממולא אוטומטית מצילום הדרכון; לא מחליף את השם בעברית" />
                 <div className="col-span-full mb-0">
                   <div className="-mb-4">
-                    <FormRadioGroup register={register} getFieldError={getFieldError} label="האם היה לך שם קודם?" name="hadPreviousName" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
+                    <FormRadioGroup register={register} getFieldError={getFieldError} label="האם היה לכם שם קודם?" name="hadPreviousName" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                   </div>
                   {w.hadPreviousName === 'yes' && (
                     <div className="mt-2 space-y-2">
@@ -4859,7 +5010,7 @@ export default function DS160IsraelForm({
                 </div>
                 <div className="col-span-full mb-0">
                   <div className="-mb-4">
-                    <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש לך טלקוד המייצג את שמך?" name="hasTelecode" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
+                    <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש לכם טלקוד המייצג את שמכם?" name="hasTelecode" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                   </div>
                   {w.hasTelecode === 'yes' && (
                     <div className="mt-2 space-y-2">
@@ -4901,7 +5052,7 @@ export default function DS160IsraelForm({
                 {/* Extra nationality */}
                 <div className="col-span-full mb-0">
                   <div className="-mb-4">
-                    <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש לך אזרחות נוספת?" name="hasForeignCitizenship" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
+                    <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש לכם אזרחות נוספת?" name="hasForeignCitizenship" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                   </div>
                   {w.hasForeignCitizenship === 'yes' && (
                     <div className="mt-2 space-y-4">
@@ -4911,7 +5062,7 @@ export default function DS160IsraelForm({
                             <CountrySelect register={register} setValue={setValue} watch={watch} getFieldError={getFieldError} label={`מדינה ${i + 1}`} name={`foreignNationalities.${i}.country`} />
                           </div>
                           <div className="-mb-2">
-                            <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש לך דרכון זר לאזרחות זו?" name={`foreignNationalities.${i}.hasForeignPassport`} options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
+                            <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש לכם דרכון זר לאזרחות זו?" name={`foreignNationalities.${i}.hasForeignPassport`} options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                           </div>
                           {watch(`foreignNationalities.${i}.hasForeignPassport`) === 'yes' && (
                             <FormInput register={register} getFieldError={getFieldError} label="מספר זהות / דרכון במדינה זו" name={`foreignNationalities.${i}.id`} optional watch={watch} setValue={setValue} />
@@ -4953,7 +5104,7 @@ export default function DS160IsraelForm({
                 {/* Permanent residency elsewhere */}
                 <div className="col-span-full mb-0">
                   <div className="-mb-4">
-                    <FormRadioGroup register={register} getFieldError={getFieldError} label="האם אתה תושב קבע במדינה שאינה מדינת לאומך?" name="isPermanentResidentElsewhere" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
+                    <FormRadioGroup register={register} getFieldError={getFieldError} label="האם אתם תושבי קבע במדינה שאינה מדינת הלאום שלכם?" name="isPermanentResidentElsewhere" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                   </div>
                   {w.isPermanentResidentElsewhere === 'yes' && (
                     <div className="mt-2 space-y-2">
@@ -4975,7 +5126,7 @@ export default function DS160IsraelForm({
                 </div>
 
                 <div className="col-span-full space-y-2">
-                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש לך מספר ביטוח לאומי אמריקאי?" name="hasSocialSecurityNumber" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
+                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש לכם מספר ביטוח לאומי אמריקאי?" name="hasSocialSecurityNumber" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                   {w.hasSocialSecurityNumber === 'yes' && (
                     <div className="pr-3 border-r-2 border-brand/20">
                       <FormInput register={register} getFieldError={getFieldError} label="מספר SSN" name="socialSecurityNumber" hint="לדוגמה: 123-45-6789" />
@@ -4983,7 +5134,7 @@ export default function DS160IsraelForm({
                   )}
                 </div>
                 <div className="col-span-full space-y-2">
-                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש לך מספר זיהוי משלם מס אמריקאי?" name="hasTaxpayerID" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
+                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש לכם מספר זיהוי משלם מס אמריקאי?" name="hasTaxpayerID" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                   {w.hasTaxpayerID === 'yes' && (
                     <div className="pr-3 border-r-2 border-brand/20">
                       <FormInput register={register} getFieldError={getFieldError} label="מספר ITIN" name="taxpayerIDNumber" hint="לדוגמה: 912-34-5678" />
@@ -5337,7 +5488,7 @@ export default function DS160IsraelForm({
 
                 {/* Other Phones (5 years) */}
                 <div>
-                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם השתמשת במספרי טלפון אחרים ב-5 השנים האחרונות?" name="otherPhonesLastFiveYears" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} optional />
+                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם השתמשתם במספרי טלפון אחרים ב-5 השנים האחרונות?" name="otherPhonesLastFiveYears" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} optional />
                   {w.otherPhonesLastFiveYears === 'yes' && (
                     <div className="mt-2 space-y-2 border-r-2 border-brand/20 pr-3">
                       {otherPhoneFields.map((field, index) => (
@@ -5365,7 +5516,7 @@ export default function DS160IsraelForm({
 
                 {/* Other Emails (5 years) */}
                 <div>
-                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם השתמשת בכתובות אימייל אחרות ב-5 השנים האחרונות?" name="otherEmailsLastFiveYears" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} optional />
+                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם השתמשתם בכתובות אימייל אחרות ב-5 השנים האחרונות?" name="otherEmailsLastFiveYears" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} optional />
                   {w.otherEmailsLastFiveYears === 'yes' && (
                     <div className="mt-2 space-y-2 border-r-2 border-brand/20 pr-3">
                       {otherEmailFields.map((field, index) => {
@@ -5409,7 +5560,7 @@ export default function DS160IsraelForm({
             <div className="grid grid-cols-1 gap-4">
               <FormSelect register={register} getFieldError={getFieldError} label="מטרת הנסיעה / סוג הויזה" name="visaClass" options={['B1/B2 — תיירות ועסקים', 'F1/M1 — ויזת סטודנט']} />
 
-              <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש לך תוכניות נסיעה ספציפיות?" name="specificTravelPlans" options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
+              <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש לכם תוכניות נסיעה ספציפיות?" name="specificTravelPlans" options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
 
               {/* ── YES: specific plans ── */}
               {w.specificTravelPlans === 'yes' && (
@@ -5477,7 +5628,7 @@ export default function DS160IsraelForm({
                         {...register('plannedStayUnit')}
                         className={`rounded-md p-2 border ${translationErrors.has('plannedStayUnit') ? 'border-red-400 bg-red-50' : 'border-gray-300'}`}
                       >
-                        <option value="">— בחר יחידה —</option>
+                        <option value="">— בחרו יחידה —</option>
                         <option value="YEAR(S)">שנים</option>
                         <option value="MONTH(S)">חודשים</option>
                         <option value="WEEK(S)">שבועות</option>
@@ -5539,7 +5690,7 @@ export default function DS160IsraelForm({
                         </select>
                       </div>
                     </div>
-                    <FormRadioGroup register={register} getFieldError={getFieldError} label="האם כתובת המשלם זהה לכתובת הבית / הדואר שלי?" name="tripPayerSameAddress" options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
+                    <FormRadioGroup register={register} getFieldError={getFieldError} label="האם כתובת המשלם זהה לכתובת הבית או הדואר שלכם?" name="tripPayerSameAddress" options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
                     {w.tripPayerSameAddress === 'no' && (
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
                         <FormInput register={register} getFieldError={getFieldError} label="כתובת רחוב (שורה 1)" name="tripPayerAddressStreet1" />
@@ -5574,10 +5725,10 @@ export default function DS160IsraelForm({
                 )}
               </div>
 
-              <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש אנשים נוספים הנוסעים איתך?" name="travelingWithOthers" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
+              <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש אנשים נוספים הנוסעים איתכם?" name="travelingWithOthers" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
               {w.travelingWithOthers === 'yes' && (
                 <div className="pr-3 border-r-2 border-brand/20 space-y-4">
-                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם אתה נוסע כחלק מקבוצה או ארגון?" name="travelingAsGroup" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
+                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם אתם נוסעים כחלק מקבוצה או ארגון?" name="travelingAsGroup" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
 
                   {w.travelingAsGroup === 'yes' && (
                     <FormInput register={register} getFieldError={getFieldError} label="שם הקבוצה / הארגון" name="travelGroupName" hint="לדוגמה: Israel Tourism Group" />
@@ -5648,7 +5799,7 @@ export default function DS160IsraelForm({
             <div className="grid grid-cols-1 gap-4">
 
               {/* ── 1. Visited the US before? ── */}
-              <FormRadioGroup register={register} getFieldError={getFieldError} label="האם אי פעם ביקרת בארה״ב?" name="visitedUSBefore" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
+              <FormRadioGroup register={register} getFieldError={getFieldError} label="האם אי פעם ביקרתם בארה״ב?" name="visitedUSBefore" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
               {w.visitedUSBefore === 'yes' && (
                 <div className="space-y-3 rounded-lg border-r-4 border-brand bg-gray-50 p-4">
                   <div className="flex items-center justify-between">
@@ -5769,7 +5920,7 @@ export default function DS160IsraelForm({
               <div className="rounded-lg border border-gray-200 bg-white p-3 space-y-3">
                 <div className="flex flex-col xl:flex-row gap-4 xl:items-start xl:gap-6">
                   <div className="shrink-0 xl:min-w-[260px]">
-                    <FormRadioGroup register={register} getFieldError={getFieldError} label="היה לך רישיון נהיגה אמריקאי?" name="hasUSDriversLicense" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
+                    <FormRadioGroup register={register} getFieldError={getFieldError} label="היה לכם רישיון נהיגה אמריקאי?" name="hasUSDriversLicense" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                   </div>
                   {w.hasUSDriversLicense === 'yes' && (
                     <div className="flex-1 min-w-0 space-y-4 rounded-lg border-r-4 border-brand bg-gray-50 p-4">
@@ -5854,7 +6005,7 @@ export default function DS160IsraelForm({
               <div className="rounded-lg border border-gray-200 bg-white p-3 space-y-3">
                 <div className="flex flex-col xl:flex-row gap-4 xl:items-start xl:gap-6">
                   <div className="shrink-0 xl:min-w-[280px]">
-                    <FormRadioGroup register={register} getFieldError={getFieldError} label="הייתה לך בעבר ויזה לארה״ב?" name="hadUSVisa" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
+                    <FormRadioGroup register={register} getFieldError={getFieldError} label="היה לכם בעבר ויזה לארה״ב?" name="hadUSVisa" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                   </div>
                   {w.hadUSVisa === 'yes' && (
                     <div className="flex-1 min-w-0 space-y-4 rounded-lg border-r-4 border-brand bg-gray-50 p-4">
@@ -5893,11 +6044,11 @@ export default function DS160IsraelForm({
                         </label>
                       </div>
                       <DateSelectInput label="תאריך הנפקת הויזה האחרונה" name="lastVisaIssueDate" hint="ניתן למלא אוטומטית מצילום הויזה" register={register} getFieldError={getFieldError} translationErrors={translationErrors} setValue={setValue} watch={watch} />
-                      <FormRadioGroup register={register} getFieldError={getFieldError} label="האם מבקש/ת אותו סוג ויזה כמו הפעם הקודמת?" name="sameVisaType" options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
-                      <FormRadioGroup register={register} getFieldError={getFieldError} label="האם הויזה הקודמת שלך הונפקה בישראל?" name="visaIssuedInIsrael" options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
+                      <FormRadioGroup register={register} getFieldError={getFieldError} label="האם מבקשים אותו סוג ויזה כמו הפעם הקודמת?" name="sameVisaType" options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
+                      <FormRadioGroup register={register} getFieldError={getFieldError} label="האם הויזה הקודמת שלכם הונפקה בישראל?" name="visaIssuedInIsrael" options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
                       <FormRadioGroup register={register} getFieldError={getFieldError} label="האם עברת טביעות אצבעות של 10 אצבעות בארה״ב?" name="tenPrinted" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                       <div>
-                        <FormRadioGroup register={register} getFieldError={getFieldError} label="האם הויזה שלך בוטלה או נשללה?" name="visaWasCancelled" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
+                        <FormRadioGroup register={register} getFieldError={getFieldError} label="האם הויזה שלכם בוטלה או נשללה?" name="visaWasCancelled" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                         {w.visaWasCancelled === 'yes' && (
                           <div className="mt-2">
                             <FormInput register={register} getFieldError={getFieldError} label="הסבר לביטול/שלילת הויזה" name="visaWasCancelledExplanation" type="textarea" />
@@ -5905,7 +6056,7 @@ export default function DS160IsraelForm({
                         )}
                       </div>
                       <div>
-                        <FormRadioGroup register={register} getFieldError={getFieldError} label="האם הויזה שלך לארה״ב אי פעם אבדה או נגנבה?" name="visaLostOrStolen" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
+                        <FormRadioGroup register={register} getFieldError={getFieldError} label="האם הויזה שלכם לארה״ב אי פעם אבדה או נגנבה?" name="visaLostOrStolen" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                         {w.visaLostOrStolen === 'yes' && (
                           <div className="mt-2 space-y-3 rounded-lg border-r-4 border-amber-400 bg-amber-50 p-3">
                             <FormInput register={register} getFieldError={getFieldError} label="שנת האובדן / גניבה" name="visaLostOrStolenYear" hint="לדוגמה: 2018" />
@@ -5927,7 +6078,7 @@ export default function DS160IsraelForm({
                 <FormRadioGroup
                   register={register}
                   getFieldError={getFieldError}
-                  label="האם אי פעם נדחית לויזה לארה״ב, נסרבת כניסה, הפרת תנאי שהייה, או נסוגה מבקשה?"
+                  label="האם אי פעם נדחתם לוויזה לארה״ב, סורבתם כניסה, הפרתם תנאי שהייה, או משכתם בקשה?"
                   name="refusedOrDeniedUS"
                   options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]}
                 />
@@ -5943,7 +6094,7 @@ export default function DS160IsraelForm({
                 <FormRadioGroup
                   register={register}
                   getFieldError={getFieldError}
-                  label="האם הוגשה בעבר בקשת הגירה עבורך?"
+                  label="האם הוגשה בעבר בקשת הגירה עבורכם?"
                   name="immigrantPetition"
                   options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]}
                 />
@@ -5968,7 +6119,7 @@ export default function DS160IsraelForm({
             <FormRadioGroup
               register={register}
               getFieldError={getFieldError}
-              label="האם יש לך איש קשר בארה״ב?"
+              label="האם יש לכם איש קשר בארה״ב?"
               name="hasUSContact"
               options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]}
             />
@@ -6124,7 +6275,7 @@ export default function DS160IsraelForm({
               excludeFormId={formUUIDRef.current || storageFormId}
             />
             <p className="text-sm text-gray-600 bg-brand-soft border border-brand/15 rounded p-3">
-              הערה: אנא מסור/י מידע על הוריך הביולוגיים. אם אומצת, מסור/י מידע על הוריך המאמצים.
+              הערה: מסרו מידע על ההורים הביולוגיים. אם אומצתם, מסרו מידע על ההורים המאמצים.
             </p>
 
             {/* ── Father ── */}
@@ -6177,7 +6328,7 @@ export default function DS160IsraelForm({
               </div>
 
               {/* Is father in the U.S.? */}
-              <FormRadioGroup register={register} getFieldError={getFieldError} label="האם אביך נמצא בארה״ב?" name="fatherInUS" options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
+              <FormRadioGroup register={register} getFieldError={getFieldError} label="האם האב שלכם נמצא בארה״ב?" name="fatherInUS" options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
               {w.fatherInUS === 'yes' && (
                 <div className="pr-4 border-r-4 border-brand">
                   <FormSelect register={register} getFieldError={getFieldError} label="מעמד האב" name="fatherUSStatus"
@@ -6236,7 +6387,7 @@ export default function DS160IsraelForm({
               </div>
 
               {/* Is mother in the U.S.? */}
-              <FormRadioGroup register={register} getFieldError={getFieldError} label="האם אמך נמצאת בארה״ב?" name="motherInUS" options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
+              <FormRadioGroup register={register} getFieldError={getFieldError} label="האם האם שלכם נמצאת בארה״ב?" name="motherInUS" options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
               {w.motherInUS === 'yes' && (
                 <div className="pr-4 border-r-4 border-brand">
                   <FormSelect register={register} getFieldError={getFieldError} label="מעמד האם" name="motherUSStatus"
@@ -6252,13 +6403,13 @@ export default function DS160IsraelForm({
 
             {/* ── Q1: Immediate relatives (not parents) ── */}
             <FormRadioGroup register={register} getFieldError={getFieldError}
-              label="האם יש לך קרובי משפחה מדרגה ראשונה (לא כולל הורים) בארה״ב?"
+              label="האם יש לכם קרובי משפחה מדרגה ראשונה (לא כולל הורים) בארה״ב?"
               name="hasCloseRelativesInUS"
               options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
 
             {w.hasCloseRelativesInUS === 'yes' && (
               <div className="space-y-4 pl-2 border-r-4 border-brand pr-4">
-                <p className="text-sm text-gray-600">אנא מסור/י את הפרטים הבאים:</p>
+                <p className="text-sm text-gray-600">מסרו את הפרטים הבאים:</p>
                 {translationErrors.has('spouseRelationshipConflict') && (
                   <div className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-700">
                     קרוב/ת משפחה בארה״ב סומן/ה כבן/בת זוג, אך השם אינו תואם לפרטי בן/בת הזוג.
@@ -6319,7 +6470,7 @@ export default function DS160IsraelForm({
             {/* ── Q2: Any other relatives — only shown if Q1 is NO ── */}
             {w.hasCloseRelativesInUS === 'no' && (
               <FormRadioGroup register={register} getFieldError={getFieldError}
-                label="האם יש לך קרובים נוספים בארה״ב?"
+                label="האם יש לכם קרובים נוספים בארה״ב?"
                 name="hasOtherRelativesInUS"
                 options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
             )}
@@ -6338,7 +6489,7 @@ export default function DS160IsraelForm({
               }}
             />
             <p className="text-sm text-gray-600 bg-brand-soft border border-brand/15 rounded p-3">
-              הערה: אנא מסור/י מידע על תעסוקתך או לימודיך הנוכחיים.
+              הערה: מסרו מידע על התעסוקה או הלימודים שלכם הנוכחיים.
             </p>
             <div className="space-y-3 mb-4">
               {/* Level 1 — primary category */}
@@ -6382,7 +6533,7 @@ export default function DS160IsraelForm({
                     {...register('currentOccupation')}
                     className={`rounded-md p-2 border ${getFieldError('currentOccupation') ? 'border-red-400 bg-red-50' : 'border-gray-300'}`}
                   >
-                    <option value="">בחר תחום...</option>
+                    <option value="">בחרו תחום...</option>
                     <option value="AGRICULTURE">חקלאות</option>
                     <option value="ARTIST/PERFORMER">אמן / מבצע</option>
                     <option value="BUSINESS">עסקים</option>
@@ -6473,7 +6624,7 @@ export default function DS160IsraelForm({
                   )}
                 </div>
 
-                <FormInput register={register} getFieldError={getFieldError} label="תיאור קצר של תפקידיך:" name="jobDuties" type="textarea" />
+                <FormInput register={register} getFieldError={getFieldError} label="תיאור קצר של התפקידים:" name="jobDuties" type="textarea" />
               </div>
             )}
 
@@ -6499,7 +6650,7 @@ export default function DS160IsraelForm({
             )}
 
             <FormRadioGroup register={register} getFieldError={getFieldError}
-              label="האם עבדת בעבר?"
+              label="האם עבדתם בעבר?"
               name="workedAnotherJobLast5Years"
               options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
 
@@ -6579,7 +6730,7 @@ export default function DS160IsraelForm({
 
                     <DateSelectInput label="תאריך תחילת העסקה" name={`previousEmployments.${i}.dateFrom`} register={register} getFieldError={getFieldError} setValue={setValue} watch={watch} />
                     <DateSelectInput label="תאריך סיום העסקה" name={`previousEmployments.${i}.dateTo`} register={register} getFieldError={getFieldError} setValue={setValue} watch={watch} />
-                    <FormInput register={register} getFieldError={getFieldError} label="תיאור קצר של תפקידיך:" name={`previousEmployments.${i}.duties`} type="textarea" />
+                    <FormInput register={register} getFieldError={getFieldError} label="תיאור קצר של התפקידים:" name={`previousEmployments.${i}.duties`} type="textarea" />
                   </div>
                 ))}
                 <button type="button"
@@ -6602,13 +6753,13 @@ export default function DS160IsraelForm({
             />
 
             <FormRadioGroup register={register} getFieldError={getFieldError}
-              label="האם למדת במוסד חינוכי ברמת תיכון ומעלה?"
+              label="האם למדתם במוסד חינוכי ברמת תיכון ומעלה?"
               name="hasEducation"
               options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
 
             {w.hasEducation === 'yes' && (
               <div className="space-y-4">
-                <p className="text-sm text-gray-600">אנא מסור/י מידע על מוסדות הלימוד בהם למדת.</p>
+                <p className="text-sm text-gray-600">מסרו מידע על מוסדות הלימוד בהם למדתם.</p>
                 {educationRecordFields.map((field, i) => (
                   <div key={field.id} className="bg-gray-50 border border-gray-200 rounded p-4 space-y-3">
                     <div className="flex items-center justify-between">
@@ -6666,7 +6817,7 @@ export default function DS160IsraelForm({
 
             {/* Q: Clan or Tribe */}
             <FormRadioGroup register={register} getFieldError={getFieldError}
-              label="האם אתה שייך לשבט או קבוצה אתנית?"
+              label="האם אתם שייכים לשבט או קבוצה אתנית?"
               name="hasClanOrTribe"
               options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
             {w.hasClanOrTribe === 'yes' && (
@@ -6677,7 +6828,7 @@ export default function DS160IsraelForm({
 
             {/* Languages — repeatable */}
             <div className={`space-y-2 ${translationErrors.has('languagesList.0.name') ? 'rounded-md bg-red-50 p-2' : ''}`}>
-              <p className="font-semibold text-sm text-gray-700">שפות שאתה דובר <span className="text-red-500">*</span></p>
+              <p className="font-semibold text-sm text-gray-700">שפות שאתם דוברים <span className="text-red-500">*</span></p>
               {languagesListFields.map((field, i) => (
                 <div key={field.id} className="flex items-center gap-3 bg-gray-50 border border-gray-200 rounded p-3">
                   <div className="flex flex-col gap-1 flex-1">
@@ -6703,12 +6854,12 @@ export default function DS160IsraelForm({
 
             {/* Q: Countries visited last 5 years — repeatable */}
             <FormRadioGroup register={register} getFieldError={getFieldError}
-              label="האם ביקרת במדינות אחרות בחמש השנים האחרונות?"
+              label="האם ביקרתם במדינות אחרות בחמש השנים האחרונות?"
               name="visitedAbroadLast5Years"
               options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
             {w.visitedAbroadLast5Years === 'yes' && (
               <div className="space-y-2 pl-2 border-r-4 border-brand pr-4">
-                <p className="text-sm text-gray-600">רשימת מדינות שביקרת בהן</p>
+                <p className="text-sm text-gray-600">רשימת מדינות שביקרתם בהן</p>
                 {countriesVisitedFields.map((field, i) => (
                   <div key={field.id} className="flex items-end gap-3 bg-gray-50 border border-gray-200 rounded p-3">
                     <div className="flex flex-col gap-1 flex-1">
@@ -6734,7 +6885,7 @@ export default function DS160IsraelForm({
 
             {/* Q: Organizations — repeatable, name only */}
             <FormRadioGroup register={register} getFieldError={getFieldError}
-              label="האם השתייכת, תרמת או עבדת עבור ארגון מקצועי, חברתי או צדקה?"
+              label="האם השתייכתם, תרמתם או עבדתם עבור ארגון מקצועי, חברתי או צדקה?"
               name="hasOrganizations"
               options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
             {w.hasOrganizations === 'yes' && (
@@ -6768,7 +6919,7 @@ export default function DS160IsraelForm({
 
             {/* Q: Specialized skills */}
             <FormRadioGroup register={register} getFieldError={getFieldError}
-              label="האם יש לך כישורים מיוחדים כגון נשק חם, חומרי נפץ, גרעין, ביולוגיה או כימיה?"
+              label="האם יש לכם כישורים מיוחדים כגון נשק חם, חומרי נפץ, גרעין, ביולוגיה או כימיה?"
               name="hasSpecializedSkills"
               options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
             {w.hasSpecializedSkills === 'yes' && (
@@ -6785,13 +6936,13 @@ export default function DS160IsraelForm({
                 </p>
               )}
               <FormRadioGroup register={register} getFieldError={getFieldError}
-                label="האם שירתת בצבא?"
+                label="האם שירתתם בצבא?"
                 name="servedInMilitary"
                 options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
             </div>
             {w.servedInMilitary === 'yes' && (
               <div className="space-y-4 pl-2 border-r-4 border-brand pr-4">
-                <p className="text-sm text-gray-600">אנא מסור/י את פרטי השירות:</p>
+                <p className="text-sm text-gray-600">מסרו את פרטי השירות:</p>
                 {militaryServiceFields.map((field, i) => (
                   <div key={field.id} className="bg-gray-50 border border-gray-200 rounded p-4 space-y-3">
                     <div className="flex items-center justify-between">
@@ -6805,7 +6956,7 @@ export default function DS160IsraelForm({
                     <div className="flex flex-col gap-1">
                       <label className="font-semibold text-sm text-gray-700">דרגה</label>
                       <select {...register(`militaryService.${i}.rank`)} className="rounded-md p-2 border border-gray-300 bg-white" dir="ltr">
-                        <option value="">-- בחר דרגה --</option>
+                        <option value="">-- בחרו דרגה --</option>
                         {IDF_RANKS.map((r) => (
                           <option key={r.en} value={r.en}>{r.en} ({r.he})</option>
                         ))}
@@ -6827,7 +6978,7 @@ export default function DS160IsraelForm({
 
             {/* Q: Paramilitary */}
             <FormRadioGroup register={register} getFieldError={getFieldError}
-              label="האם שירתת, היית חבר, או היית מעורב ביחידה פרא-צבאית, קבוצת מורדים, או ארגון חמוש?"
+              label="האם שירתתם, הייתם חברים, או הייתם מעורבים ביחידה פרא-צבאית, קבוצת מורדים, או ארגון חמוש?"
               name="hasParamilitary"
               options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
             {w.hasParamilitary === 'yes' && (
@@ -6856,7 +7007,7 @@ export default function DS160IsraelForm({
               <p className="text-sm font-semibold text-orange-800">שאלות חשובות — יש לענות עליהן</p>
               <div className="bg-white border border-gray-200 rounded-lg p-4 space-y-3">
                 <FormRadioGroup register={register} getFieldError={getFieldError}
-                  label="האם הורשעת בפשע כלשהו או נעצרת אי פעם?"
+                  label="האם הורשעתם בפשע כלשהו או נעצרתם אי פעם?"
                   name="arrestedOrConvicted"
                   options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                 {w.arrestedOrConvicted === 'yes' && (
@@ -6865,7 +7016,7 @@ export default function DS160IsraelForm({
               </div>
               <div className="bg-white border border-gray-200 rounded-lg p-4 space-y-3">
                 <FormRadioGroup register={register} getFieldError={getFieldError}
-                  label="האם שהית בארצות הברית ללא אישור חוקי, או הפרת תנאי ויזה?"
+                  label="האם שהיתם בארצות הברית ללא אישור חוקי, או הפרתם תנאי ויזה?"
                   name="illegalStayInUS"
                   options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
               </div>
@@ -6873,7 +7024,7 @@ export default function DS160IsraelForm({
 
             {/* Toggle */}
             <div className="flex items-center gap-6 flex-wrap bg-amber-50 border border-amber-200 rounded-lg p-4">
-              <span className="font-semibold text-gray-700 text-sm">האם אחת מהשאלות הבאות מתאימה לך?</span>
+              <span className="font-semibold text-gray-700 text-sm">האם אחת מהשאלות הבאות מתאימה לכם?</span>
               <label className="flex items-center gap-2 cursor-pointer text-sm text-gray-700">
                 <input
                   type="radio"
@@ -6882,7 +7033,7 @@ export default function DS160IsraelForm({
                   onChange={() => setSecuritySectionOpen(false)}
                   className="accent-green-600 w-4 h-4"
                 />
-                לא — תשובתי לכל השאלות היא "לא"
+                לא — התשובה לכל השאלות היא "לא"
               </label>
               <label className="flex items-center gap-2 cursor-pointer text-sm text-gray-700">
                 <input
@@ -6892,7 +7043,7 @@ export default function DS160IsraelForm({
                   onChange={() => setSecuritySectionOpen(true)}
                   className="accent-red-600 w-4 h-4"
                 />
-                כן — ברצוני למלא את שאלות האבטחה
+                כן — ברצוננו למלא את שאלות האבטחה
               </label>
             </div>
 
@@ -6906,7 +7057,7 @@ export default function DS160IsraelForm({
                       <FormRadioGroup
                         register={register}
                         getFieldError={getFieldError}
-                        label='האם יש לך מחלה מדבקת בעלת חשיבות לבריאות הציבור? (כולל שחין רך, זיבה, גרנולומה מפשעתית, צרעת מדבקת, לימפוגרנולומה ונראום, עגבת בשלב מדבק, שחפת פעילה, ומחלות נוספות כפי שנקבעו על ידי משרד הבריאות ושירותי האנוש של ארצות הברית.)'
+                        label='האם יש לכם מחלה מדבקת בעלת חשיבות לבריאות הציבור? (כולל שחין רך, זיבה, גרנולומה מפשעתית, צרעת מדבקת, לימפוגרנולומה ונראום, עגבת בשלב מדבק, שחפת פעילה, ומחלות נוספות כפי שנקבעו על ידי משרד הבריאות ושירותי האנוש של ארצות הברית.)'
                         name="communicableDisease"
                         options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]}
                       />
@@ -6918,7 +7069,7 @@ export default function DS160IsraelForm({
                       <FormRadioGroup
                         register={register}
                         getFieldError={getFieldError}
-                        label="האם יש לך הפרעה נפשית או גופנית המהווה, או העלולה להוות, איום על הבטיחות או הרווחה שלך או של אחרים?"
+                        label="האם יש לכם הפרעה נפשית או גופנית המהווה, או העלולה להוות, איום על הבטיחות או הרווחה שלכם או של אחרים?"
                         name="mentalDisorder"
                         options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]}
                       />
@@ -6930,7 +7081,7 @@ export default function DS160IsraelForm({
                       <FormRadioGroup
                         register={register}
                         getFieldError={getFieldError}
-                        label="האם אתה מכור לסמים, או שהיית מכור לסמים בעבר?"
+                        label="האם אתם מכורים לסמים, או שהייתם מכורים לסמים בעבר?"
                         name="drugAbuser"
                         options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]}
                       />
@@ -6946,12 +7097,12 @@ export default function DS160IsraelForm({
                   <h3 className="font-semibold text-gray-700 text-base border-b pb-1">חלק 2 — עבירות פליליות</h3>
                   <div className="space-y-4">
                     {[
-                      { name: 'violatedControlledSubstances', expl: 'violatedControlledSubstancesExplanation', watch: w.violatedControlledSubstances, label: 'האם הפרת אי פעם, או השתתפת בקשירת קשר להפר, חוק כלשהו הנוגע לחומרים מפוקחים?' },
-                      { name: 'engagedInProstitution', expl: 'engagedInProstitutionExplanation', watch: w.engagedInProstitution, label: 'האם אתה מגיע לארצות הברית כדי לעסוק בזנות או בפעילות בלתי חוקית למטרות רווח, או שעסקת בזנות או בסרסרות ב-10 השנים האחרונות?' },
-                      { name: 'moneyLaundering', expl: 'moneyLaunderingExplanation', watch: w.moneyLaundering, label: 'האם היית מעורב אי פעם בהלבנת הון, או שאתה מבקש לעסוק בכך?' },
-                      { name: 'humanTrafficking', expl: 'humanTraffickingExplanation', watch: w.humanTrafficking, label: 'האם ביצעת אי פעם, או קשרת קשר לבצע, עבירת סחר בבני אדם בארצות הברית או מחוצה לה?' },
-                      { name: 'aidedHumanTrafficking', expl: 'aidedHumanTraffickingExplanation', watch: w.aidedHumanTrafficking, label: 'האם סייעת ביודעין, עודדת, עזרת או שיתפת פעולה עם אדם שביצע, או שקשר קשר לבצע, עבירת סחר חמורה בבני אדם בארצות הברית או מחוצה לה?' },
-                      { name: 'spouseOfTrafficker', expl: 'spouseOfTraffickerExplanation', watch: w.spouseOfTrafficker, label: 'האם אתה בן או בת הזוג, הבן או הבת של אדם שביצע או קשר קשר לבצע עבירת סחר בבני אדם, והאם בחמש השנים האחרונות נהנית ביודעין מפעילות הסחר?' },
+                      { name: 'violatedControlledSubstances', expl: 'violatedControlledSubstancesExplanation', watch: w.violatedControlledSubstances, label: 'האם הפרתם אי פעם, או השתתפתם בקשירת קשר להפר, חוק כלשהו הנוגע לחומרים מפוקחים?' },
+                      { name: 'engagedInProstitution', expl: 'engagedInProstitutionExplanation', watch: w.engagedInProstitution, label: 'האם אתם מגיעים לארצות הברית כדי לעסוק בזנות או בפעילות בלתי חוקית למטרות רווח, או שעסקתם בזנות או בסרסרות ב-10 השנים האחרונות?' },
+                      { name: 'moneyLaundering', expl: 'moneyLaunderingExplanation', watch: w.moneyLaundering, label: 'האם הייתם מעורבים אי פעם בהלבנת הון, או שאתם מבקשים לעסוק בכך?' },
+                      { name: 'humanTrafficking', expl: 'humanTraffickingExplanation', watch: w.humanTrafficking, label: 'האם ביצעתם אי פעם, או קשרתם קשר לבצע, עבירת סחר בבני אדם בארצות הברית או מחוצה לה?' },
+                      { name: 'aidedHumanTrafficking', expl: 'aidedHumanTraffickingExplanation', watch: w.aidedHumanTrafficking, label: 'האם סייעתם ביודעין, עודדתם, עזרתם או שיתפתם פעולה עם אדם שביצע, או שקשר קשר לבצע, עבירת סחר חמורה בבני אדם בארצות הברית או מחוצה לה?' },
+                      { name: 'spouseOfTrafficker', expl: 'spouseOfTraffickerExplanation', watch: w.spouseOfTrafficker, label: 'האם אתם בני או בנות הזוג, או הבנים או הבנות, של אדם שביצע או קשר קשר לבצע עבירת סחר בבני אדם, והאם בחמש השנים האחרונות נהניתם ביודעין מפעילות הסחר?' },
                     ].map(q => (
                       <div key={q.name} className="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-3">
                         <FormRadioGroup register={register} getFieldError={getFieldError} label={q.label} name={q.name} options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
@@ -6968,18 +7119,18 @@ export default function DS160IsraelForm({
                   <h3 className="font-semibold text-gray-700 text-base border-b pb-1">חלק 3 — ביטחון וזכויות אדם</h3>
                   <div className="space-y-4">
                     {[
-                      { name: 'espionage', expl: 'espionageExplanation', watch: w.espionage, label: 'האם אתה מבקש לעסוק בריגול, חבלה, הפרות של פיקוח על יצוא, או כל פעילות בלתי חוקית אחרת בעת שהותך בארצות הברית?' },
-                      { name: 'terroristActivities', expl: 'terroristActivitiesExplanation', watch: w.terroristActivities, label: 'האם אתה מבקש לעסוק בפעילות טרור בעת שהותך בארצות הברית, או שעסקת אי פעם בפעילות טרור?' },
-                      { name: 'supportedTerrorists', expl: 'supportedTerroristsExplanation', watch: w.supportedTerrorists, label: 'האם סיפקת אי פעם, או שאתה מתכוון לספק, סיוע כספי או תמיכה אחרת למחבלים או לארגוני טרור?' },
-                      { name: 'terroristMember', expl: 'terroristMemberExplanation', watch: w.terroristMember, label: 'האם אתה חבר או נציג של ארגון טרור?' },
-                      { name: 'spouseOfTerrorist', expl: 'spouseOfTerroristExplanation', watch: w.spouseOfTerrorist, label: 'האם אתה בן או בת הזוג, הבן או הבת של אדם שעסק בפעילות טרור, לרבות מתן סיוע כספי או תמיכה אחרת למחבלים או לארגוני טרור, בחמש השנים האחרונות?' },
-                      { name: 'genocide', expl: 'genocideExplanation', watch: w.genocide, label: 'האם הורית, הסית, ביצעת, סייעת או השתתפת בדרך אחרת ברצח עם?' },
-                      { name: 'torture', expl: 'tortureExplanation', watch: w.torture, label: 'האם ביצעת, הורית, הסית, סייעת או השתתפת בדרך אחרת בעינויים?' },
-                      { name: 'extrajudicialKillings', expl: 'extrajudicialKillingsExplanation', watch: w.extrajudicialKillings, label: 'האם ביצעת, הורית, הסית, סייעת או השתתפת בדרך אחרת בהריגות ללא משפט, הריגות פוליטיות, או מעשי אלימות אחרים?' },
-                      { name: 'childSoldiers', expl: 'childSoldiersExplanation', watch: w.childSoldiers, label: 'האם עסקת אי פעם בגיוס או בשימוש בילדים-חיילים?' },
-                      { name: 'religiousFreedomViolations', expl: 'religiousFreedomViolationsExplanation', watch: w.religiousFreedomViolations, label: 'האם, בעת ששירתת כעובד מדינה, היית אחראי או ביצעת באופן ישיר הפרות חמורות במיוחד של חופש הדת?' },
-                      { name: 'populationControls', expl: 'populationControlsExplanation', watch: w.populationControls, label: 'האם היית מעורב באופן ישיר בקביעה או באכיפה של פיקוח על אוכלוסין שכפה על אישה הפלה בניגוד לבחירתה, או עיקור של גבר או אישה בניגוד לרצונם?' },
-                      { name: 'organTransplantation', expl: 'organTransplantationExplanation', watch: w.organTransplantation, label: 'האם היית מעורב באופן ישיר בהשתלת איברים או רקמות אנושיות בכפייה?' },
+                      { name: 'espionage', expl: 'espionageExplanation', watch: w.espionage, label: 'האם אתם מבקשים לעסוק בריגול, חבלה, הפרות של פיקוח על יצוא, או כל פעילות בלתי חוקית אחרת בעת שהותכם בארצות הברית?' },
+                      { name: 'terroristActivities', expl: 'terroristActivitiesExplanation', watch: w.terroristActivities, label: 'האם אתם מבקשים לעסוק בפעילות טרור בעת שהותכם בארצות הברית, או שעסקתם אי פעם בפעילות טרור?' },
+                      { name: 'supportedTerrorists', expl: 'supportedTerroristsExplanation', watch: w.supportedTerrorists, label: 'האם סיפקתם אי פעם, או שאתם מתכוונים לספק, סיוע כספי או תמיכה אחרת למחבלים או לארגוני טרור?' },
+                      { name: 'terroristMember', expl: 'terroristMemberExplanation', watch: w.terroristMember, label: 'האם אתם חברים או נציגים של ארגון טרור?' },
+                      { name: 'spouseOfTerrorist', expl: 'spouseOfTerroristExplanation', watch: w.spouseOfTerrorist, label: 'האם אתם בני או בנות הזוג, או הבנים או הבנות, של אדם שעסק בפעילות טרור, לרבות מתן סיוע כספי או תמיכה אחרת למחבלים או לארגוני טרור, בחמש השנים האחרונות?' },
+                      { name: 'genocide', expl: 'genocideExplanation', watch: w.genocide, label: 'האם הוריתם, הסיתם, ביצעתם, סייעתם או השתתפתם בדרך אחרת ברצח עם?' },
+                      { name: 'torture', expl: 'tortureExplanation', watch: w.torture, label: 'האם ביצעתם, הוריתם, הסיתם, סייעתם או השתתפתם בדרך אחרת בעינויים?' },
+                      { name: 'extrajudicialKillings', expl: 'extrajudicialKillingsExplanation', watch: w.extrajudicialKillings, label: 'האם ביצעתם, הוריתם, הסיתם, סייעתם או השתתפתם בדרך אחרת בהריגות ללא משפט, הריגות פוליטיות, או מעשי אלימות אחרים?' },
+                      { name: 'childSoldiers', expl: 'childSoldiersExplanation', watch: w.childSoldiers, label: 'האם עסקתם אי פעם בגיוס או בשימוש בילדים-חיילים?' },
+                      { name: 'religiousFreedomViolations', expl: 'religiousFreedomViolationsExplanation', watch: w.religiousFreedomViolations, label: 'האם, בעת ששירתתם כעובדי מדינה, הייתם אחראים או ביצעתם באופן ישיר הפרות חמורות במיוחד של חופש הדת?' },
+                      { name: 'populationControls', expl: 'populationControlsExplanation', watch: w.populationControls, label: 'האם הייתם מעורבים באופן ישיר בקביעה או באכיפה של פיקוח על אוכלוסין שכפה על אישה הפלה בניגוד לבחירתה, או עיקור של גבר או אישה בניגוד לרצונם?' },
+                      { name: 'organTransplantation', expl: 'organTransplantationExplanation', watch: w.organTransplantation, label: 'האם הייתם מעורבים באופן ישיר בהשתלת איברים או רקמות אנושיות בכפייה?' },
                     ].map(q => (
                       <div key={q.name} className="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-3">
                         <FormRadioGroup register={register} getFieldError={getFieldError} label={q.label} name={q.name} options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
@@ -6996,11 +7147,11 @@ export default function DS160IsraelForm({
                   <h3 className="font-semibold text-gray-700 text-base border-b pb-1">חלק 4 — הפרות הגירה</h3>
                   <div className="space-y-4">
                     {[
-                      { name: 'removalHearing', expl: 'removalHearingExplanation', watch: w.removalHearing, label: 'האם היית אי פעם נושא להליך הרחקה או גירוש?' },
-                      { name: 'immigrationFraud', expl: 'immigrationFraudExplanation', watch: w.immigrationFraud, label: 'האם ביקשת אי פעם להשיג, או לסייע לאחרים להשיג, ויזה, כניסה לארצות הברית, או הטבת הגירה אחרת, באמצעות מרמה, מצג שווא מכוון, או אמצעים בלתי חוקיים אחרים?' },
-                      { name: 'failedToAttendHearing', expl: 'failedToAttendHearingExplanation', watch: w.failedToAttendHearing, label: 'האם נמנעת מלהתייצב לדיון בנושא הרחקה או אי-קבילות בחמש השנים האחרונות?' },
-                      { name: 'visaViolation', expl: 'visaViolationExplanation', watch: w.visaViolation, label: 'האם שהית אי פעם שלא כדין, חרגת ממשך השהייה שאושר על ידי פקיד הגירה, או הפרת בדרך אחרת את תנאי ויזה אמריקאית?' },
-                      { name: 'deportedFromCountry', expl: 'deportedFromCountryExplanation', watch: w.deportedFromCountry, label: 'האם הורחקת או גורשת אי פעם ממדינה כלשהי?' },
+                      { name: 'removalHearing', expl: 'removalHearingExplanation', watch: w.removalHearing, label: 'האם הייתם אי פעם נושאים להליך הרחקה או גירוש?' },
+                      { name: 'immigrationFraud', expl: 'immigrationFraudExplanation', watch: w.immigrationFraud, label: 'האם ביקשתם אי פעם להשיג, או לסייע לאחרים להשיג, ויזה, כניסה לארצות הברית, או הטבת הגירה אחרת, באמצעות מרמה, מצג שווא מכוון, או אמצעים בלתי חוקיים אחרים?' },
+                      { name: 'failedToAttendHearing', expl: 'failedToAttendHearingExplanation', watch: w.failedToAttendHearing, label: 'האם נמנעתם מלהתייצב לדיון בנושא הרחקה או אי-קבילות בחמש השנים האחרונות?' },
+                      { name: 'visaViolation', expl: 'visaViolationExplanation', watch: w.visaViolation, label: 'האם שהיתם אי פעם שלא כדין, חרגתם ממשך השהייה שאושר על ידי פקיד הגירה, או הפרתם בדרך אחרת את תנאי ויזה אמריקאית?' },
+                      { name: 'deportedFromCountry', expl: 'deportedFromCountryExplanation', watch: w.deportedFromCountry, label: 'האם הורחקתם או גורשתם אי פעם ממדינה כלשהי?' },
                     ].map(q => (
                       <div key={q.name} className="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-3">
                         <FormRadioGroup register={register} getFieldError={getFieldError} label={q.label} name={q.name} options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
@@ -7017,10 +7168,10 @@ export default function DS160IsraelForm({
                   <h3 className="font-semibold text-gray-700 text-base border-b pb-1">חלק 5 — אחר</h3>
                   <div className="space-y-4">
                     {[
-                      { name: 'withheldCustody', expl: 'withheldCustodyExplanation', watch: w.withheldCustody, label: 'האם מנעת אי פעם משמורת על ילד אזרח ארצות הברית, מחוץ לארצות הברית, מאדם שקיבל משמורת חוקית מבית משפט אמריקאי?' },
-                      { name: 'votedIllegally', expl: 'votedIllegallyExplanation', watch: w.votedIllegally, label: 'האם הצבעת בארצות הברית בניגוד לחוק או לתקנה?' },
-                      { name: 'renouncedCitizenship', expl: 'renouncedCitizenshipExplanation', watch: w.renouncedCitizenship, label: 'האם ויתרת אי פעם על אזרחות ארצות הברית כדי להימנע מתשלום מסים?' },
-                      { name: 'publicSchoolWithoutReimbursement', expl: 'publicSchoolWithoutReimbursementExplanation', watch: w.publicSchoolWithoutReimbursement, label: 'האם למדת בבית ספר יסודי ציבורי בסטטוס סטודנט (F), או בבית ספר תיכון ציבורי לאחר 30 בנובמבר 1996, בלי להחזיר לבית הספר את עלות הלימודים?' },
+                      { name: 'withheldCustody', expl: 'withheldCustodyExplanation', watch: w.withheldCustody, label: 'האם מנעתם אי פעם משמורת על ילד אזרח ארצות הברית, מחוץ לארצות הברית, מאדם שקיבל משמורת חוקית מבית משפט אמריקאי?' },
+                      { name: 'votedIllegally', expl: 'votedIllegallyExplanation', watch: w.votedIllegally, label: 'האם הצבעתם בארצות הברית בניגוד לחוק או לתקנה?' },
+                      { name: 'renouncedCitizenship', expl: 'renouncedCitizenshipExplanation', watch: w.renouncedCitizenship, label: 'האם ויתרתם אי פעם על אזרחות ארצות הברית כדי להימנע מתשלום מסים?' },
+                      { name: 'publicSchoolWithoutReimbursement', expl: 'publicSchoolWithoutReimbursementExplanation', watch: w.publicSchoolWithoutReimbursement, label: 'האם למדתם בבית ספר יסודי ציבורי בסטטוס סטודנט (F), או בבית ספר תיכון ציבורי לאחר 30 בנובמבר 1996, בלי להחזיר לבית הספר את עלות הלימודים?' },
                     ].map(q => (
                       <div key={q.name} className="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-3">
                         <FormRadioGroup register={register} getFieldError={getFieldError} label={q.label} name={q.name} options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
@@ -7044,12 +7195,12 @@ export default function DS160IsraelForm({
               excludeFormId={formUUIDRef.current || storageFormId}
             />
             <p className="text-sm text-gray-600">
-              בחר את פלטפורמות המדיה החברתית בהן השתמשת במהלך 5 השנים האחרונות והזן את שם המשתמש שלך. אל תמסור סיסמאות.
+              בחרו את פלטפורמות המדיה החברתית בהן השתמשתם במהלך 5 השנים האחרונות והזינו את שם המשתמש שלכם. אל תמסרו סיסמאות.
             </p>
             <FormRadioGroup
               register={register}
               getFieldError={getFieldError}
-              label="האם השתמשת ברשתות חברתיות במהלך 5 השנים האחרונות?"
+              label="האם השתמשתם ברשתות חברתיות במהלך 5 השנים האחרונות?"
               name="hasSocialMedia"
               options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]}
             />
@@ -7064,7 +7215,7 @@ export default function DS160IsraelForm({
                       className={`w-full rounded-md p-2 border text-sm bg-white ${getFieldError(`socialMediaAccounts.${index}.platform`) ? 'border-red-400 bg-red-50' : 'border-gray-300'}`}
                       dir="ltr"
                     >
-                      <option value="">-- SELECT ONE --</option>
+                      <option value="">-- בחרו --</option>
                       <option>Facebook</option>
                       <option>Instagram</option>
                       <option>Twitter / X</option>
@@ -7115,7 +7266,7 @@ export default function DS160IsraelForm({
               <FormRadioGroup
                 register={register}
                 getFieldError={getFieldError}
-                label="האם ברצונך לספק מידע על נוכחותך באתרים אחרים / אפליקציות (יצירה ושיתוף תוכן) ב-5 השנים האחרונות?"
+                label="האם ברצונכם לספק מידע על הנוכחות שלכם באתרים אחרים / אפליקציות (יצירה ושיתוף תוכן) ב-5 השנים האחרונות?"
                 name="hasWebsiteContent"
                 options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]}
               />
@@ -7148,7 +7299,7 @@ export default function DS160IsraelForm({
               excludePathname={loadedBlobKeyRef.current}
               excludeFormId={formUUIDRef.current || storageFormId}
             />
-            <FormRadioGroup register={register} getFieldError={getFieldError} label="לאן תגש לראיון?" name="interviewLocation" options={[
+            <FormRadioGroup register={register} getFieldError={getFieldError} label="היכן תרצו להתראיין?" name="interviewLocation" options={[
               { label: 'הירקון 71, תל אביב', value: 'tel_aviv' },
               { label: 'דוד פלוסר 14, ירושלים', value: 'jerusalem' },
             ]} />
@@ -7157,9 +7308,11 @@ export default function DS160IsraelForm({
 
           {import.meta.env.VITE_EXTRA_DOCS === 'true' && (
           <section className="space-y-4">
-            <h2 className="text-2xl font-bold border-b pb-2 text-gray-800">מסמכים נוספים (לא מתוכננים בטופס)</h2>
+            <h2 className="text-2xl font-bold border-b pb-2 text-gray-800">{guestMode ? 'מסמכים נוספים' : 'מסמכים נוספים (לא מתוכננים בטופס)'}</h2>
             <p className="text-sm text-gray-600">
-              להעלאת מסמכים שלא מופיעים בשאלות למעלה (למשל אישורים, מכתבים, צילומים נוספים). הקבצים ייכללו בתרגום וב-PDF יחד עם שאר המסמכים.
+              {guestMode
+                ? 'אפשר להעלות כאן מסמכים שלא הופיעו בשאלות למעלה, למשל אישורים, מכתבים או צילומים נוספים.'
+                : 'להעלאת מסמכים שלא מופיעים בשאלות למעלה (למשל אישורים, מכתבים, צילומים נוספים). הקבצים ייכללו בתרגום וב-PDF יחד עם שאר המסמכים.'}
             </p>
             <FormInput
               register={register}
@@ -7298,7 +7451,7 @@ export default function DS160IsraelForm({
                 onOpenReview={translateUi.phase === 'valid' ? openTranslationReview : undefined}
               />
             )}
-            {translationErrors.size > 0 && (
+            {errorsRevealed && translationErrors.size > 0 && (
               <div
                 className="w-full rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 text-right"
                 dir="rtl"
@@ -7344,15 +7497,25 @@ export default function DS160IsraelForm({
                 {guestMode ? 'שמירה' : 'שמור טיוטה'}
               </button>
               {guestMode ? (
-                <button
-                  type="button"
-                  disabled={asyncFlow.phase === 'working' || !guestCanSubmit}
-                  title={guestCanSubmit ? undefined : 'אפשר לשלוח רק אחרי שכל שדות החובה מלאים'}
-                  onClick={() => { void submitGuestForm() }}
-                  className="rounded-xl bg-brand px-5 py-2 font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  שליחה
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={asyncFlow.phase === 'working' || !guestCanSubmit}
+                    onClick={() => { void submitGuestForm() }}
+                    className="rounded-xl bg-brand px-5 py-2 font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    שליחה
+                  </button>
+                  {guestMissingCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={revealMissingFields}
+                      className="text-sm font-semibold text-amber-800 underline decoration-amber-300"
+                    >
+                      נשארו {guestMissingCount} שדות למילוי
+                    </button>
+                  )}
+                </div>
               ) : (
                 <button
                   type="button"
@@ -7381,16 +7544,21 @@ export default function DS160IsraelForm({
           <p className="text-[11px] font-semibold tracking-wide">ניווט בשאלון</p>
         </div>
         <div data-section-nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5">
-          {sectionNav.map((section) => (
-            <button
-              key={section.id}
-              type="button"
-              onClick={() => scrollToFormSection(section.id)}
-              className="rounded-lg px-2 py-1.5 text-right text-[12px] font-medium text-slate-700 hover:bg-brand-soft hover:text-brand-dark"
-            >
-              {section.label}
-            </button>
-          ))}
+          {sectionNav.map((section) => {
+            const status = sectionStatusById[section.id]
+            return (
+              <button
+                key={section.id}
+                type="button"
+                onClick={() => scrollToFormSection(section.id)}
+                aria-label={`${section.label}, ${SECTION_STATUS_TEXT[status] || ''}`}
+                className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-right text-[12px] font-medium text-slate-700 hover:bg-brand-soft hover:text-brand-dark"
+              >
+                <span className="min-w-0 truncate">{section.label}</span>
+                <SectionStatusMark status={status} />
+              </button>
+            )
+          })}
         </div>
       </nav>
       </div>
@@ -7403,7 +7571,7 @@ export default function DS160IsraelForm({
         >
           <div className="flex w-full max-w-sm flex-col gap-4 rounded-2xl bg-white p-6 shadow-2xl" dir="rtl">
             <h2 className="text-lg font-semibold text-ink">שינויים שלא נשמרו</h2>
-            <p className="text-sm text-slate-600">יש שינויים שלא נשמרו בטופס. האם ברצונך לשמור לפני היציאה?</p>
+            <p className="text-sm text-slate-600">יש שינויים שלא נשמרו בטופס. האם ברצונכם לשמור לפני היציאה?</p>
             <div className="flex flex-col gap-2">
               <button
                 disabled={exitSaving}
@@ -7462,7 +7630,7 @@ export default function DS160IsraelForm({
             <div className="space-y-3 border-b border-line px-4 py-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="text-xs font-semibold text-brand">שלב 2 מתוך 4</p>
+                  <p className="text-xs font-semibold text-brand">{stageProgressLabel('translation')}</p>
                   <h2 id="translate-title" className="text-lg font-semibold text-ink">
                     בדיקת התרגום
                   </h2>
@@ -7536,8 +7704,8 @@ export default function DS160IsraelForm({
                   />
                 )}
                 {translateUi.attachmentLabels?.length > 0 && (
-                  <p className="px-4 pt-3 text-xs text-gray-600 border-b pb-2 text-left" dir="ltr">
-                    Analyzed documents: {translateUi.attachmentLabels.join(', ')}
+                  <p className="border-b px-4 pb-2 pt-3 text-right text-xs text-gray-600" dir="rtl">
+                    מסמכים שנותחו: <span dir="ltr">{translateUi.attachmentLabels.join(', ')}</span>
                   </p>
                 )}
                 <div id="translation-review-text" className="p-4 overflow-y-auto text-sm text-gray-800 font-sans text-left" dir="ltr">

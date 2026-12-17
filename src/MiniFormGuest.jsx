@@ -11,7 +11,7 @@ export default function MiniFormGuest({ guestToken }) {
 
   useEffect(() => {
     if (!guestToken) {
-      setLoadError('קישור לא תקף')
+      setLoadError('הקישור אינו תקין, פנו לנציג')
       setPhase('error')
       return undefined
     }
@@ -21,7 +21,7 @@ export default function MiniFormGuest({ guestToken }) {
       .then(({ ok, json }) => {
         if (cancelled) return
         if (!ok || !json.payload) {
-          setLoadError(json.error || 'קישור לא תקף')
+          setLoadError('הקישור אינו תקין, פנו לנציג')
           setPhase('error')
           return
         }
@@ -31,7 +31,7 @@ export default function MiniFormGuest({ guestToken }) {
       })
       .catch((error) => {
         if (cancelled) return
-        setLoadError(error?.message || 'שגיאת רשת')
+        setLoadError(toHebrewError(error?.message || 'שגיאת רשת'))
         setPhase('error')
       })
     return () => {
@@ -52,8 +52,7 @@ export default function MiniFormGuest({ guestToken }) {
       <div dir="rtl" className="flex min-h-screen items-center justify-center bg-paper px-4 font-sans">
         <div className="w-full max-w-sm space-y-3 rounded-2xl border border-line bg-white p-8 text-center">
           <BrandMark subtitle="" />
-          <p className="font-semibold text-ink">הקישור אינו תקף</p>
-          <p className="text-sm text-slate-500">{toHebrewError(loadError)}</p>
+          <p className="font-semibold text-ink">{loadError || 'הקישור אינו תקין, פנו לנציג'}</p>
         </div>
       </div>
     )

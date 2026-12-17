@@ -42,7 +42,7 @@ function RerunIcon() {
   )
 }
 
-function StepMark({ index, state, working, size = 'md' }) {
+function StepMark({ index, state, working, size = 'md', background = false }) {
   const base = size === 'sm'
     ? 'relative z-10 flex h-[1.875rem] w-[1.875rem] shrink-0 items-center justify-center rounded-full text-[15px] font-semibold'
     : 'relative z-10 flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold'
@@ -51,6 +51,9 @@ function StepMark({ index, state, working, size = 'md' }) {
   }
   if (state === 'failed') {
     return <span className={`${base} bg-red-600 text-white`}>!</span>
+  }
+  if (background) {
+    return <span className={`${base} ${working ? 'stage-blink' : 'bg-slate-100 text-slate-400 ring-1 ring-slate-200'}`}>·</span>
   }
   if (working) {
     return <span className={`${base} stage-blink`}>{index}</span>
@@ -77,12 +80,19 @@ export default function FlowPipeline({
 }) {
   const flow = describeApplicationFlow(record, { hasTranslation, focus })
   const liveIds = liveStageIds(record, activeStage)
+  let stepCursor = 0
+  const shownStages = flow.stages
+    .filter((stage) => stage.state !== 'disabled')
+    .map((stage) => {
+      const step = stage.background ? null : ++stepCursor
+      return { ...stage, step }
+    })
 
   if (variant === 'header') {
     return (
       <div data-flow-pipeline="header" className="min-w-0">
         <ol dir="rtl" className="flex items-center gap-3" aria-label="שלבי הבקשה">
-          {flow.stages.map((stage, index) => (
+          {shownStages.map((stage) => (
             <li
               key={stage.id}
               className={`flex min-w-0 flex-1 items-center justify-center gap-1 ${stage.state === 'disabled' ? 'opacity-60' : ''}`}
@@ -91,7 +101,7 @@ export default function FlowPipeline({
               aria-busy={isWorking(stage, liveIds) ? 'true' : undefined}
               title={`${stage.title}: ${STATE_LABEL[stage.state]}`}
             >
-              <StepMark index={index + 1} state={stage.state} working={isWorking(stage, liveIds)} size="sm" />
+              <StepMark index={stage.step} state={stage.state} working={isWorking(stage, liveIds)} size="sm" background={stage.background} />
               <span className={`truncate text-base font-semibold leading-none ${
                 stage.state === 'upcoming' || stage.state === 'disabled' ? 'text-slate-400' : 'text-ink'
               }`}>
@@ -102,7 +112,7 @@ export default function FlowPipeline({
                       <span>Monday</span>
                     </span>
                   )
-                  : stage.id === 'signup' || stage.id === 'i94'
+                  : stage.id === 'signup'
                     ? <span dir="ltr">{stage.label}</span>
                     : stage.label}
               </span>
@@ -129,7 +139,7 @@ export default function FlowPipeline({
     return (
       <div data-flow-pipeline="compact" className="min-w-0">
         <ol className="flex items-center gap-1" aria-label="שלבי הבקשה">
-          {flow.stages.map((stage) => (
+          {shownStages.map((stage) => (
             <li
               key={stage.id}
               className="min-w-0 flex-1"
@@ -150,8 +160,12 @@ export default function FlowPipeline({
 
   return (
     <div data-flow-pipeline="full" className="min-w-0">
-      <ol className="grid grid-cols-6 gap-1" aria-label="שלבי הבקשה">
-        {flow.stages.map((stage, index) => (
+      <ol
+        className="grid gap-1"
+        style={{ gridTemplateColumns: `repeat(${Math.max(shownStages.length, 1)}, minmax(0, 1fr))` }}
+        aria-label="שלבי הבקשה"
+      >
+        {shownStages.map((stage) => (
           <li
             key={stage.id}
             className={`min-w-0 text-center ${stage.state === 'disabled' ? 'opacity-60' : ''}`}
@@ -160,7 +174,7 @@ export default function FlowPipeline({
             aria-busy={isWorking(stage, liveIds) ? 'true' : undefined}
           >
             <div className="flex justify-center">
-              <StepMark index={index + 1} state={stage.state} working={isWorking(stage, liveIds)} />
+              <StepMark index={stage.step} state={stage.state} working={isWorking(stage, liveIds)} background={stage.background} />
             </div>
             <p className={`mt-1 flex items-center justify-center text-xs font-semibold leading-tight ${
               stage.state === 'upcoming' || stage.state === 'disabled' ? 'text-slate-400' : 'text-ink'
@@ -172,7 +186,7 @@ export default function FlowPipeline({
                     <span>Monday</span>
                   </span>
                 )
-                : stage.id === 'signup' || stage.id === 'i94'
+                : stage.id === 'signup'
                   ? <span dir="ltr">{stage.label}</span>
                   : stage.label}
             </p>

@@ -99,7 +99,7 @@ export const FIELD_META = {
   'educationRecords.0.dateTo':          { label: 'תאריך סיום לימודים' },
   // Misc
   'locationsToVisit.0.location': { label: 'מקומות לביקור בארה״ב' },
-  'countriesVisited.0.country':  { label: 'מדינות שביקרת ב-5 שנים האחרונות' },
+  'countriesVisited.0.country':  { label: 'מדינות שביקרתם ב-5 שנים האחרונות' },
 }
 
 function isEmpty(v) {
@@ -356,7 +356,7 @@ export function calculateCompleteness(data) {
   if (d.visitedAbroadLast5Years === 'yes') {
     const countries = d.countriesVisited || []
     if (!countries.some((c) => String(c?.country ?? '').trim())) {
-      list.push({ field: 'countriesVisited.0.country', label: 'מדינות שביקרת ב-5 שנים האחרונות' })
+      list.push({ field: 'countriesVisited.0.country', label: 'מדינות שביקרתם ב-5 שנים האחרונות' })
     }
   }
   if (d.servedInMilitary === 'yes') {

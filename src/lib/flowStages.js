@@ -18,9 +18,10 @@ export const FLOW_STAGE_DEFS = [
   },
   {
     id: 'i94',
-    label: 'I-94',
-    title: 'היסטוריית כניסות',
-    description: 'שליפת ביקורים קודמים מאתר I-94.',
+    label: 'בדיקת I-94 (ברקע)',
+    title: 'בדיקת I-94 (ברקע)',
+    description: 'רצה ברקע בזמן מילוי השאלון, בלי לחכות לה לפני שממשיכים.',
+    background: true,
   },
   {
     id: 'translation',
@@ -48,6 +49,43 @@ export const FLOW_STAGE_DEFS = [
     disabled: !SIGNUP_STAGE_ACTIVE,
   },
 ]
+
+/** Stages shown in the pipeline. Signup stays out while it is switched off. */
+export function visibleFlowStageDefs() {
+  return FLOW_STAGE_DEFS.filter((stage) => !stage.disabled)
+}
+
+/** Stages the person moves through. The background I-94 check is not one of them. */
+export function numberedFlowStageDefs() {
+  return FLOW_STAGE_DEFS.filter((stage) => !stage.disabled && !stage.background)
+}
+
+const ACTIVE_COUNT_PHRASE = {
+  1: 'שלב פעיל אחד',
+  2: 'שני שלבים פעילים',
+  3: 'שלושה שלבים פעילים',
+  4: 'ארבעה שלבים פעילים',
+  5: 'חמישה שלבים פעילים',
+  6: 'שישה שלבים פעילים',
+}
+
+export function activeStageCountPhrase() {
+  const count = numberedFlowStageDefs().length
+  return ACTIVE_COUNT_PHRASE[count] || `${count} שלבים פעילים`
+}
+
+/** 1-based index among numbered stages, or null for a background/hidden stage. */
+export function numberedStageIndex(stageId) {
+  const index = numberedFlowStageDefs().findIndex((stage) => stage.id === stageId)
+  return index < 0 ? null : index + 1
+}
+
+export function stageProgressLabel(stageId) {
+  const index = numberedStageIndex(stageId)
+  const total = numberedFlowStageDefs().length
+  if (!index || !total) return ''
+  return `שלב ${index} מתוך ${total}`
+}
 
 const OFFICIAL_ACTIVE = new Set([
   'submitted_for_autofill',
