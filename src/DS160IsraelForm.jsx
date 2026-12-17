@@ -7473,29 +7473,27 @@ export default function DS160IsraelForm({
                 </div>
                 {translateUi.phase !== 'running' && (
                   <div className="flex shrink-0 gap-2">
-                    {translationReviewBlocksProgress(translateUi) ? (
+                    <button
+                      type="button"
+                      className="rounded-lg border border-line px-3 py-1.5 text-sm text-slate-700 hover:bg-paper"
+                      onClick={() => {
+                        translateDismissedRef.current = true
+                        resetMondayUi()
+                        setGrokFillNote('')
+                        setGrokFillFailed(false)
+                        setTranslateUi((state) => ({ ...state, open: false }))
+                      }}
+                    >
+                      חזרה לעריכה
+                    </button>
+                    {!translationReviewBlocksProgress(translateUi) && (
                       <button
                         type="button"
-                        className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark"
-                        onClick={() => {
-                          translateDismissedRef.current = true
-                          resetMondayUi()
-                          setGrokFillNote('')
-                          setGrokFillFailed(false)
-                          setTranslateUi((state) => ({ ...state, open: false }))
-                        }}
+                        disabled={grokFillBusy || !String(translateUi.text || '').trim()}
+                        className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
+                        onClick={() => { void handlePreviewSubmit() }}
                       >
-                        חזרה לעריכה
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark"
-                        onClick={() => {
-                          document.getElementById('translation-review-text')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                        }}
-                      >
-                        המשך לתרגום
+                        {grokFillBusy ? 'שולח…' : 'המשך למילוי הרשמי'}
                       </button>
                     )}
                   </div>
