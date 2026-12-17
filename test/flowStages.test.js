@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { describeApplicationFlow, livePipelineStage } from '../src/lib/flowStages.js'
+import { normalizeFlowStages } from '../lib/flowConfig.js'
+import { describeApplicationFlow, livePipelineStage, signupAwaitingStart } from '../src/lib/flowStages.js'
 
 function states(record, options) {
   return describeApplicationFlow(record, options).stages.map((stage) => stage.state)
@@ -134,9 +135,24 @@ test('US Sign-up stays off until it is switched on', () => {
   const flow = describeApplicationFlow({ fillStatus: 'sent_to_monday', signupStatus: 'finished_success' })
   const signup = flow.stages.at(-1)
   assert.equal(signup.id, 'signup')
-  assert.equal(signup.label, 'US Sign-up')
+  assert.equal(signup.label, 'הרשמה לשגרירות')
   assert.equal(signup.state, 'disabled')
   assert.equal(flow.stages.filter((stage) => stage.state !== 'disabled').length, 5)
+})
+
+test('an enabled embassy sign-up stays upcoming until Monday is done, then becomes the open step', () => {
+  const config = normalizeFlowStages([
+    { id: 'signup', enabled: true, mode: 'manual', retryable: true },
+  ])
+  const early = describeApplicationFlow({ fillStatus: 'starting_request', isComplete: true }, { config })
+  assert.equal(early.stages.find((stage) => stage.id === 'signup').state, 'upcoming')
+  assert.equal(early.stages.find((stage) => stage.id === 'signup').label, 'הרשמה לשגרירות')
+  assert.equal(signupAwaitingStart({ fillStatus: 'starting_request', isComplete: true }, config), false)
+
+  const ready = { fillStatus: 'sent_to_monday' }
+  const flow = describeApplicationFlow(ready, { config })
+  assert.equal(flow.stages.find((stage) => stage.id === 'signup').state, 'current')
+  assert.equal(signupAwaitingStart(ready, config), true)
 })
 
 test('a failed translation, Monday upload, or sign-up can be rerun on its own stage', () => {
@@ -166,7 +182,7 @@ test('a failed translation, Monday upload, or sign-up can be rerun on its own st
   })
   assert.equal(signup.stages.at(-1).state, 'failed')
   assert.equal(signup.failed, false)
-  assert.deepEqual(signup.failures, ['US Sign-up נכשל: portal down'])
+  assert.deepEqual(signup.failures, ['הרשמה לשגרירות נכשלה: portal down'])
   const running = describeApplicationFlow({ fillStatus: 'sent_to_monday', signupStatus: 'querying_request' })
   assert.equal(running.stages.at(-1).state, 'current')
   assert.equal(livePipelineStage({ signupStatus: 'querying_request' }), 'signup')

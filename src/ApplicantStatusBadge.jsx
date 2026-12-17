@@ -46,7 +46,7 @@ export default function ApplicantStatusBadge({
       </StatusChip>
       {signupMeta ? (
         <StatusChip id={signupId} detail={signupNote}>
-          <span>US Sign-up</span>
+          <span>הרשמה לשגרירות</span>
           <MondayText logoSize={12}>{signupMeta.label}</MondayText>
         </StatusChip>
       ) : null}

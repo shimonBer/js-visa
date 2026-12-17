@@ -42,9 +42,9 @@ const STAGE_COPY = {
     description: 'התוצאה נשמרת בכרטיס.',
   },
   signup: {
-    label: 'US Sign-up',
-    title: 'US Sign-up',
-    description: 'הרשמה לאתר הוויזה. השלב כבוי עד שיופעל.',
+    label: 'הרשמה לשגרירות',
+    title: 'הרשמה לשגרירות',
+    description: 'פתיחת חשבון באתר הוויזה ומילוי פרטי המבקש.',
   },
 }
 
@@ -170,7 +170,7 @@ function pipelineFailures(record) {
   }
   if (normalizeFillStatus(record?.signupStatus) === 'finished_failure') {
     const detail = String(record?.signupDetail || '').trim()
-    notes.push(detail ? `US Sign-up נכשל: ${detail}` : 'US Sign-up נכשל')
+    notes.push(detail ? `הרשמה לשגרירות נכשלה: ${detail}` : 'הרשמה לשגרירות נכשלה')
   }
   return notes
 }
@@ -369,7 +369,11 @@ function assemble(record, plan, config) {
     const stage = presentStage(item.id, ordered)
     if (!isStageEnabled(ordered, item.id)) return { ...stage, state: 'disabled' }
     if (item.id === 'i94') return { ...stage, state: i94StageState(record) }
-    if (item.id === 'signup') return { ...stage, state: 'upcoming' }
+    if (item.id === 'signup') {
+      const started = Boolean(normalizeFillStatus(record?.signupStatus))
+      if (plan.states.monday === 'done' && !started) return { ...stage, state: 'current' }
+      return { ...stage, state: 'upcoming' }
+    }
     return { ...stage, state: plan.states[item.id] || 'upcoming' }
   })
   return { stages: applyStageFailures(stages, record), ...plan.extra, failures: pipelineFailures(record) }
@@ -378,6 +382,14 @@ function assemble(record, plan, config) {
 function readOptions(options) {
   if (Array.isArray(options)) return { config: options }
   return options && typeof options === 'object' ? options : {}
+}
+
+/** True when staff can start the embassy sign-up for the first time. */
+export function signupAwaitingStart(record = {}, config) {
+  if (!isStageEnabled(resolveConfig(config), 'signup')) return false
+  if (normalizeFillStatus(record?.signupStatus)) return false
+  const signup = describeApplicationFlow(record, { config }).stages.find((stage) => stage.id === 'signup')
+  return signup?.state === 'current'
 }
 
 /**

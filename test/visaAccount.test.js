@@ -139,6 +139,37 @@ test('payload endpoint returns applicant details only for its own token', async 
   assert.equal(wrong.statusCode, 401)
 })
 
+test('payload endpoint reads the DS-160 application id from the confirmation PDF', async () => {
+  process.env.GROK_BOT_WEBHOOK_KEY = SECRET
+  const data = { ...FORM, ds160ApplicationId: '' }
+  const built = buildVisaAccountPost({
+    formId: 'form-1',
+    data,
+    publicOrigin: 'https://portal.example',
+    secret: SECRET,
+  })
+  const res = response()
+  await handleVisaAccountPayload(request({
+    method: 'GET',
+    url: '/api/upload?grok=visa-account-payload&formId=form-1',
+    token: built.post.payloadToken,
+  }), res, {
+    loadForm: async () => ({
+      pathname: 'forms/form-1.json',
+      payload: {
+        data,
+        s3Documents: [{ field: 'ds160ConfirmationPdf', key: 'form-1/dana_cohen_ds160-confirmation.pdf' }],
+      },
+    }),
+    readObject: async () => ({
+      statusCode: 200,
+      stream: new Blob([Buffer.from('Application ID AA00FQCBAB')]).stream(),
+    }),
+  })
+  assert.equal(res.statusCode, 200)
+  assert.equal(JSON.parse(res.body).ds160ApplicationId, 'AA00FQCBAB')
+})
+
 test('finished_success stores the username and posts a Monday update', async () => {
   process.env.GROK_BOT_WEBHOOK_KEY = SECRET
   const built = buildVisaAccountPost({

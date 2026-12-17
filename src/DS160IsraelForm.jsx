@@ -60,7 +60,7 @@ import { compareOcrPasses, runTwoPassOcr } from './lib/ocrReview.js'
 import { applicantFilePrefix } from './lib/translatedFileName.js'
 import { fetchGrokI94Result, startGrokBotFill, startGrokI94Fill, startVisaAccount, storeGrokI94Result } from './lib/grokBotFill.js'
 import FlowPipeline from './FlowPipeline.jsx'
-import { stageProgressLabel } from './lib/flowStages.js'
+import { signupAwaitingStart, stageProgressLabel } from './lib/flowStages.js'
 import { useFlowConfig } from './lib/useFlowConfig.js'
 import { isStageAuto, isStageEnabled, isStageRetryable } from '../lib/flowConfig.js'
 import { MondayText } from './MondayLogo.jsx'
@@ -3621,7 +3621,9 @@ export default function DS160IsraelForm({
     if (stageId === 'ds-160' || stageId === 'signup') {
       const question = stageId === 'ds-160'
         ? 'להריץ שוב את המילוי באתר הרשמי?'
-        : 'להריץ שוב את ההרשמה לאתר הוויזה?'
+        : ranStatus(signupStatus)
+          ? 'להריץ שוב את ההרשמה לשגרירות?'
+          : 'להתחיל הרשמה לשגרירות?'
       if (typeof window !== 'undefined' && !window.confirm(question)) return
     }
     if (stageId === 'i94') return handleRerunI94()
@@ -4772,14 +4774,26 @@ export default function DS160IsraelForm({
                   )}
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => handleSubmitForAutofill()}
-                  disabled={asyncFlow.phase === 'working' || translateUi.loading || translateUi.phase === 'running'}
-                  className="rounded-lg bg-brand px-[1.125rem] py-[0.5625rem] text-lg font-semibold leading-none text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {translateUi.loading || translateUi.phase === 'running' ? 'מתרגם…' : 'המשך לתרגום'}
-                </button>
+                <>
+                  {signupAwaitingStart(flowRecord, flowStages) && (
+                    <button
+                      type="button"
+                      onClick={() => handleRerunStage('signup')}
+                      disabled={rerunBusy || asyncFlow.phase === 'working'}
+                      className="rounded-lg bg-brand px-[1.125rem] py-[0.5625rem] text-lg font-semibold leading-none text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      הרשמה לשגרירות
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleSubmitForAutofill()}
+                    disabled={asyncFlow.phase === 'working' || translateUi.loading || translateUi.phase === 'running'}
+                    className="rounded-lg bg-brand px-[1.125rem] py-[0.5625rem] text-lg font-semibold leading-none text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {translateUi.loading || translateUi.phase === 'running' ? 'מתרגם…' : 'המשך לתרגום'}
+                  </button>
+                </>
               )}
               {!guestMode && onExitToHome && (
                 <button

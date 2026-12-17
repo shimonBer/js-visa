@@ -82,13 +82,6 @@ function canRetry(stage, liveIds, config, staff, onRerunStage) {
   return true
 }
 
-function canStartSignup(stage, liveIds, config, staff, onRerunStage) {
-  if (stage.id !== 'signup' || !staff || !onRerunStage) return false
-  if (stage.state !== 'upcoming') return false
-  if (isWorking(stage, liveIds) || liveIds.includes(stage.id)) return false
-  return isStageEnabled(config, 'signup')
-}
-
 function RetryButton({ busy, onClick }) {
   return (
     <button
@@ -162,7 +155,7 @@ export default function FlowPipeline({
                       : stage.label}
                 </span>
               </span>
-              {(canRetry(stage, liveIds, config, staff, onRerunStage) || canStartSignup(stage, liveIds, config, staff, onRerunStage)) && (
+              {canRetry(stage, liveIds, config, staff, onRerunStage) && (
                 <RetryButton busy={rerunning} onClick={() => onRerunStage(stage.id)} />
               )}
             </li>
@@ -236,7 +229,7 @@ export default function FlowPipeline({
             }`}>
               {STATE_LABEL[stage.state]}
             </p>
-            {(canRetry(stage, liveIds, config, staff, onRerunStage) || canStartSignup(stage, liveIds, config, staff, onRerunStage)) && (
+            {canRetry(stage, liveIds, config, staff, onRerunStage) && (
               <RetryButton busy={rerunning} onClick={() => onRerunStage(stage.id)} />
             )}
           </li>
