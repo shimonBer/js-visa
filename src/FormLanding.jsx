@@ -125,7 +125,7 @@ export default function FormLanding({
         if (cancelled || !data?.statuses) return
         setForms((prev) => prev.map((form) => {
           const row = data.statuses[form.pathname]
-          if (!row?.fillStatus && !row?.i94Status) return form
+          if (!row?.fillStatus && !row?.i94Status && row?.translationRunning !== true) return form
           const sameFill = form.fillStatus === row.fillStatus
             && form.fillStatusAt === row.fillStatusAt
             && (form.fillDetail || '') === (row.fillDetail || '')
@@ -135,7 +135,8 @@ export default function FormLanding({
           const sameI94 = (form.i94Status || '') === (row.i94Status || '')
             && (form.i94StatusAt || null) === (row.i94StatusAt || null)
             && (form.i94Detail || '') === (row.i94Detail || '')
-          if (sameFill && sameSignup && sameI94) return form
+          const sameTranslation = Boolean(form.translationRunning) === (row.translationRunning === true)
+          if (sameFill && sameSignup && sameI94 && sameTranslation) return form
           return {
             ...form,
             fillStatus: row.fillStatus,
@@ -147,6 +148,7 @@ export default function FormLanding({
             i94Status: row.i94Status || '',
             i94StatusAt: row.i94StatusAt || null,
             i94Detail: row.i94Detail || '',
+            translationRunning: row.translationRunning === true,
           }
         }))
       } catch {

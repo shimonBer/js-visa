@@ -4525,6 +4525,7 @@ export default function DS160IsraelForm({
     mondayDs160PdfKeys: watch('mondayDs160PdfKeys'),
     i94Status: i94RunStatus,
     i94Detail: i94RunDetail,
+    translationRunning: translateUi.loading || translateUi.phase === 'running',
     translationFailed: Boolean(String(translateUi.error || '').trim()),
     translationDetail: translateUi.error,
     mondayFailed: submittedPdfMonday.status === 'error' || submittedPdfMonday.status === 'not_found',
@@ -4646,7 +4647,6 @@ export default function DS160IsraelForm({
       <ErrorNotice message={activeFailure?.message || ''} onClose={() => activeFailure?.dismiss()} />
       <LoadingOverlay
         message={
-          translateUi.loading ? 'מתרגם את הטופס… עשוי לקחת עד דקה' :
           mondayUi.uploading ? 'מעלה PDF…' :
           mondayUi.searching ? 'מחפש את הכרטיס…' :
           asyncFlow.phase === 'working' ? (asyncFlow.message || 'שומר…') :
@@ -4728,7 +4728,7 @@ export default function DS160IsraelForm({
                   variant="header"
                   record={flowRecord}
                   hasTranslation={hasTranslation}
-                  activeStage={translateUi.loading ? 'translation' : ''}
+                  activeStage={translateUi.loading || translateUi.phase === 'running' ? 'translation' : ''}
                   onRerunStage={(stageId) => { void handleRerunStage(stageId) }}
                   rerunning={rerunBusy}
                 />

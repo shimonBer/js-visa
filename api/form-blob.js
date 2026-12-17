@@ -384,6 +384,7 @@ export default async function handler(req, res) {
           fillDetail: status ? fillStatusOnSave(status).fillDetail : '',
           ...signupStatusFields(status),
           ...i94StatusFields(status),
+          translationRunning: status?.translationRunning === true,
           parentId: typeof status?.parentId === 'string' ? status.parentId : '',
           createdAt: status?.createdAt ?? null,
           updatedAt: resolveUpdatedAt(status, { uploadedAt: f.uploadedAt }),

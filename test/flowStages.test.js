@@ -115,6 +115,13 @@ test('waiting for translation is not a live stage', () => {
   assert.equal(livePipelineStage({ fillStatus: 'draft' }), null)
 })
 
+test('a running translation blinks that stage without taking over another form', () => {
+  const flow = describeApplicationFlow({ isComplete: true, fillStatus: 'draft', translationRunning: true })
+  assert.equal(flow.stages.find((stage) => stage.id === 'translation').state, 'current')
+  assert.equal(livePipelineStage({ isComplete: true, translationRunning: true }), 'translation')
+  assert.equal(livePipelineStage({ fillStatus: 'draft' }), null)
+})
+
 test('official filling is live only while the bot is running', () => {
   assert.equal(livePipelineStage({ fillStatus: 'submitted_for_autofill' }), 'official')
   assert.equal(livePipelineStage({ fillStatus: 'querying_request' }), 'official')

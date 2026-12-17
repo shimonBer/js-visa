@@ -94,16 +94,18 @@ const OFFICIAL_ACTIVE = new Set([
 ])
 
 /**
- * The stage that is running right now. Waiting for translation, or a
- * translation that already finished, is not live.
+ * The stage that is running right now. A questionnaire that is only
+ * waiting to be translated is not live. A translation job that has
+ * started is.
  * @param {object} [record]
- * @returns {'official' | 'signup' | 'i94' | null}
+ * @returns {string[]}
  */
 export function liveStageIds(record = {}, activeStage = '') {
   const ids = []
   if (OFFICIAL_ACTIVE.has(resolveShownFillStatus(record))) ids.push('official')
   if (OFFICIAL_ACTIVE.has(normalizeFillStatus(record?.i94Status))) ids.push('i94')
   if (OFFICIAL_ACTIVE.has(normalizeFillStatus(record?.signupStatus))) ids.push('signup')
+  if (record?.translationRunning === true) ids.push('translation')
   if (activeStage && !ids.includes(activeStage)) ids.push(activeStage)
   return ids
 }
@@ -113,6 +115,7 @@ export function livePipelineStage(record = {}) {
   if (ids.includes('official')) return 'official'
   if (ids.includes('signup')) return 'signup'
   if (ids.includes('i94')) return 'i94'
+  if (ids.includes('translation')) return 'translation'
   return null
 }
 
@@ -156,6 +159,9 @@ function pipelineFailures(record) {
 function applyStageFailures(stages, record) {
   const signupStatus = normalizeFillStatus(record?.signupStatus)
   return stages.map((stage) => {
+    if (stage.id === 'translation' && record?.translationRunning === true) {
+      return { ...stage, state: 'current' }
+    }
     if (stage.id === 'translation' && record?.translationFailed && stage.state !== 'done') {
       return { ...stage, state: 'failed' }
     }
