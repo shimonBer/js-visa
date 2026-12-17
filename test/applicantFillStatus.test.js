@@ -62,6 +62,7 @@ test('sign-up status is stored apart from the DS-160 status', () => {
     signupStatus: 'finished_failure',
     signupStatusAt: 't',
     signupDetail: 'portal down',
+    visaAccountUsername: '',
   })
   assert.equal(signupStatusFields({ signupStatus: 'draft' }).signupStatus, '')
   assert.equal(signupStatusFields({ signupStatus: 'finished_success', signupDetail: 'ignore' }).signupDetail, '')

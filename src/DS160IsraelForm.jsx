@@ -58,8 +58,8 @@ import CopyFromFormButton, { GuestModeContext, SectionCopyHeader } from './CopyF
 import OcrReviewDialog from './OcrReviewDialog.jsx'
 import { compareOcrPasses, runTwoPassOcr } from './lib/ocrReview.js'
 import { applicantFilePrefix } from './lib/translatedFileName.js'
-import { fetchGrokI94Result, startGrokBotFill, startGrokI94Fill, startGrokSignup, storeGrokI94Result } from './lib/grokBotFill.js'
-import FlowPipeline, { rerunnableStages } from './FlowPipeline.jsx'
+import { fetchGrokI94Result, startGrokBotFill, startGrokI94Fill, startVisaAccount, storeGrokI94Result } from './lib/grokBotFill.js'
+import FlowPipeline from './FlowPipeline.jsx'
 import { stageProgressLabel } from './lib/flowStages.js'
 import { useFlowConfig } from './lib/useFlowConfig.js'
 import { isStageAuto, isStageEnabled, isStageRetryable } from '../lib/flowConfig.js'
@@ -3672,26 +3672,18 @@ export default function DS160IsraelForm({
   }
 
   async function handleRerunSignup() {
-    if (rerunBusy || !ranStatus(signupStatus)) return
-    if (!isStageRetryable(flowStagesRef.current, 'signup')) return
+    if (rerunBusy) return
+    if (!isStageEnabled(flowStagesRef.current, 'signup')) return
+    const signupLive = ['submitted_for_autofill', 'querying_request', 'starting_request'].includes(signupStatus)
+    if (signupLive) return
+    const ran = ranStatus(signupStatus)
+    if (ran && !isStageRetryable(flowStagesRef.current, 'signup')) return
     const formKey = formUUIDRef.current || storageFormId
     if (!formKey || formKey === 'incomplete') return
     setRerunBusy(true)
     setAsyncFlow({ phase: 'working', message: '' })
     try {
-      const source = await savedTranslationText()
-      if (!source) {
-        setAsyncFlow({ phase: 'error', message: 'אין תרגום שמור להרצה מחדש. שלחו את הטופס שוב.' })
-        return
-      }
-      const values = getValues()
-      const result = await startGrokSignup({
-        formId: formKey,
-        reviewText: source,
-        firstName: values.firstNameEnglish || values.firstName,
-        lastName: values.lastNameEnglish || values.lastName,
-        retry: true,
-      })
+      const result = await startVisaAccount({ formId: formKey, retry: ran })
       if (!result.started) {
         setAsyncFlow({ phase: 'error', message: stageDispatchNote(result.error) || 'הרישום לא התחיל.' })
         return
@@ -4612,20 +4604,6 @@ export default function DS160IsraelForm({
     signupDetail,
   }
   const hasTranslation = translationReady || Boolean(String(translateUi.text || '').trim())
-  const RERUN_SHORT_LABEL = {
-    i94: 'בדיקה',
-    translation: 'תרגום',
-    'ds-160': 'מילוי רשמי',
-    monday: 'Monday',
-    signup: 'US Sign-up',
-  }
-  const stagesToRerun = guestMode ? [] : rerunnableStages({
-    record: flowRecord,
-    hasTranslation,
-    activeStage: translateUi.loading || translateUi.phase === 'running' ? 'translation' : '',
-    config: flowStages,
-    staff: true,
-  })
   const sectionNav = [
     { label: 'מידע אישי', id: 'section-personal' },
     { label: 'כתובות', id: 'section-address' },
@@ -4813,22 +4791,6 @@ export default function DS160IsraelForm({
                 </button>
               )}
             </div>
-            {!guestMode && stagesToRerun.length > 0 && (
-              <div dir="rtl" className="flex flex-wrap items-center gap-x-2 text-[11px] leading-none text-slate-500">
-                <span>הרץ שוב</span>
-                {stagesToRerun.map((stage) => (
-                  <button
-                    key={stage.id}
-                    type="button"
-                    disabled={rerunBusy}
-                    onClick={() => { void handleRerunStage(stage.id) }}
-                    className="font-semibold text-slate-600 hover:text-ink hover:underline disabled:opacity-40"
-                  >
-                    {RERUN_SHORT_LABEL[stage.id] || stage.label}
-                  </button>
-                ))}
-              </div>
-            )}
             </div>
             {!guestMode && (
               <div className="min-w-0 flex-1">

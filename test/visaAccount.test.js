@@ -1,0 +1,235 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { signGrokStatusToken } from '../lib/grokBotFill.js'
+import { handleVisaAccount, handleVisaAccountPayload, handleVisaAccountStatus } from '../lib/grokBotRoutes.js'
+import { buildVisaAccountPost, reportVisaAccountUsername } from '../lib/visaAccount.js'
+
+const SECRET = 'visa-account-test-key'
+
+const FORM = {
+  firstNameEnglish: 'Dana',
+  lastNameEnglish: 'Cohen',
+  birthDateDay: '4',
+  birthDateMonth: '7',
+  birthDateYear: '1991',
+  birthCountry: 'ISRAEL',
+  nationality: 'ISRAEL',
+  passportId: '12345678',
+  passportIssueDate: '2020-01-15',
+  passportIssuingCity: 'JERUSALEM',
+  passportIssuingCountry: 'ISRAEL',
+  passportExpirationDate: '2030-01-14',
+  phoneCountryCode: '+972',
+  phoneNumber: '0501234567',
+  email: 'dana@example.com',
+  addressStreet: '12 Herzl St',
+  addressCity: 'Tel Aviv',
+  addressZip: '6100000',
+  ds160ApplicationId: 'aa00fni7c7',
+  mondayItemId: '1234567890',
+}
+
+function response() {
+  return {
+    statusCode: 0,
+    body: '',
+    headers: {},
+    setHeader(name, value) { this.headers[name] = value },
+    end(payload) { this.body = payload || '' },
+  }
+}
+
+function request({ method = 'POST', token = '', body = {}, url = '/', headers = {} } = {}) {
+  return {
+    method,
+    url,
+    headers: { ...headers, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body,
+  }
+}
+
+test('visa account webhook uses the fixed body and the applicant payload has the required fields', () => {
+  const built = buildVisaAccountPost({
+    formId: 'form-1',
+    data: FORM,
+    publicOrigin: 'https://portal.example',
+    secret: SECRET,
+    now: 1_700_000_000_000,
+  })
+  assert.equal(built.ok, true)
+  assert.deepEqual(Object.keys(built.post), ['task', 'formId', 'applicantName', 'payloadUrl', 'payloadToken', 'statusUpdate'])
+  assert.equal(built.post.task, 'visa_account')
+  assert.equal(built.post.formId, 'form-1')
+  assert.equal(built.post.applicantName, 'Dana Cohen')
+  assert.equal(built.post.payloadUrl, 'https://portal.example/api/upload?grok=visa-account-payload&formId=form-1')
+  assert.deepEqual(Object.keys(built.post.statusUpdate), ['url', 'token'])
+  assert.equal(built.post.statusUpdate.url, 'https://portal.example/api/upload?grok=visa-account-status')
+  assert.equal(built.applicant.birthDate, '1991-07-04')
+  assert.equal(built.applicant.passportNumber, '12345678')
+  assert.equal(built.applicant.passportIssuePlace, 'JERUSALEM, ISRAEL')
+  assert.equal(built.applicant.mobilePhone, '+972501234567')
+  assert.equal(built.applicant.email, 'dana@example.com')
+  assert.deepEqual(built.applicant.address, { street: '12 Herzl St', city: 'Tel Aviv', postalCode: '6100000' })
+  assert.equal(built.applicant.ds160ApplicationId, 'AA00FNI7C7')
+  assert.equal('password' in built.post, false)
+  assert.equal('password' in built.applicant, false)
+})
+
+test('visa account start posts that body and marks the stage as querying', async () => {
+  process.env.GROK_BOT_WEBHOOK_KEY = SECRET
+  process.env.JVISA_WEBHOOK_URL = 'https://bot.example/hook'
+  process.env.JVISA_WEBHOOK_SECRET = 'webhook-secret'
+  const posted = []
+  const statuses = []
+  const res = response()
+  await handleVisaAccount(request({
+    headers: { host: 'portal.example', 'x-forwarded-proto': 'https' },
+    body: { formId: 'form-1' },
+  }), res, {
+    verify: () => ({ ok: true, userId: 'staff', isAdmin: true }),
+    loadForm: async () => ({ pathname: 'forms/form-1.json', payload: { data: FORM } }),
+    gate: async () => ({ ok: true }),
+    postWebhook: async (post) => {
+      posted.push(post)
+      return { ok: true, status: 200 }
+    },
+    setStatus: async (formId, status, opts) => {
+      statuses.push({ formId, status, opts })
+      return { ok: true, signupStatus: status }
+    },
+  })
+  assert.equal(res.statusCode, 200)
+  assert.equal(posted.length, 1)
+  assert.equal(posted[0].task, 'visa_account')
+  assert.deepEqual(Object.keys(posted[0]), ['task', 'formId', 'applicantName', 'payloadUrl', 'payloadToken', 'statusUpdate'])
+  assert.equal(statuses[0].status, 'querying_request')
+  assert.equal(statuses[0].opts.restart, true)
+})
+
+test('payload endpoint returns applicant details only for its own token', async () => {
+  process.env.GROK_BOT_WEBHOOK_KEY = SECRET
+  const built = buildVisaAccountPost({
+    formId: 'form-1',
+    data: FORM,
+    publicOrigin: 'https://portal.example',
+    secret: SECRET,
+  })
+  const ok = response()
+  await handleVisaAccountPayload(request({
+    method: 'GET',
+    url: '/api/upload?grok=visa-account-payload&formId=form-1',
+    token: built.post.payloadToken,
+  }), ok, {
+    loadForm: async () => ({ pathname: 'forms/form-1.json', payload: { data: FORM } }),
+  })
+  assert.equal(ok.statusCode, 200)
+  const body = JSON.parse(ok.body)
+  assert.equal(body.email, 'dana@example.com')
+  assert.equal(body.ds160ApplicationId, 'AA00FNI7C7')
+
+  const wrong = response()
+  await handleVisaAccountPayload(request({
+    method: 'GET',
+    url: '/api/upload?grok=visa-account-payload&formId=form-1',
+    token: signGrokStatusToken({ formId: 'form-1', secret: SECRET, now: Date.now() }),
+  }), wrong, {
+    loadForm: async () => ({ pathname: 'forms/form-1.json', payload: { data: FORM } }),
+  })
+  assert.equal(wrong.statusCode, 401)
+})
+
+test('finished_success stores the username and posts a Monday update', async () => {
+  process.env.GROK_BOT_WEBHOOK_KEY = SECRET
+  const built = buildVisaAccountPost({
+    formId: 'form-1',
+    data: FORM,
+    publicOrigin: 'https://portal.example',
+    secret: SECRET,
+  })
+  const writes = []
+  const reports = []
+  const res = response()
+  await handleVisaAccountStatus(request({
+    token: built.post.statusUpdate.token,
+    body: {
+      formId: 'form-1',
+      status: 'finished_success',
+      username: 'usvisa-dana-cohen-AA00FNI7C7',
+    },
+  }), res, {
+    setStatus: async (formId, status, opts) => {
+      writes.push({ formId, status, username: opts.username })
+      return { ok: true, signupStatus: status, unchanged: false }
+    },
+    loadForm: async () => ({ pathname: 'forms/form-1.json', payload: { data: FORM } }),
+    saveForm: async (pathname, payload) => {
+      writes.push({ pathname, username: payload.data.visaAccountUsername })
+      return true
+    },
+    reportUsername: async (input) => {
+      reports.push(input)
+      return { posted: true }
+    },
+  })
+  assert.equal(res.statusCode, 200)
+  assert.equal(JSON.parse(res.body).mondayPosted, true)
+  assert.equal(writes[0].username, 'usvisa-dana-cohen-AA00FNI7C7')
+  assert.equal(writes[1].username, 'usvisa-dana-cohen-AA00FNI7C7')
+  assert.equal(reports[0].username, 'usvisa-dana-cohen-AA00FNI7C7')
+  assert.equal(reports[0].itemId, '1234567890')
+})
+
+test('finished_success without a username is logged and does not post a Monday update', async () => {
+  process.env.GROK_BOT_WEBHOOK_KEY = SECRET
+  const built = buildVisaAccountPost({
+    formId: 'form-1',
+    data: FORM,
+    publicOrigin: 'https://portal.example',
+    secret: SECRET,
+  })
+  const reports = []
+  const errors = []
+  const original = console.error
+  console.error = (...args) => { errors.push(args.map(String).join(' ')) }
+  try {
+    const res = response()
+    await handleVisaAccountStatus(request({
+      token: built.post.statusUpdate.token,
+      body: { formId: 'form-1', status: 'finished_success' },
+    }), res, {
+      setStatus: async () => ({ ok: true, signupStatus: 'finished_success', unchanged: false }),
+      loadForm: async () => { throw new Error('should not load') },
+      reportUsername: async (input) => { reports.push(input); return { posted: true } },
+    })
+    assert.equal(res.statusCode, 200)
+    assert.equal(JSON.parse(res.body).mondayPosted, false)
+    assert.equal(JSON.parse(res.body).usernameSaved, false)
+    assert.equal(reports.length, 0)
+    assert.match(errors.join('\n'), /without username/)
+  } finally {
+    console.error = original
+  }
+})
+
+test('a visa username comment is a Monday text update and never includes a password', async () => {
+  const skipped = await reportVisaAccountUsername({ itemId: '12345678', username: '   ' })
+  assert.equal(skipped.posted, false)
+  const calls = []
+  const posted = await reportVisaAccountUsername({
+    itemId: '12345678',
+    username: 'usvisa-dana-cohen-AA00FNI7C7',
+    env: { MONDAY_API_TOKEN: 'token' },
+    fetchImpl: async (_url, init) => {
+      calls.push(JSON.parse(init.body))
+      return {
+        ok: true,
+        text: async () => JSON.stringify({ data: { create_update: { id: '99' } } }),
+      }
+    },
+  })
+  assert.equal(posted.posted, true)
+  assert.match(calls[0].query, /create_update/)
+  assert.equal(calls[0].variables.body, 'שם משתמש באתר הוויזה: usvisa-dana-cohen-AA00FNI7C7')
+  assert.doesNotMatch(calls[0].variables.body, /password/i)
+})

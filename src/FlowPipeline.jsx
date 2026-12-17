@@ -1,5 +1,5 @@
 import MondayLogo, { MondayText } from './MondayLogo.jsx'
-import { isStageRetryable } from '../lib/flowConfig.js'
+import { isStageEnabled, isStageRetryable } from '../lib/flowConfig.js'
 import { describeApplicationFlow, liveStageIds } from './lib/flowStages.js'
 
 const STATE_LABEL = {
@@ -82,18 +82,11 @@ function canRetry(stage, liveIds, config, staff, onRerunStage) {
   return true
 }
 
-/** Stages a staff member can run again. The header lists these beside the actions, not under each step. */
-export function rerunnableStages({
-  record,
-  hasTranslation = false,
-  focus,
-  activeStage = '',
-  config,
-  staff = false,
-}) {
-  const flow = describeApplicationFlow(record, { hasTranslation, focus, config })
-  const liveIds = liveStageIds(record, activeStage)
-  return flow.stages.filter((stage) => canRetry(stage, liveIds, config, staff, true))
+function canStartSignup(stage, liveIds, config, staff, onRerunStage) {
+  if (stage.id !== 'signup' || !staff || !onRerunStage) return false
+  if (stage.state !== 'upcoming') return false
+  if (isWorking(stage, liveIds) || liveIds.includes(stage.id)) return false
+  return isStageEnabled(config, 'signup')
 }
 
 function RetryButton({ busy, onClick }) {
@@ -142,31 +135,36 @@ export default function FlowPipeline({
   if (variant === 'header') {
     return (
       <div data-flow-pipeline="header" className="min-w-0">
-        <ol dir="rtl" className="flex items-center gap-3" aria-label="שלבי הבקשה">
+        <ol dir="rtl" className="flex items-start gap-3" aria-label="שלבי הבקשה">
           {shownStages.map((stage) => (
             <li
               key={stage.id}
-              className={`flex min-w-0 flex-1 items-center justify-center gap-1 ${stage.state === 'disabled' ? 'opacity-60' : ''}`}
+              className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 ${stage.state === 'disabled' ? 'opacity-60' : ''}`}
               aria-current={stage.state === 'current' ? 'step' : undefined}
               aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
               aria-busy={isWorking(stage, liveIds) ? 'true' : undefined}
               title={stageTitle(stage, staff)}
             >
-              <StepMark index={stage.step} state={stage.state} working={isWorking(stage, liveIds)} size="sm" background={stage.background} />
-              <span className={`truncate text-base font-semibold leading-none ${
-                stage.state === 'upcoming' || stage.state === 'disabled' ? 'text-slate-400' : 'text-ink'
-              }`}>
-                {stage.id === 'monday'
-                  ? (
-                    <span dir="ltr" className={`inline-flex items-center gap-1 ${stage.state === 'upcoming' ? 'opacity-40' : ''}`}>
-                      <MondayLogo size={18} />
-                      <span>Monday</span>
-                    </span>
-                  )
-                  : stage.id === 'signup'
-                    ? <span dir="ltr">{stage.label}</span>
-                    : stage.label}
+              <span className="flex min-w-0 max-w-full items-center justify-center gap-1">
+                <StepMark index={stage.step} state={stage.state} working={isWorking(stage, liveIds)} size="sm" background={stage.background} />
+                <span className={`truncate text-base font-semibold leading-none ${
+                  stage.state === 'upcoming' || stage.state === 'disabled' ? 'text-slate-400' : 'text-ink'
+                }`}>
+                  {stage.id === 'monday'
+                    ? (
+                      <span dir="ltr" className={`inline-flex items-center gap-1 ${stage.state === 'upcoming' ? 'opacity-40' : ''}`}>
+                        <MondayLogo size={18} />
+                        <span>Monday</span>
+                      </span>
+                    )
+                    : stage.id === 'signup'
+                      ? <span dir="ltr">{stage.label}</span>
+                      : stage.label}
+                </span>
               </span>
+              {(canRetry(stage, liveIds, config, staff, onRerunStage) || canStartSignup(stage, liveIds, config, staff, onRerunStage)) && (
+                <RetryButton busy={rerunning} onClick={() => onRerunStage(stage.id)} />
+              )}
             </li>
           ))}
         </ol>
@@ -238,7 +236,7 @@ export default function FlowPipeline({
             }`}>
               {STATE_LABEL[stage.state]}
             </p>
-            {canRetry(stage, liveIds, config, staff, onRerunStage) && (
+            {(canRetry(stage, liveIds, config, staff, onRerunStage) || canStartSignup(stage, liveIds, config, staff, onRerunStage)) && (
               <RetryButton busy={rerunning} onClick={() => onRerunStage(stage.id)} />
             )}
           </li>
