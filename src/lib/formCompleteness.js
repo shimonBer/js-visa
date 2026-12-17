@@ -201,7 +201,6 @@ export function calculateCompleteness(data) {
     req('departureDateUS')
     req('arrivalCity')
     req('departureCity')
-    req('accommodationStreet1')
     req('accommodationCity')
     const locs = d.locationsToVisit || []
     if (!locs.length || locs.every((l) => !String(l?.location || '').trim())) {
@@ -210,9 +209,9 @@ export function calculateCompleteness(data) {
   } else {
     req('plannedStayValue')
     req('plannedStayUnit')
-    req('accommodationStreet1')
     req('accommodationCity')
   }
+  if (d.hasExactAccommodationAddress !== 'no') req('accommodationStreet1')
 
   // ── Trip payer ──
   req('tripPayerType')
@@ -328,18 +327,20 @@ export function calculateCompleteness(data) {
     req('sameVisaType')
     req('tenPrinted')
   }
-  req('contactRelationship')
-  req('contactStreet')
-  req('contactCity')
-  req('contactState')
-  req('contactPhone')
-  if (!d.contactEmailDoesNotApply) req('contactEmail')
-  const hasContactPerson =
-    String(d.contactSurnames ?? '').trim() &&
-    String(d.contactGivenNames ?? '').trim()
-  const hasContactOrganization = String(d.contactOrganization ?? '').trim()
-  if (!hasContactPerson && !hasContactOrganization) {
-    list.push({ field: 'contactSurnames', label: 'שם מלא של איש קשר בארה״ב או שם ארגון' })
+  if (d.hasUSContact !== 'no') {
+    req('contactRelationship')
+    req('contactStreet')
+    req('contactCity')
+    req('contactState')
+    req('contactPhone')
+    if (!d.contactEmailDoesNotApply) req('contactEmail')
+    const hasContactPerson =
+      String(d.contactSurnames ?? '').trim() &&
+      String(d.contactGivenNames ?? '').trim()
+    const hasContactOrganization = String(d.contactOrganization ?? '').trim()
+    if (!hasContactPerson && !hasContactOrganization) {
+      list.push({ field: 'contactSurnames', label: 'שם מלא של איש קשר בארה״ב או שם ארגון' })
+    }
   }
   if (d.hasCloseRelativesInUS === 'yes') {
     const relatives = d.usRelatives || []

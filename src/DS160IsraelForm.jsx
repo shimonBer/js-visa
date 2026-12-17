@@ -3226,7 +3226,7 @@ export default function DS160IsraelForm({
       req('plannedStayUnit')
       req('accommodationCity')
     }
-    if (values.hasExactAccommodationAddress !== 'no' || translatorRewritesIntake(intakeTranslateModeRef.current)) {
+    if (values.hasExactAccommodationAddress !== 'no') {
       req('accommodationStreet1')
     }
     req('tripPayerType')
@@ -3401,22 +3401,24 @@ export default function DS160IsraelForm({
         if (!String(lp?.explain ?? '').trim()) missing.add(`lostPassports.${i}.explain`)
       })
     }
-    req('contactRelationship')
-    req('contactStreet')
-    req('contactCity')
-    req('contactState')
-    req('contactPhone')
-    if (!values.contactEmailDoesNotApply) req('contactEmail')
-    // DS-160 requires a real contact person (both names) or an organization.
-    // "Do Not Know" flags describe the unused side; they cannot replace both.
-    const hasContactPerson =
-      String(values.contactSurnames ?? '').trim() &&
-      String(values.contactGivenNames ?? '').trim()
-    const hasContactOrganization = String(values.contactOrganization ?? '').trim()
-    if (!hasContactPerson && !hasContactOrganization) {
-      missing.add('contactSurnames')
-      missing.add('contactGivenNames')
-      missing.add('contactOrganization')
+    if (values.hasUSContact !== 'no') {
+      req('contactRelationship')
+      req('contactStreet')
+      req('contactCity')
+      req('contactState')
+      req('contactPhone')
+      if (!values.contactEmailDoesNotApply) req('contactEmail')
+      // DS-160 requires a real contact person (both names) or an organization.
+      // "Do Not Know" flags describe the unused side; they cannot replace both.
+      const hasContactPerson =
+        String(values.contactSurnames ?? '').trim() &&
+        String(values.contactGivenNames ?? '').trim()
+      const hasContactOrganization = String(values.contactOrganization ?? '').trim()
+      if (!hasContactPerson && !hasContactOrganization) {
+        missing.add('contactSurnames')
+        missing.add('contactGivenNames')
+        missing.add('contactOrganization')
+      }
     }
     if (values.hasCloseRelativesInUS === 'yes') {
       const relatives = values.usRelatives || []
