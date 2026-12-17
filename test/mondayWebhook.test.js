@@ -37,6 +37,9 @@ function memoryFormStore() {
         mondayParentItemUrl: spec.mondayParentItemUrl || '',
         mondayBoardId: spec.mondayBoardId || '',
         parentFormId: spec.parentFormId || '',
+        phoneCountryCode: spec.phoneCountryCode || '',
+        phoneNumber: spec.phoneNumber || '',
+        email: spec.email || '',
         alreadyExisted: false,
       }
       forms.push(form)
@@ -174,6 +177,47 @@ test('clearing the status is ignored', async () => {
   assert.equal(status, 200)
   assert.equal(json.ignored, 'status_cleared')
   assert.equal(calls.length, 0)
+})
+
+test('a single item copies its phone and email onto the new form', async () => {
+  const item = singleItem({
+    column_values: [
+      { id: 'phone', text: '+972 50-123-4567', value: JSON.stringify({ phone: '0501234567', countryShortName: 'IL' }) },
+      { id: 'email', text: 'sapir@example.com', value: JSON.stringify({ email: 'sapir@example.com', text: 'sapir@example.com' }) },
+    ],
+  })
+  const { status, json, store, calls } = await post(statusEvent(), { item })
+  const body = JSON.parse(calls[0].body)
+  assert.equal(status, 200)
+  assert.equal(json.created, 1)
+  assert.deepEqual(body.variables.columnIds, ['phone', 'email'])
+  assert.equal(store.forms[0].phoneCountryCode, '972')
+  assert.equal(store.forms[0].phoneNumber, '501234567')
+  assert.equal(store.forms[0].email, 'sapir@example.com')
+  assert.equal(body.query.includes('subitems'), true)
+  assert.equal(body.query.includes('column_values(ids: $columnIds)'), true)
+})
+
+test('a family copies the parent contact only onto the parent form', async () => {
+  const item = singleItem({
+    id: '800',
+    name: 'משפחת ארביט',
+    url: 'https://jvisa-team.monday.com/boards/3605765330/pulses/800',
+    column_values: [
+      { id: 'phone', text: '972501112233', value: JSON.stringify({ phone: '972501112233', countryShortName: 'IL' }) },
+      { id: 'email', text: 'family@example.com', value: JSON.stringify({ email: 'family@example.com', text: 'family@example.com' }) },
+    ],
+    subitems: [
+      { id: '801', name: 'ספיר ארביט', url: 'https://example.com/801', state: 'active', board: { id: '9' } },
+    ],
+  })
+  const { store } = await post(statusEvent({ pulseId: 800 }), { item })
+  const parent = store.forms.find((form) => form.familyShell)
+  const child = store.forms.find((form) => !form.familyShell)
+  assert.equal(parent.phoneNumber, '501112233')
+  assert.equal(parent.email, 'family@example.com')
+  assert.equal(child.phoneNumber, '')
+  assert.equal(child.email, '')
 })
 
 test('a single item creates one form with its name, id and url', async () => {
