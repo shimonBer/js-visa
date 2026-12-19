@@ -1179,59 +1179,10 @@ function SectionStatusMark({ status }) {
   )
 }
 
-/** Header chip listing unfilled required fields. Clicking an item scrolls to the field and collapses the list. */
-function MissingFieldsPanel({ values, open, onOpenChange }) {
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
-  const isOpen = open ?? uncontrolledOpen
-  const result = useMemo(() => calculateCompleteness(values), [values])
-  const { isComplete, missingFields } = result
-
-  function setOpen(next) {
-    if (onOpenChange) onOpenChange(next)
-    else setUncontrolledOpen(next)
-  }
-
-  if (isComplete || missingFields.length === 0) return null
-
-  function scrollToField(field) {
-    scrollWithinForm(document.getElementById(`field-${field}`), 'center')
-    setOpen(false)
-  }
-
-  return (
-    <div className="relative shrink-0" dir="rtl">
-      <button
-        type="button"
-        onClick={() => setOpen(!isOpen)}
-        aria-expanded={isOpen}
-        className="inline-flex min-h-11 items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 text-sm font-semibold text-amber-900 hover:bg-amber-100"
-      >
-        {missingFields.length} שדות חסרים
-        <span className="text-xs font-medium text-amber-800">{isOpen ? 'סגור' : 'הצג'}</span>
-      </button>
-      {isOpen && (
-        <ul className="absolute start-0 top-full z-50 mt-1 max-h-64 w-72 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border border-line bg-white shadow-lg divide-y divide-line">
-          {missingFields.map((f) => (
-            <li key={f.field}>
-              <button
-                type="button"
-                onClick={() => scrollToField(f.field)}
-                className="min-h-11 w-full px-4 py-2 text-right text-sm text-slate-700 transition-colors hover:bg-amber-50 hover:text-amber-900"
-              >
-                {f.label}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
-}
-
 function SavedAtNote({ label }) {
   if (!label) return null
   return (
-    <span className="self-center whitespace-nowrap text-xs text-slate-600">
+    <span className="self-center whitespace-nowrap text-xs text-slate-400">
       נשמר ב-<span dir="ltr">{label}</span>
     </span>
   )
@@ -1397,6 +1348,7 @@ export default function DS160IsraelForm({
   initialBlobKey = null,
   formUUID = null,
   onExitToHome = null,
+  exitInShell = false,
   onBindUnsavedCheck = null,
   onBindSave = null,
   initialParentId = '',
@@ -2164,7 +2116,6 @@ export default function DS160IsraelForm({
 
   /** Fields that failed the "translate" pre-flight validation (Set of field names). */
   const [errorsRevealed, setErrorsRevealed] = useState(false)
-  const [missingOpen, setMissingOpen] = useState(false)
   const touchedFieldsRef = useRef(/** @type {Set<string>} */ (new Set()))
   const [touchedVersion, setTouchedVersion] = useState(0)
 
@@ -4850,7 +4801,6 @@ export default function DS160IsraelForm({
   const displayTitle = guestMode ? (applicantName === 'בקשה חדשה' ? 'השאלון שלי' : applicantName) : applicantName
   function revealMissingFields() {
     const first = completeness.missingFields[0]?.field
-    setMissingOpen(false)
     if (!first) return
     window.setTimeout(() => {
       scrollWithinForm(document.getElementById(`field-${first}`), 'center')
@@ -4889,145 +4839,125 @@ export default function DS160IsraelForm({
         onDiscard={discardOcrReview}
       />
       <div ref={formBarRef} data-form-sticky className="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">
-        <div className="flex flex-col gap-2 px-3 py-2">
-          <div className="flex min-w-0 items-center gap-2 lg:hidden">
-            {!guestMode && onExitToHome && (
+        <div dir="rtl" className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-6">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h1 className="max-w-[20rem] truncate text-xl font-bold text-ink">{displayTitle}</h1>
+            {!guestMode && linkedToParent && (
+              <span className="max-w-[14rem] truncate rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-900">
+                מקושר אל {parentLinkName || 'טופס אחר'}
+              </span>
+            )}
+            {completeness.missingFields.length > 0 && (
+              <button
+                type="button"
+                onClick={revealMissingFields}
+                className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+              >
+                {completeness.missingFields.length} שדות חסרים · הצג
+              </button>
+            )}
+            <SavedAtNote label={savedAtLabel} />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void onSaveDraft()}
+              disabled={
+                asyncFlow.phase === 'working' ||
+                translateUi.loading ||
+                (!guestMode && (!String(w.firstName || '').trim() || !String(w.lastName || '').trim()))
+              }
+              title={
+                !guestMode && (!String(w.firstName || '').trim() || !String(w.lastName || '').trim())
+                  ? 'יש למלא שם פרטי ושם משפחה כדי לשמור'
+                  : undefined
+              }
+              className="rounded-lg border border-line bg-white px-3.5 py-2 text-sm font-semibold leading-none text-slate-700 hover:bg-paper disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {guestMode ? 'שמירה' : 'שמור טיוטה'}
+            </button>
+            {guestMode ? (
+              <button
+                type="button"
+                onClick={() => { void submitGuestForm() }}
+                disabled={asyncFlow.phase === 'working' || !guestCanSubmit}
+                className="rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold leading-none text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                שליחה
+              </button>
+            ) : (
+              <>
+                {signupAwaitingStart(flowRecord, flowStages) && (
+                  <button
+                    type="button"
+                    onClick={() => handleRerunStage('signup')}
+                    disabled={rerunBusy || asyncFlow.phase === 'working'}
+                    className="rounded-lg border border-brand bg-white px-3.5 py-2 text-sm font-semibold leading-none text-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    הרשמה לשגרירות
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleSubmitForAutofill()}
+                  disabled={asyncFlow.phase === 'working' || translateUi.loading || translateUi.phase === 'running'}
+                  className="rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold leading-none text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {translateUi.loading || translateUi.phase === 'running' ? 'מתרגם…' : 'המשך לתרגום'}
+                </button>
+              </>
+            )}
+            {!guestMode && onExitToHome && !exitInShell && (
               <button
                 type="button"
                 onClick={() => { void onExitToHome() }}
-                className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-line bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-paper"
+                className="rounded-lg border border-line bg-white px-3.5 py-2 text-sm font-semibold leading-none text-slate-700 hover:bg-paper"
               >
                 לרשימה
               </button>
             )}
-            <div className="min-w-0 flex-1">
-              <h1 className="truncate text-lg font-semibold text-ink">{displayTitle}</h1>
-              {!guestMode && linkedToParent && (
-                <p className="truncate text-xs font-semibold text-indigo-900">
-                  מקושר אל {parentLinkName || 'טופס אחר'}
-                </p>
-              )}
-            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap lg:gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void onSaveDraft()}
-                disabled={
-                  asyncFlow.phase === 'working' ||
-                  translateUi.loading ||
-                  (!guestMode && (!String(w.firstName || '').trim() || !String(w.lastName || '').trim()))
-                }
-                title={
-                  !guestMode && (!String(w.firstName || '').trim() || !String(w.lastName || '').trim())
-                    ? 'יש למלא שם פרטי ושם משפחה כדי לשמור'
-                    : undefined
-                }
-                className="rounded-lg border border-brand px-[1.125rem] py-[0.5625rem] text-lg font-semibold leading-none text-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {guestMode ? 'שמירה' : 'שמור טיוטה'}
-              </button>
-              {guestMode ? (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => { void submitGuestForm() }}
-                    disabled={asyncFlow.phase === 'working' || !guestCanSubmit}
-                    className="rounded-lg bg-brand px-[1.125rem] py-[0.5625rem] text-lg font-semibold leading-none text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    שליחה
-                  </button>
-                  {guestMissingCount > 0 && (
-                    <button
-                      type="button"
-                      dir="rtl"
-                      onClick={revealMissingFields}
-                      className="whitespace-nowrap text-sm font-semibold text-amber-800 underline decoration-amber-300"
-                    >
-                      נשארו {guestMissingCount} שדות למילוי
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <>
-                  {signupAwaitingStart(flowRecord, flowStages) && (
-                    <button
-                      type="button"
-                      onClick={() => handleRerunStage('signup')}
-                      disabled={rerunBusy || asyncFlow.phase === 'working'}
-                      className="rounded-lg bg-brand px-[1.125rem] py-[0.5625rem] text-lg font-semibold leading-none text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      הרשמה לשגרירות
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => handleSubmitForAutofill()}
-                    disabled={asyncFlow.phase === 'working' || translateUi.loading || translateUi.phase === 'running'}
-                    className="rounded-lg bg-brand px-[1.125rem] py-[0.5625rem] text-lg font-semibold leading-none text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    {translateUi.loading || translateUi.phase === 'running' ? 'מתרגם…' : 'המשך לתרגום'}
-                  </button>
-                </>
-              )}
-              {!guestMode && onExitToHome && (
+        </div>
+        {!guestMode && familyMembers.length > 1 && (
+          <div className="flex flex-wrap gap-1 px-4 pb-2 md:px-6">
+            {familyMembers.map((member) => {
+              const current = member.pathname === initialBlobKey || member.formId === formUUID
+              return (
                 <button
+                  key={member.pathname}
                   type="button"
-                  onClick={() => { void onExitToHome() }}
-                  className="hidden min-h-11 items-center rounded-xl border border-line bg-white px-3 text-sm font-semibold leading-none text-slate-700 hover:bg-paper lg:inline-flex"
+                  disabled={current}
+                  onClick={() => onOpenFamilyMember?.(member.pathname)}
+                  className={`max-w-[10rem] truncate rounded-full px-2 py-0.5 text-xs font-medium ${
+                    current
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
+                  }`}
                 >
-                  לרשימה
+                  {member.displayName || member.formId}
                 </button>
-              )}
-              <SavedAtNote label={savedAtLabel} />
-              <MissingFieldsPanel values={allFormValues} open={missingOpen} onOpenChange={setMissingOpen} />
-            </div>
-            {!guestMode && (
-              <div className="hidden min-w-0 flex-1 lg:block">
-                <FlowPipeline
-                  variant="header"
-                  record={flowRecord}
-                  hasTranslation={hasTranslation}
-                  activeStage={translateUi.loading || translateUi.phase === 'running' ? 'translation' : ''}
-                  onRerunStage={(stageId) => { void handleRerunStage(stageId) }}
-                  rerunning={rerunBusy}
-                  config={flowStages}
-                  staff
-                />
-              </div>
-            )}
-            <div className="hidden min-w-0 shrink-0 lg:block">
-              <h1 className="max-w-[24rem] truncate text-2xl font-semibold text-ink">{displayTitle}</h1>
-              {!guestMode && linkedToParent && (
-                <p className="mt-0.5 max-w-[16rem] truncate text-xs font-semibold text-indigo-900">
-                  מקושר אל {parentLinkName || 'טופס אחר'}
-                </p>
-              )}
-            </div>
+              )
+            })}
           </div>
-          {!guestMode && familyMembers.length > 1 && (
-            <div className="flex flex-wrap gap-1">
-              {familyMembers.map((member) => {
-                const current = member.pathname === initialBlobKey || member.formId === formUUID
-                return (
-                  <button
-                    key={member.pathname}
-                    type="button"
-                    disabled={current}
-                    onClick={() => onOpenFamilyMember?.(member.pathname)}
-                    className={`max-w-[10rem] truncate rounded-full px-2 py-0.5 text-xs font-medium ${
-                      current
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
-                    }`}
-                  >
-                    {member.displayName || member.formId}
-                  </button>
-                )
-              })}
-            </div>
-          )}
+        )}
+      </div>
+
+      {!guestMode && (
+        <div className="border-b border-line bg-slate-50/90 px-4 py-2.5 md:px-6">
+          <FlowPipeline
+            variant="header"
+            record={flowRecord}
+            hasTranslation={hasTranslation}
+            activeStage={translateUi.loading || translateUi.phase === 'running' ? 'translation' : ''}
+            onRerunStage={(stageId) => { void handleRerunStage(stageId) }}
+            rerunning={rerunBusy}
+            config={flowStages}
+            staff
+          />
+        </div>
+      )}
+
+      <div className={`space-y-2 px-4 md:px-6 ${guestMode ? 'pt-3' : 'pt-2 lg:hidden'}`}>
           {guestMode && (
             <div>
               <p className="text-xs font-medium text-slate-600">הושלמו {guestSectionsDone} מתוך {guestSectionTotal} חלקים</p>
@@ -5069,7 +4999,6 @@ export default function DS160IsraelForm({
             })}
           </div>
         </div>
-      </div>
 
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_11rem] lg:items-start lg:gap-3 lg:px-3">
       <div className="mx-auto mt-4 w-full min-w-0 max-w-4xl rounded-2xl border border-line bg-white shadow-sm">
@@ -7802,7 +7731,7 @@ export default function DS160IsraelForm({
         ref={sectionNavRef}
         style={{
           top: formBarHeight + 12,
-          maxHeight: `calc(100dvh - 3.5rem - ${formBarHeight}px - 1.75rem)`,
+          maxHeight: `calc(100dvh - 3rem - ${formBarHeight}px - 1.75rem)`,
         }}
         className="sticky z-30 mt-4 hidden w-full flex-col self-start overflow-hidden rounded-2xl border border-line bg-white shadow-sm lg:flex"
         dir="rtl"

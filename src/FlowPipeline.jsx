@@ -50,7 +50,9 @@ function RerunIcon() {
 }
 
 function StepMark({ index, state, working, size = 'md', background = false }) {
-  const base = size === 'sm'
+  const base = size === 'xs'
+    ? 'relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold'
+    : size === 'sm'
     ? 'relative z-10 flex h-[1.875rem] w-[1.875rem] shrink-0 items-center justify-center rounded-full text-[15px] font-semibold'
     : 'relative z-10 flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold'
   if (state === 'done') {
@@ -82,7 +84,7 @@ function canRetry(stage, liveIds, config, staff, onRerunStage) {
   return true
 }
 
-function RetryButton({ busy, onClick }) {
+function RetryButton({ busy, onClick, inline = false }) {
   return (
     <button
       type="button"
@@ -90,7 +92,7 @@ function RetryButton({ busy, onClick }) {
       aria-label="הרץ שוב"
       disabled={busy}
       onClick={onClick}
-      className="mx-auto mt-1.5 inline-flex items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-0.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-ink disabled:opacity-40"
+      className={`${inline ? '' : 'mx-auto mt-1.5 '}inline-flex items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-0.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-ink disabled:opacity-40`}
     >
       <RerunIcon />
       <span>הרץ שוב</span>
@@ -126,41 +128,87 @@ export default function FlowPipeline({
     })
 
   if (variant === 'header') {
+    const pipelineStages = shownStages.filter((stage) => !stage.background)
+    const backgroundStages = shownStages.filter((stage) => stage.background)
     return (
-      <div data-flow-pipeline="header" className="min-w-0">
-        <ol dir="rtl" className="flex items-start gap-3" aria-label="שלבי הבקשה">
-          {shownStages.map((stage) => (
-            <li
-              key={stage.id}
-              className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 ${stage.state === 'disabled' ? 'opacity-60' : ''}`}
-              aria-current={stage.state === 'current' ? 'step' : undefined}
-              aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
-              aria-busy={isWorking(stage, liveIds) ? 'true' : undefined}
-              title={stageTitle(stage, staff)}
-            >
-              <span className="flex min-w-0 max-w-full items-center justify-center gap-1">
-                <StepMark index={stage.step} state={stage.state} working={isWorking(stage, liveIds)} size="sm" background={stage.background} />
-                <span className={`whitespace-nowrap text-sm font-semibold leading-none xl:text-base ${
-                  stage.state === 'upcoming' || stage.state === 'disabled' ? 'text-slate-500' : 'text-ink'
-                }`}>
-                  {stage.id === 'monday'
-                    ? (
-                      <span dir="ltr" className={`inline-flex items-center gap-1 ${stage.state === 'upcoming' ? 'opacity-40' : ''}`}>
-                        <MondayLogo size={18} />
+      <div data-flow-pipeline="header" dir="rtl" className="flex min-w-0 items-center gap-3">
+        <div className="min-w-0 flex-1 overflow-x-auto md:overflow-visible">
+          <ol className="flex w-max min-w-full items-center md:w-full" aria-label="שלבי הבקשה">
+            {pipelineStages.map((stage, index) => {
+              const quiet = stage.state === 'upcoming' || stage.state === 'disabled'
+              const labelClass = `whitespace-nowrap text-[13px] leading-none ${quiet ? 'font-medium text-slate-400' : 'font-semibold text-ink'}`
+              const previous = pipelineStages[index - 1]
+              return (
+                <li
+                  key={stage.id}
+                  className={`flex items-center ${index > 0 ? 'min-w-0 flex-1' : 'shrink-0'}`}
+                  aria-current={stage.state === 'current' ? 'step' : undefined}
+                  aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
+                  aria-busy={isWorking(stage, liveIds) ? 'true' : undefined}
+                  title={stageTitle(stage, staff)}
+                >
+                  {index > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className={`mx-2 h-px w-6 shrink-0 md:w-auto md:min-w-4 md:flex-1 ${previous?.state === 'done' ? 'bg-brand/60' : 'bg-slate-200'}`}
+                    />
+                  )}
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    <StepMark index={stage.step} state={stage.state} working={isWorking(stage, liveIds)} size="xs" />
+                    {stage.id === 'monday' ? (
+                      <span dir="ltr" className={`${labelClass} inline-flex items-center gap-1 ${stage.state === 'upcoming' ? 'opacity-40' : ''}`}>
+                        <MondayLogo size={14} />
                         <span>Monday</span>
                       </span>
-                    )
-                    : stage.id === 'signup'
-                      ? <span dir="ltr">{stage.label}</span>
-                      : stage.label}
+                    ) : stage.id === 'signup' ? (
+                      <span dir="ltr" className={labelClass}>{stage.label}</span>
+                    ) : (
+                      <span className={labelClass}>{stage.label}</span>
+                    )}
+                    {canRetry(stage, liveIds, config, staff, onRerunStage) && (
+                      <RetryButton inline busy={rerunning} onClick={() => onRerunStage(stage.id)} />
+                    )}
+                  </span>
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+        {backgroundStages.length > 0 && (
+          <div className="flex shrink-0 items-center gap-2">
+            {backgroundStages.map((stage) => {
+              const working = isWorking(stage, liveIds)
+              const dot = working
+                ? 'stage-blink h-2 w-2 rounded-full'
+                : stage.state === 'done'
+                  ? 'h-2 w-2 rounded-full bg-emerald-500'
+                  : stage.state === 'failed'
+                    ? 'h-2 w-2 rounded-full bg-red-500'
+                    : 'h-2 w-2 rounded-full bg-slate-300'
+              const statusWord = working
+                ? 'רץ'
+                : stage.state === 'done'
+                  ? 'הושלם'
+                  : stage.state === 'failed'
+                    ? 'נכשל'
+                    : 'ברקע'
+              return (
+                <span
+                  key={stage.id}
+                  title={stageTitle(stage, staff)}
+                  aria-busy={working ? 'true' : undefined}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600"
+                >
+                  <span aria-hidden="true" className={dot} />
+                  <span className="whitespace-nowrap">{stage.label} ({statusWord})</span>
+                  {canRetry(stage, liveIds, config, staff, onRerunStage) && (
+                    <RetryButton inline busy={rerunning} onClick={() => onRerunStage(stage.id)} />
+                  )}
                 </span>
-              </span>
-              {canRetry(stage, liveIds, config, staff, onRerunStage) && (
-                <RetryButton busy={rerunning} onClick={() => onRerunStage(stage.id)} />
-              )}
-            </li>
-          ))}
-        </ol>
+              )
+            })}
+          </div>
+        )}
       </div>
     )
   }

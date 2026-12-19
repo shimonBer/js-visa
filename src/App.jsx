@@ -45,7 +45,6 @@ export default function App() {
   const [portalError, setPortalError] = useState('')
   const [seedParentId, setSeedParentId] = useState('')
   const [seedParentName, setSeedParentName] = useState('')
-  const [listDrawerOpen, setListDrawerOpen] = useState(false)
   const didInitRef = useRef(false)
   const unsavedCheckRef = useRef(() => false)
   const saveFormRef = useRef(async () => true)
@@ -74,7 +73,6 @@ export default function App() {
     setFormUUID(uuid)
     setFormMountKey((k) => k + 1)
     setFormOpen(true)
-    setListDrawerOpen(false)
     if (uuid) {
       window.history.pushState({}, '', `/forms/${uuid}`)
     }
@@ -267,43 +265,36 @@ export default function App() {
       <ErrorNotice message={portalError} onClose={() => setPortalError('')} />
       <SessionExpiryGuard onExpiredLogout={handleLogout} />
       <div dir="rtl" className="flex h-dvh max-h-dvh flex-col overflow-hidden overscroll-none bg-paper font-sans text-ink">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 bg-ink px-4 text-white">
-          <BrandMark light />
-          <div className="flex items-center gap-2">
+        <header className="flex h-12 shrink-0 items-center justify-between border-b border-white/10 bg-ink px-4 text-white">
+          <div className="flex min-w-0 items-center gap-3">
+            <BrandMark light />
             {formOpen && (
-              <button
-                type="button"
-                onClick={() => setListDrawerOpen((open) => !open)}
-                aria-pressed={listDrawerOpen}
-                className="hidden rounded-lg border border-white/20 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-white/10 md:inline-flex 2xl:hidden"
-              >
-                {listDrawerOpen ? 'סגור רשימה' : 'רשימת בקשות'}
-              </button>
+              <>
+                <span className="h-4 w-px shrink-0 bg-white/15" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() => { void clearSelectedForm() }}
+                  className="truncate text-xs font-medium text-white/80 hover:text-white"
+                >
+                  <span className="sm:hidden">→ לרשימה</span>
+                  <span className="hidden sm:inline">→ חזרה לרשימת המבקשים</span>
+                </button>
+              </>
             )}
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="rounded-lg px-2 py-1 text-xs text-white/80 hover:bg-white/10 hover:text-white"
-            >
-              יציאה
-            </button>
           </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="shrink-0 rounded-lg px-2 py-1 text-xs text-white/80 hover:bg-white/10 hover:text-white"
+          >
+            יציאה
+          </button>
         </header>
         <div className="relative flex min-h-0 flex-1">
-          {formOpen && listDrawerOpen && (
-            <button
-              type="button"
-              aria-label="סגור רשימה"
-              className="absolute inset-0 z-30 bg-ink/30 2xl:hidden"
-              onClick={() => setListDrawerOpen(false)}
-            />
-          )}
           <aside
             className={`${
               formOpen
-                ? listDrawerOpen
-                  ? 'absolute inset-y-0 start-0 z-40 flex w-[min(100%,28rem)] border-e shadow-2xl 2xl:static 2xl:z-auto 2xl:w-[28rem] 2xl:max-w-[28rem] 2xl:shadow-none'
-                  : 'hidden 2xl:flex 2xl:w-[28rem] 2xl:max-w-[28rem] 2xl:border-e'
+                ? 'hidden 2xl:flex 2xl:w-[28rem] 2xl:max-w-[28rem] 2xl:border-e'
                 : 'flex w-full md:w-[26rem] md:max-w-[28rem] md:border-e lg:w-[28rem]'
             } h-full min-h-0 shrink-0 flex-col overflow-hidden overscroll-contain border-line bg-white`}
           >
@@ -329,6 +320,7 @@ export default function App() {
                 initialParentName={seedParentName}
                 onAddLinkedForm={openLinkedForm}
                 onExitToHome={clearSelectedForm}
+                exitInShell
                 onBindUnsavedCheck={bindUnsavedCheck}
                 onBindSave={bindSaveForm}
                 onOpenFamilyMember={openFamilyMember}
