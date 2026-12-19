@@ -348,7 +348,7 @@ name from U.S. relatives, U.S. contact, or travel companions.
 | Spouse Given Name | `Spouse Given Name` |
 | Spouse Date of Birth | `Spouse Date of Birth` |
 | Spouse Nationality | `Spouse Nationality` |
-| Spouse City of Birth | `Spouse City of Birth`. Required. Never check "Do Not Know". |
+| Spouse City of Birth | `Spouse City of Birth`. Required, or check "Do Not Know" when the source says DO NOT KNOW. |
 | Spouse Country of Birth | `Spouse Country of Birth`. Required. Never N/A. |
 | Spouse Address | `Spouse Address` — if `Same address`, check the "Same as Applicant" option |
 

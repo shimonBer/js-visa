@@ -102,6 +102,53 @@ export const FIELD_META = {
   'countriesVisited.0.country':  { label: 'מדינות שביקרתם ב-5 שנים האחרונות' },
 }
 
+export function isCompanyTripPayer(type) {
+  return type === 'OTHER_COMPANY_ORGANIZATION' || type === 'PRESENT_EMPLOYER' || type === 'EMPLOYER_IN_US'
+}
+
+function parseIsoDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? '').trim())
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const date = new Date(Date.UTC(year, month - 1, day))
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null
+  return date
+}
+
+function utcDay(date) {
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+}
+
+/** Field ids that fail CEAC date rules. `today` is injectable for tests. */
+export function dateSanityFields(data, today = new Date()) {
+  const fields = []
+  const d = data || {}
+  const start = utcDay(today)
+  const arrival = parseIsoDate(d.plannedArrivalDate)
+  const departure = parseIsoDate(d.departureDateUS)
+  if (arrival && arrival.getTime() <= start) fields.push('plannedArrivalDate')
+  if (d.specificTravelPlans === 'yes' && departure && departure.getTime() <= start) fields.push('departureDateUS')
+  if (arrival && departure && departure.getTime() < arrival.getTime()) fields.push('departureDateUS')
+  const issued = parseIsoDate(d.passportIssueDate)
+  const expires = parseIsoDate(d.passportExpirationDate)
+  if (issued && expires && expires.getTime() <= issued.getTime()) fields.push('passportExpirationDate')
+  const stayEnd = departure || arrival
+  if (expires && stayEnd && expires.getTime() < stayEnd.getTime()) fields.push('passportExpirationDate')
+  return [...new Set(fields)]
+}
+
+const DATE_SANITY_LABELS = {
+  plannedArrivalDate: 'תאריך ההגעה חייב להיות אחרי היום',
+  departureDateUS: 'תאריך העזיבה חייב להיות אחרי היום ולא לפני ההגעה',
+  passportExpirationDate: 'תוקף הדרכון חייב להיות אחרי הנפקתו ולכסות את השהייה',
+}
+
+function showsCurrentSpouse(status) {
+  return Boolean(status) && !['רווק', 'גרוש', 'פרוד', 'אלמן', 'אחר'].includes(status)
+}
+
 function isEmpty(v) {
   return v == null || String(v).trim() === ''
 }
@@ -151,18 +198,26 @@ export function calculateCompleteness(data) {
     })
   }
   if (ms === 'אלמן') {
-    req('deceasedSpouseName')
     req('deceasedSpouseBirthDate')
     req('deceasedSpouseCitizenship')
-    req('deceasedSpouseBirthCityCountry')
+    const hasSplitName = String(d.deceasedSpouseSurname ?? '').trim() && String(d.deceasedSpouseGivenName ?? '').trim()
+    if (!hasSplitName && !String(d.deceasedSpouseName ?? '').trim()) {
+      list.push({ field: 'deceasedSpouseSurname', label: 'שם משפחה של בן/בת הזוג שנפטר/ה' })
+      list.push({ field: 'deceasedSpouseGivenName', label: 'שם פרטי של בן/בת הזוג שנפטר/ה' })
+    }
+    const hasSplitPlace = String(d.deceasedSpouseBirthCity ?? '').trim() && String(d.deceasedSpouseBirthCountry ?? '').trim()
+    if (!hasSplitPlace && !String(d.deceasedSpouseBirthCityCountry ?? '').trim()) {
+      list.push({ field: 'deceasedSpouseBirthCity', label: 'עיר לידה של בן/בת הזוג שנפטר/ה' })
+      list.push({ field: 'deceasedSpouseBirthCountry', label: 'מדינת לידה של בן/בת הזוג שנפטר/ה' })
+    }
   }
-  if (ms && ms !== 'רווק' && ms !== 'גרוש' && ms !== 'פרוד' && ms !== 'אלמן') {
+  if (showsCurrentSpouse(ms)) {
     req('spouseSurnames')
     req('spouseNationality')
     req('spouseBirthDateDay')
     req('spouseBirthDateMonth')
     req('spouseBirthDateYear')
-    req('spouseBirthCity')
+    if (!d.spouseBirthCityDoNotKnow) req('spouseBirthCity')
     req('spouseBirthCountry')
     req('spouseAddressType')
   }
@@ -175,7 +230,7 @@ export function calculateCompleteness(data) {
 
   // ── Citizenship ──
   req('nationality')
-  req('idNumber')
+  if (!d.idNumberNA) req('idNumber')
   req('hasForeignCitizenship')
   req('isPermanentResidentElsewhere')
 
@@ -212,6 +267,7 @@ export function calculateCompleteness(data) {
     req('accommodationCity')
   }
   if (d.hasExactAccommodationAddress !== 'no') req('accommodationStreet1')
+  req('accommodationState')
 
   // ── Trip payer ──
   req('tripPayerType')
@@ -221,13 +277,42 @@ export function calculateCompleteness(data) {
     req('tripPayerPhone')
     req('tripPayerRelationship')
   }
-  if (d.tripPayerType === 'OTHER_COMPANY_ORGANIZATION') {
+  if (isCompanyTripPayer(d.tripPayerType)) {
     req('tripPayerOrgName')
     req('tripPayerPhone')
     req('tripPayerOrgRelationship')
     req('tripPayerAddressStreet1')
     req('tripPayerAddressCity')
     req('tripPayerAddressCountry')
+  }
+  if (d.travelingWithOthers === 'yes' && d.travelingAsGroup === 'yes') {
+    req('travelGroupName')
+  } else if (d.travelingWithOthers === 'yes') {
+    const companions = d.travelCompanions || []
+    companions.forEach((c, i) => {
+      if (!String(c?.surname ?? '').trim() && !String(c?.givenName ?? '').trim()) {
+        list.push({ field: `travelCompanions.${i}.surname`, label: `מלווה #${i + 1} — שם` })
+      }
+      if (!String(c?.relationship ?? '').trim()) {
+        list.push({ field: `travelCompanions.${i}.relationship`, label: `מלווה #${i + 1} — קרבה` })
+      }
+    })
+  }
+  if (d.mailingAddressSame === 'no') {
+    req('mailingStreet')
+    req('mailingCity')
+  }
+  if (d.otherPhonesLastFiveYears === 'yes') {
+    const phones = d.otherPhones || []
+    if (!phones.some((phone) => String(phone?.number ?? '').trim())) {
+      list.push({ field: 'otherPhones.0.number', label: 'מספר טלפון נוסף' })
+    }
+  }
+  if (d.otherEmailsLastFiveYears === 'yes') {
+    const emails = d.otherEmails || []
+    if (!emails.some((email) => String(email?.address ?? '').trim())) {
+      list.push({ field: 'otherEmails.0.address', label: 'כתובת אימייל נוספת' })
+    }
   }
 
   // ── Family ──
@@ -302,6 +387,9 @@ export function calculateCompleteness(data) {
     const fns = d.foreignNationalities || []
     fns.forEach((fn, i) => {
       if (!String(fn?.country || '').trim()) list.push({ field: `foreignNationalities.${i}.country`, label: 'מדינת אזרחות נוספת' })
+      if (fn?.hasForeignPassport === 'yes' && !String(fn?.id ?? '').trim()) {
+        list.push({ field: `foreignNationalities.${i}.id`, label: 'מספר דרכון לאזרחות הנוספת' })
+      }
     })
     if (!fns.length) list.push({ field: 'foreignNationalities.0.country', label: 'מדינת אזרחות נוספת' })
   }
@@ -318,6 +406,10 @@ export function calculateCompleteness(data) {
     } else {
       visits.forEach((v, i) => {
         if (!String(v?.arrivalDate ?? '').trim()) list.push({ field: `previousUSVisits.${i}.arrivalDate`, label: `ביקור #${i + 1} — תאריך הגעה` })
+        if (v?.stayUnit !== 'LESS THAN 24 HOURS' && !String(v?.stayValue ?? '').trim()) {
+          list.push({ field: `previousUSVisits.${i}.stayValue`, label: `ביקור #${i + 1} — משך` })
+        }
+        if (!String(v?.stayUnit ?? '').trim()) list.push({ field: `previousUSVisits.${i}.stayUnit`, label: `ביקור #${i + 1} — יחידה` })
       })
     }
   }
@@ -362,9 +454,34 @@ export function calculateCompleteness(data) {
   }
   if (d.servedInMilitary === 'yes') {
     const services = d.militaryService || []
-    services.forEach((ms, i) => {
-      if (!String(ms?.country ?? '').trim()) list.push({ field: `militaryService.${i}.country`, label: `שירות צבאי #${i + 1} — מדינה` })
-      if (!String(ms?.branch ?? '').trim()) list.push({ field: `militaryService.${i}.branch`, label: `שירות צבאי #${i + 1} — חיל/זרוע` })
+    services.forEach((service, i) => {
+      if (!String(service?.country ?? '').trim()) list.push({ field: `militaryService.${i}.country`, label: `שירות צבאי #${i + 1} — מדינה` })
+      if (!String(service?.branch ?? '').trim()) list.push({ field: `militaryService.${i}.branch`, label: `שירות צבאי #${i + 1} — חיל/זרוע` })
+      if (!String(service?.rank ?? '').trim()) list.push({ field: `militaryService.${i}.rank`, label: `שירות צבאי #${i + 1} — דרגה` })
+      if (!service?.specialtyNA && !String(service?.specialty ?? '').trim()) {
+        list.push({ field: `militaryService.${i}.specialty`, label: `שירות צבאי #${i + 1} — התמחות` })
+      }
+      if (!String(service?.dateFrom ?? '').trim()) list.push({ field: `militaryService.${i}.dateFrom`, label: `שירות צבאי #${i + 1} — מתאריך` })
+      if (!String(service?.dateTo ?? '').trim()) list.push({ field: `militaryService.${i}.dateTo`, label: `שירות צבאי #${i + 1} — עד תאריך` })
+    })
+  }
+  if (d.hasSpecializedSkills === 'yes' && !String(d.specializedSkillsDescription ?? '').trim()) {
+    list.push({ field: 'specializedSkillsDescription', label: 'הסבר כישורים מיוחדים' })
+  }
+  if (d.hasClanOrTribe === 'yes' && !String(d.clanOrTribeName ?? '').trim()) {
+    list.push({ field: 'clanOrTribeName', label: 'שם השבט' })
+  }
+  if (d.hasWebsiteContent === 'yes') {
+    const sites = d.websiteContentList || []
+    const entries = sites.length > 0 ? sites : [{}]
+    entries.forEach((row, i) => {
+      const legacyUrl = String(row?.url ?? '').trim()
+      if (!String(row?.platform ?? '').trim() && !legacyUrl) {
+        list.push({ field: `websiteContentList.${i}.platform`, label: `אתר נוסף #${i + 1} — פלטפורמה` })
+      }
+      if (!String(row?.identifier ?? '').trim() && !legacyUrl) {
+        list.push({ field: `websiteContentList.${i}.identifier`, label: `אתר נוסף #${i + 1} — מזהה` })
+      }
     })
   }
   if (d.hasSocialMedia === 'yes') {
@@ -385,6 +502,11 @@ export function calculateCompleteness(data) {
   for (const path of collectOverlongFieldPaths(d)) {
     const max = limitForPortalField(path)
     list.push({ field: path, label: `מוגבל ל-${max} תווים` })
+  }
+  for (const field of dateSanityFields(d)) {
+    if (!list.some((item) => item.field === field)) {
+      list.push({ field, label: DATE_SANITY_LABELS[field] || field })
+    }
   }
 
   return { isComplete: list.length === 0, missingFields: list }

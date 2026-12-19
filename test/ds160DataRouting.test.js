@@ -30,6 +30,7 @@ import {
   parsePackedUsAddress,
   parsePrevTravelFromSource,
   parseIntendedStayFromSource,
+  embassyFromApplicant,
   parseSocialMediaFromSource,
   parseTravelCompanions,
   parsePayerCompanyFromSource,
@@ -794,6 +795,24 @@ test('social media identifiers are extracted from URLs', () => {
     { platform: 'FACEBOOK', identifier: 'omishel' },
     { platform: 'INSTAGRAM', identifier: 'odettemishel' },
   ])
+  assert.deepEqual(
+    parseSocialMediaFromSource([
+      'Twitter / X: @jsvisa',
+      'Myspace: oldhandle',
+      'Vine: vineuser',
+    ].join('\n')),
+    [
+      { platform: 'TWITTER', identifier: 'jsvisa' },
+      { platform: 'MYSPACE', identifier: 'oldhandle' },
+      { platform: 'VINE', identifier: 'vineuser' },
+    ],
+  )
+})
+
+test('interview location replaces the Tel Aviv default when the review names Jerusalem', () => {
+  assert.equal(embassyFromApplicant('U.S. Embassy / Consulate Location: Jerusalem'), 'Jerusalem')
+  assert.equal(embassyFromApplicant('U.S. Embassy / Consulate Location: Tel Aviv'), 'Tel Aviv')
+  assert.equal(embassyFromApplicant(''), 'Tel Aviv')
 })
 
 test('social media snapshot selects NONE when the source used no platforms', async () => {

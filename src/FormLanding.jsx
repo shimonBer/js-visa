@@ -377,7 +377,7 @@ export default function FormLanding({
             <span className="flex items-center justify-between gap-2">
               <span className="truncate font-semibold text-ink">{f.displayName}</span>
               <span
-                className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none ${
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold leading-none ${
                   linkedMonday ? 'bg-brand-soft text-brand-dark' : 'bg-slate-100 text-slate-500'
                 }`}
                 title={linkedMonday ? 'מחובר ל-Monday' : 'לא מחובר ל-Monday'}
@@ -388,16 +388,16 @@ export default function FormLanding({
               </span>
             </span>
             <FlowPipeline variant="compact" record={f} />
-            {opening && <span className="text-[11px] text-slate-400">טוען…</span>}
+            {opening && <span className="text-xs text-slate-600">טוען…</span>}
             {(f.createdAt || f.updatedAt) && (
-              <span className="text-[11px] leading-snug text-slate-500">
+              <span className="text-xs leading-snug text-slate-500">
                 {f.createdAt ? <span>נוצר <span dir="ltr">{formatWhen(f.createdAt)}</span></span> : null}
                 {f.createdAt && f.updatedAt ? <span> · </span> : null}
                 {f.updatedAt ? <span>עודכן <span dir="ltr">{formatWhen(f.updatedAt)}</span></span> : null}
               </span>
             )}
             {!isCompleted && f.isComplete === false && (
-              <span className="text-[11px] font-medium text-red-600">
+              <span className="text-xs font-medium text-red-600">
                 חסרים {f.missingCount ?? '?'} שדות בשאלון
               </span>
             )}
@@ -409,7 +409,7 @@ export default function FormLanding({
                 type="button"
                 disabled={busy}
                 onClick={() => { void handleRerun(f) }}
-                className="rounded-lg px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-40"
+                className="inline-flex min-h-9 items-center rounded-lg px-2.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-40"
               >
                 {rerunPathname === f.pathname ? 'שולח…' : 'הרץ שוב'}
               </button>
@@ -419,7 +419,7 @@ export default function FormLanding({
                 href={String(f.mondayItemUrl)}
                 target="_blank"
                 rel="noreferrer"
-                className="rounded-lg px-2 py-1 text-xs font-semibold text-brand hover:bg-brand-soft"
+                className="inline-flex min-h-9 items-center rounded-lg px-2.5 text-xs font-semibold text-brand hover:bg-brand-soft"
               >
                 כרטיס Monday
               </a>
@@ -429,7 +429,7 @@ export default function FormLanding({
                 type="button"
                 disabled={busy || panel?.loading}
                 onClick={() => void handleGenerateGuestLink(f)}
-                className="rounded-lg px-2 py-1 text-xs font-semibold text-brand hover:bg-brand-soft disabled:opacity-40"
+                className="inline-flex min-h-9 items-center rounded-lg px-2.5 text-xs font-semibold text-brand hover:bg-brand-soft disabled:opacity-40"
               >
                 {panel?.loading ? 'יוצר קישור…' : 'קישור למבקש'}
               </button>
@@ -438,10 +438,10 @@ export default function FormLanding({
               type="button"
               disabled={busy}
               onClick={() => void handleDeleteForm(f)}
-              className="mr-auto rounded-lg px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
-              aria-label={`מחק ${f.displayName}`}
+              className="mr-auto inline-flex min-h-9 items-center rounded-lg px-2.5 text-xs font-medium text-slate-500 hover:bg-red-50 hover:text-red-700 focus-visible:bg-red-50 focus-visible:text-red-700 disabled:opacity-40"
+              aria-label={`מחיקה ${f.displayName}`}
             >
-              {deletingPathname === f.pathname ? 'מוחק…' : 'מחק'}
+              {deletingPathname === f.pathname ? 'מוחק…' : 'מחיקה'}
             </button>
           </div>
         </div>
@@ -508,7 +508,7 @@ export default function FormLanding({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="הקלד שם…"
-            className="w-full rounded-xl border border-line bg-white px-3 py-2 text-right text-sm focus:border-brand focus:ring-2 focus:ring-brand/20"
+            className="w-full min-h-11 rounded-xl border border-line bg-white px-3 py-2 text-right text-base focus:border-brand focus:ring-2 focus:ring-brand/20 md:text-sm"
             disabled={loading}
           />
         </div>
@@ -545,7 +545,7 @@ export default function FormLanding({
             )}
           </button>
         </div>
-        <p className="-mt-1 text-[11px] leading-4 text-slate-400">
+        <p className="-mt-1 text-xs leading-4 text-slate-600">
           הלשוניות לפי מצב השאלון. ההתקדמות המלאה מופיעה על כל בקשה.
         </p>
       </div>
@@ -585,7 +585,7 @@ export default function FormLanding({
                     <p className="truncate text-sm font-semibold text-indigo-950">
                       {row.familyName || row.surname || 'טפסים מקושרים'}
                     </p>
-                    <p className="text-[11px] text-indigo-700">
+                    <p className="text-xs text-indigo-700">
                       {row.mondaySent}/{row.applicantCount || row.members.length} נשלחו
                     </p>
                   </div>
@@ -641,18 +641,18 @@ export default function FormLanding({
             type="button"
             onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
             disabled={safePage === 1}
-            className="rounded-lg border border-line px-2 py-1 text-xs text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex min-h-11 items-center rounded-lg border border-line px-3 text-xs text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
           >
             הקודם
           </button>
-          <span className="text-xs text-slate-500">
+          <span className="text-xs text-slate-600" dir="ltr">
             {safePage} / {totalPages}
           </span>
           <button
             type="button"
             onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
             disabled={safePage === totalPages}
-            className="rounded-lg border border-line px-2 py-1 text-xs text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex min-h-11 items-center rounded-lg border border-line px-3 text-xs text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
           >
             הבא
           </button>

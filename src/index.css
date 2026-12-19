@@ -98,3 +98,26 @@ body {
   border-color: #0f6e6b;
   box-shadow: 0 0 0 3px rgba(15, 110, 107, 0.16);
 }
+
+.jvisa-form label:has(> input[type='checkbox']) {
+  min-height: 36px;
+}
+
+.jvisa-form input[type='checkbox'] {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+}
+
+@media (max-width: 767px) {
+  .jvisa-form input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='hidden']),
+  .jvisa-form select,
+  .jvisa-form textarea {
+    font-size: 16px !important;
+    min-height: 44px;
+  }
+
+  .jvisa-form label:has(> input[type='checkbox']) {
+    min-height: 44px;
+  }
+}

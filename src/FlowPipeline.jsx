@@ -90,7 +90,7 @@ function RetryButton({ busy, onClick }) {
       aria-label="הרץ שוב"
       disabled={busy}
       onClick={onClick}
-      className="mx-auto mt-1.5 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-ink disabled:opacity-40"
+      className="mx-auto mt-1.5 inline-flex items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-0.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-ink disabled:opacity-40"
     >
       <RerunIcon />
       <span>הרץ שוב</span>
@@ -140,8 +140,8 @@ export default function FlowPipeline({
             >
               <span className="flex min-w-0 max-w-full items-center justify-center gap-1">
                 <StepMark index={stage.step} state={stage.state} working={isWorking(stage, liveIds)} size="sm" background={stage.background} />
-                <span className={`truncate text-base font-semibold leading-none ${
-                  stage.state === 'upcoming' || stage.state === 'disabled' ? 'text-slate-400' : 'text-ink'
+                <span className={`whitespace-nowrap text-sm font-semibold leading-none xl:text-base ${
+                  stage.state === 'upcoming' || stage.state === 'disabled' ? 'text-slate-500' : 'text-ink'
                 }`}>
                   {stage.id === 'monday'
                     ? (
@@ -208,7 +208,7 @@ export default function FlowPipeline({
               <StepMark index={stage.step} state={stage.state} working={isWorking(stage, liveIds)} background={stage.background} />
             </div>
             <p className={`mt-1 flex items-center justify-center text-xs font-semibold leading-tight ${
-              stage.state === 'upcoming' || stage.state === 'disabled' ? 'text-slate-400' : 'text-ink'
+              stage.state === 'upcoming' || stage.state === 'disabled' ? 'text-slate-500' : 'text-ink'
             }`}>
               {stage.id === 'monday'
                 ? (
@@ -221,7 +221,7 @@ export default function FlowPipeline({
                   ? <span dir="ltr">{stage.label}</span>
                   : stage.label}
               {staff && modeLabel(stage.mode) ? (
-                <span className="ms-1 text-[10px] font-medium text-slate-400">{modeLabel(stage.mode)}</span>
+                <span className="ms-1 text-xs font-medium text-slate-500">{modeLabel(stage.mode)}</span>
               ) : null}
             </p>
             <p className={`text-[11px] leading-tight ${

@@ -71,6 +71,25 @@ test('a complete Latin deceased-spouse section is kept', () => {
   assert.equal(translated.match(/🟦 DECEASED SPOUSE/g).length, 1)
 })
 
+test('separate deceased-spouse fields win over the combined fallback', () => {
+  const translated = applyDeceasedSpouseToTranslatedText(DROPPED, {
+    maritalStatus: 'אלמן',
+    deceasedSpouseName: 'נוטושו יום טוב מסיקה',
+    deceasedSpouseSurname: 'Cohen',
+    deceasedSpouseGivenName: 'Dana',
+    deceasedSpouseBirthDate: '1964-04-18',
+    deceasedSpouseCitizenship: 'Israel',
+    deceasedSpouseBirthCity: 'Haifa',
+    deceasedSpouseBirthCountry: 'Israel',
+    deceasedSpouseBirthCityCountry: 'באר יעקוב',
+  })
+  const parsed = parseDeceasedSpouseSection(translated)
+  assert.equal(parsed.surname, 'COHEN')
+  assert.equal(parsed.givenName, 'DANA')
+  assert.equal(parsed.city, 'Haifa')
+  assert.equal(parsed.country, 'Israel')
+})
+
 test('other marital statuses are left unchanged', () => {
   const married = 'Marital Status: Married\n🟦 SPOUSE INFORMATION\nAre you currently married? Yes\n'
   assert.equal(

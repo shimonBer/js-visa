@@ -2588,6 +2588,24 @@ export async function executeAction(page, action) {
     throw new Error('Refusing to fill the U.S. contact phone with the DS-160 example value 5555555555')
   }
 
+  // Travel "Street Address (Line 1)" is maxlength=40. Split a packed
+  // "street, city, ST ZIP, United States" value before that limit clips the ZIP.
+  if (
+    type === 'fill' &&
+    typeof value === 'string' &&
+    /street address(?:\s*\(line 1\))?$/i.test(String(label || '').trim())
+  ) {
+    const stayStreet = page.locator('input[id$="tbxStreetAddress1"]').first()
+    if (await stayStreet.count() > 0) {
+      const packed = parsePackedUsAddress(value)
+      if (packed.street && packed.street !== value.trim()) {
+        log(`Split packed U.S. stay address "${value}" → street "${packed.street}"`)
+        value = packed.street
+        await fillEmptyTravelStayParts(page, packed)
+      }
+    }
+  }
+
   // DS-160 phone inputs expect digits only. Formatting such as
   // "+972 538055645" can exceed maxlength and is rejected by the form.
   if (type === 'fill' && typeof value === 'string') {
@@ -2618,24 +2636,6 @@ export async function executeAction(page, action) {
       if (shortened !== value) {
         log(`Shortened "${limitLabel}" "${value}" → "${shortened}"`)
         value = shortened
-      }
-    }
-  }
-
-  // Travel "Street Address (Line 1)" is maxlength=40. Packed
-  // "street, city, ST ZIP, United States" values get truncated (e.g. ZIP 3302).
-  if (
-    type === 'fill' &&
-    typeof value === 'string' &&
-    /street address(?:\s*\(line 1\))?$/i.test(String(label || '').trim())
-  ) {
-    const stayStreet = page.locator('input[id$="tbxStreetAddress1"]').first()
-    if (await stayStreet.count() > 0) {
-      const packed = parsePackedUsAddress(value)
-      if (packed.street && packed.street !== value.trim()) {
-        log(`Split packed U.S. stay address "${value}" → street "${packed.street}"`)
-        value = packed.street
-        await fillEmptyTravelStayParts(page, packed)
       }
     }
   }
@@ -4159,7 +4159,7 @@ Spouse Information page rules:
   * Use values only from the 🟦 SPOUSE INFORMATION section. Never copy a name from RELATIVES IN THE U.S., U.S. CONTACT INFORMATION, or TRAVEL COMPANIONS.
   * Fill "Spouse's Surnames" from Spouse Surname and "Spouse's Given Names" from Spouse Given Name.
   * Before navigating, verify the entered spouse name exactly matches those two spouse-source fields.
-  * Spouse City of Birth — fill with {"type":"fill","label":"City","value":"<city>"}. Never check "Do Not Know".
+  * Spouse City of Birth — when the source says DO NOT KNOW, check {"type":"check","label":"Do Not Know","fieldLabel":"Spouse City of Birth"}. Otherwise fill with {"type":"fill","label":"City","value":"<city>"}.
   * Spouse Country of Birth — {"type":"selectOption","label":"Country/Region","value":"<Spouse Country of Birth>"}. Never leave it as N/A.`,
 
   deceased_spouse: `
@@ -4864,22 +4864,45 @@ export function sourceUsedSocialMedia(sectionText) {
   )
 }
 
+const SOCIAL_PLATFORM_LINE = /^(Facebook|Instagram|Twitter(?:\s*\/\s*X)?|LinkedIn|YouTube|Pinterest|Reddit|Tumblr|Flickr|Ask\.fm|Myspace|Vine|Douban|Google\+|Qzone(?:\s*\(QQ\))?|Sina Weibo|Tencent Weibo|Twoo|VKontakte(?:\s*\(VK\))?|Youku):\s*(.+)$/i
+
+function canonicalSocialPlatform(name) {
+  const key = String(name || '').trim().toLowerCase().replace(/\s+/g, ' ')
+  const aliases = {
+    twitter: 'TWITTER',
+    'twitter / x': 'TWITTER',
+    'ask.fm': 'ASK.FM',
+    myspace: 'MYSPACE',
+    vine: 'VINE',
+    'google+': 'GOOGLE+',
+    'qzone (qq)': 'QZONE (QQ)',
+    'sina weibo': 'SINA WEIBO',
+    'tencent weibo': 'TENCENT WEIBO',
+    'vkontakte (vk)': 'VKONTAKTE (VK)',
+  }
+  return aliases[key] || key.toUpperCase()
+}
+
 export function parseSocialMediaFromSource(sectionText) {
   const accounts = []
   for (const rawLine of String(sectionText || '').split('\n')) {
     const line = rawLine.trim()
-    const match = line.match(
-      /^(Facebook|Instagram|Twitter|LinkedIn|YouTube|Pinterest|Reddit|Tumblr|Flickr|Ask\.fm):\s*(.+)$/i,
-    )
+    const match = line.match(SOCIAL_PLATFORM_LINE)
     if (!match) continue
     const identifier = socialMediaIdentifier(match[2])
     if (!identifier) continue
     accounts.push({
-      platform: match[1].toUpperCase().replace('ASK.FM', 'ASK.FM'),
+      platform: canonicalSocialPlatform(match[1]),
       identifier,
     })
   }
   return accounts
+}
+
+export function embassyFromApplicant(translatedText) {
+  const line = String(translatedText || '').match(/U\.S\. Embassy\s*\/\s*Consulate Location:\s*(.+)/i)?.[1] || ''
+  if (/jerusalem/i.test(line)) return 'Jerusalem'
+  return 'Tel Aviv'
 }
 
 export function socialMediaIdentifier(value) {
@@ -6731,8 +6754,9 @@ export async function runAgent(page, translatedText, apiKey, opts = {}) {
         .locator('option:checked')
         .textContent()
         .catch(() => '')
-      if (!/tel aviv/i.test(embassyText || '')) {
-        action = { type: 'selectEmbassy', value: 'Tel Aviv' }
+      const embassy = embassyFromApplicant(translatedText)
+      if (!new RegExp(embassy, 'i').test(embassyText || '')) {
+        action = { type: 'selectEmbassy', value: embassy }
       } else {
         const captchaVal = await page
           .locator('#ctl00_SiteContentPlaceHolder_ucLocationSearch_txtcaptcha, input[id*="captcha" i]')

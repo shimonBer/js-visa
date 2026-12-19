@@ -38,7 +38,7 @@ export default function LoginPage({ onLogin }) {
   }
 
   return (
-    <div dir="rtl" className="min-h-screen bg-paper font-sans md:grid md:grid-cols-[minmax(0,22rem)_1fr]">
+    <div dir="rtl" className="flex min-h-screen flex-col-reverse bg-paper font-sans md:grid md:grid-cols-[minmax(0,22rem)_1fr]">
       <ErrorNotice message={error} onClose={() => setError('')} />
       <section className="flex flex-col justify-between bg-ink px-6 py-8 text-white md:px-8 md:py-10">
         <BrandMark light />
@@ -83,7 +83,7 @@ export default function LoginPage({ onLogin }) {
               value={userId}
               onChange={(e) => setUserId(e.target.value)}
               disabled={loading}
-              className="w-full rounded-xl border border-line bg-white px-3 py-2.5 text-right focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-50"
+              className="min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-base text-right focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-50"
               placeholder="user_id"
             />
           </div>
@@ -100,14 +100,14 @@ export default function LoginPage({ onLogin }) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               disabled={loading}
-              className="w-full rounded-xl border border-line bg-white px-3 py-2.5 text-right focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-50"
+              className="min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-base text-right focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-50"
             />
           </div>
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-xl bg-brand px-4 py-3 font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
+            className="min-h-11 w-full rounded-xl bg-brand px-4 py-3 text-base font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
           >
             {loading ? 'מתחבר…' : 'כניסה'}
           </button>

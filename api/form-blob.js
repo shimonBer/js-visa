@@ -425,7 +425,6 @@ export default async function handler(req, res) {
 
       // Calculate completeness and attach to payload
       const formData = payload?.data && typeof payload.data === 'object' ? payload.data : {}
-      formData.spouseBirthCityDoNotKnow = false
       formData.spouseBirthCountryNA = false
       const completeness = calculateCompleteness(formData)
       const nowIso = new Date().toISOString()

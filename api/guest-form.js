@@ -203,7 +203,6 @@ export default async function handler(req, res) {
 
       const merged = mergeGuestPayload(stored, body.payload)
       const formData = merged.data && typeof merged.data === 'object' ? merged.data : {}
-      formData.spouseBirthCityDoNotKnow = false
       formData.spouseBirthCountryNA = false
       const completeness = calculateCompleteness(formData)
       const nowIso = new Date().toISOString()
@@ -300,7 +299,7 @@ export default async function handler(req, res) {
       const { missingFields } = calculateCompleteness(formData)
       const allowedFields = new Set(missingFields.map((f) => f.field))
 
-      const mergedData = { ...formData, spouseBirthCityDoNotKnow: false, spouseBirthCountryNA: false }
+      const mergedData = { ...formData, spouseBirthCountryNA: false }
       for (const [field, value] of Object.entries(answers)) {
         if (allowedFields.has(field)) {
           mergedData[field] = value

@@ -7,6 +7,7 @@ import {
   normalizePhoneFieldsInSourceData,
   normalizePhoneFillValue,
   normalizePhoneNumbersInTranslatedText,
+  combineCountryAndLocalPhone,
   phoneDigitsOrOriginal,
 } from '../lib/phoneFormatting.js'
 
@@ -73,6 +74,11 @@ test('source intake phones are stripped before translation', () => {
 
   assert.equal(normalized.phoneCountryCode, '972')
   assert.equal(normalized.phoneNumber, '538055645')
+  assert.equal(combineCountryAndLocalPhone('972', '0543344505'), '972543344505')
+  assert.equal(
+    normalizePhoneFieldsInSourceData({ phoneCountryCode: '972', phoneNumber: '0543344505' }).phoneNumber,
+    '543344505',
+  )
   assert.equal(normalized.contactPhone, '15551234567')
   assert.equal(normalized.otherPhones[0].number, '972501112222')
   assert.equal(normalized.previousEmployments[0].phone, '046110011')
