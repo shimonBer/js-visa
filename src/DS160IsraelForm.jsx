@@ -287,8 +287,8 @@ function nativeFieldHints(name, type) {
   if (/phone/i.test(leaf) || (leaf === 'number' && /phone/i.test(key))) {
     return { autoComplete: 'tel', inputMode: 'tel' }
   }
-  if (leaf === 'firstName' || leaf === 'firstNameEnglish' || leaf === 'givenNames') return { autoComplete: 'given-name' }
-  if (leaf === 'lastName' || leaf === 'lastNameEnglish' || leaf === 'surnames') return { autoComplete: 'family-name' }
+  if (leaf === 'firstName' || leaf === 'firstNameEnglish') return { autoComplete: 'given-name' }
+  if (leaf === 'lastName' || leaf === 'lastNameEnglish') return { autoComplete: 'family-name' }
   if (/zip|postal/i.test(leaf)) return { autoComplete: 'postal-code', inputMode: 'numeric' }
   return {}
 }
