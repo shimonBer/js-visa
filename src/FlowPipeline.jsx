@@ -84,18 +84,33 @@ function canRetry(stage, liveIds, config, staff, onRerunStage) {
   return true
 }
 
-function RetryButton({ busy, onClick, inline = false }) {
+function canStart(stage, liveIds, staff, onRerunStage, stages) {
+  if (!staff || !onRerunStage) return false
+  if (stage.mode !== 'manual' || stage.id === 'filling') return false
+  if (isWorking(stage, liveIds) || liveIds.includes(stage.id)) return false
+  if (stage.state === 'done' || stage.state === 'failed' || stage.state === 'disabled') return false
+  if (stage.state === 'current') return true
+  if (stage.state !== 'upcoming') return false
+  if (stage.background) return true
+  if (stage.id === 'monday') {
+    const official = stages.find((item) => item.id === 'ds-160')
+    return !official || official.state === 'done' || official.state === 'disabled'
+  }
+  return false
+}
+
+function RetryButton({ busy, onClick, inline = false, label = 'הרץ שוב' }) {
   return (
     <button
       type="button"
-      title="הרץ שוב"
-      aria-label="הרץ שוב"
+      title={label}
+      aria-label={label}
       disabled={busy}
       onClick={onClick}
       className={`${inline ? '' : 'mx-auto mt-1.5 '}inline-flex items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-0.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-ink disabled:opacity-40`}
     >
       <RerunIcon />
-      <span>הרץ שוב</span>
+      <span>{label}</span>
     </button>
   )
 }
@@ -133,15 +148,17 @@ export default function FlowPipeline({
     return (
       <div data-flow-pipeline="header" dir="rtl" className="flex min-w-0 items-center gap-3">
         <div className="min-w-0 flex-1 overflow-x-auto md:overflow-visible">
-          <ol className="flex w-max min-w-full items-center md:w-full" aria-label="שלבי הבקשה">
+          <ol className="flex w-max min-w-full items-start md:w-full" aria-label="שלבי הבקשה">
             {pipelineStages.map((stage, index) => {
               const quiet = stage.state === 'upcoming' || stage.state === 'disabled'
               const labelClass = `whitespace-nowrap text-[13px] leading-none ${quiet ? 'font-medium text-slate-400' : 'font-semibold text-ink'}`
               const previous = pipelineStages[index - 1]
+              const start = canStart(stage, liveIds, staff, onRerunStage, shownStages)
+              const retry = canRetry(stage, liveIds, config, staff, onRerunStage)
               return (
                 <li
                   key={stage.id}
-                  className={`flex items-center ${index > 0 ? 'min-w-0 flex-1' : 'shrink-0'}`}
+                  className={`flex items-start ${index > 0 ? 'min-w-0 flex-1' : 'shrink-0'}`}
                   aria-current={stage.state === 'current' ? 'step' : undefined}
                   aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
                   aria-busy={isWorking(stage, liveIds) ? 'true' : undefined}
@@ -150,23 +167,29 @@ export default function FlowPipeline({
                   {index > 0 && (
                     <span
                       aria-hidden="true"
-                      className={`mx-2 h-px w-6 shrink-0 md:w-auto md:min-w-4 md:flex-1 ${previous?.state === 'done' ? 'bg-brand/60' : 'bg-slate-200'}`}
+                      className={`mx-2 mt-3 h-px w-6 shrink-0 md:w-auto md:min-w-4 md:flex-1 ${previous?.state === 'done' ? 'bg-brand/60' : 'bg-slate-200'}`}
                     />
                   )}
-                  <span className="flex shrink-0 items-center gap-1.5">
-                    <StepMark index={stage.step} state={stage.state} working={isWorking(stage, liveIds)} size="xs" />
-                    {stage.id === 'monday' ? (
-                      <span dir="ltr" className={`${labelClass} inline-flex items-center gap-1 ${stage.state === 'upcoming' ? 'opacity-40' : ''}`}>
-                        <MondayLogo size={14} />
-                        <span>Monday</span>
-                      </span>
-                    ) : stage.id === 'signup' ? (
-                      <span dir="ltr" className={labelClass}>{stage.label}</span>
-                    ) : (
-                      <span className={labelClass}>{stage.label}</span>
-                    )}
-                    {canRetry(stage, liveIds, config, staff, onRerunStage) && (
-                      <RetryButton inline busy={rerunning} onClick={() => onRerunStage(stage.id)} />
+                  <span className="flex shrink-0 flex-col items-center">
+                    <span className="flex items-center gap-1.5">
+                      <StepMark index={stage.step} state={stage.state} working={isWorking(stage, liveIds)} size="xs" />
+                      {stage.id === 'monday' ? (
+                        <span dir="ltr" className={`${labelClass} inline-flex items-center gap-1 ${stage.state === 'upcoming' ? 'opacity-40' : ''}`}>
+                          <MondayLogo size={14} />
+                          <span>Monday</span>
+                        </span>
+                      ) : stage.id === 'signup' ? (
+                        <span dir="ltr" className={labelClass}>{stage.label}</span>
+                      ) : (
+                        <span className={labelClass}>{stage.label}</span>
+                      )}
+                    </span>
+                    {(start || retry) && (
+                      <RetryButton
+                        busy={rerunning}
+                        label={start ? 'לחץ להרצה' : 'הרץ שוב'}
+                        onClick={() => onRerunStage(stage.id)}
+                      />
                     )}
                   </span>
                 </li>
@@ -175,7 +198,7 @@ export default function FlowPipeline({
           </ol>
         </div>
         {backgroundStages.length > 0 && (
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-start gap-2">
             {backgroundStages.map((stage) => {
               const working = isWorking(stage, liveIds)
               const dot = working
@@ -192,17 +215,24 @@ export default function FlowPipeline({
                   : stage.state === 'failed'
                     ? 'נכשל'
                     : 'ברקע'
+              const start = canStart(stage, liveIds, staff, onRerunStage, shownStages)
+              const retry = canRetry(stage, liveIds, config, staff, onRerunStage)
               return (
-                <span
-                  key={stage.id}
-                  title={stageTitle(stage, staff)}
-                  aria-busy={working ? 'true' : undefined}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600"
-                >
-                  <span aria-hidden="true" className={dot} />
-                  <span className="whitespace-nowrap">{stage.label} ({statusWord})</span>
-                  {canRetry(stage, liveIds, config, staff, onRerunStage) && (
-                    <RetryButton inline busy={rerunning} onClick={() => onRerunStage(stage.id)} />
+                <span key={stage.id} className="flex flex-col items-center">
+                  <span
+                    title={stageTitle(stage, staff)}
+                    aria-busy={working ? 'true' : undefined}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600"
+                  >
+                    <span aria-hidden="true" className={dot} />
+                    <span className="whitespace-nowrap">{stage.label} ({statusWord})</span>
+                  </span>
+                  {(start || retry) && (
+                    <RetryButton
+                      busy={rerunning}
+                      label={start ? 'לחץ להרצה' : 'הרץ שוב'}
+                      onClick={() => onRerunStage(stage.id)}
+                    />
                   )}
                 </span>
               )
@@ -277,8 +307,12 @@ export default function FlowPipeline({
             }`}>
               {STATE_LABEL[stage.state]}
             </p>
-            {canRetry(stage, liveIds, config, staff, onRerunStage) && (
-              <RetryButton busy={rerunning} onClick={() => onRerunStage(stage.id)} />
+            {(canStart(stage, liveIds, staff, onRerunStage, shownStages) || canRetry(stage, liveIds, config, staff, onRerunStage)) && (
+              <RetryButton
+                busy={rerunning}
+                label={canStart(stage, liveIds, staff, onRerunStage, shownStages) ? 'לחץ להרצה' : 'הרץ שוב'}
+                onClick={() => onRerunStage(stage.id)}
+              />
             )}
           </li>
         ))}

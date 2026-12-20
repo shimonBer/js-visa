@@ -60,7 +60,7 @@ import { compareOcrPasses, runTwoPassOcr } from './lib/ocrReview.js'
 import { applicantFilePrefix } from './lib/translatedFileName.js'
 import { fetchGrokI94Result, startGrokBotFill, startGrokI94Fill, startVisaAccount, storeGrokI94Result } from './lib/grokBotFill.js'
 import FlowPipeline from './FlowPipeline.jsx'
-import { signupAwaitingStart, stageProgressLabel } from './lib/flowStages.js'
+import { stageProgressLabel } from './lib/flowStages.js'
 import { useFlowConfig } from './lib/useFlowConfig.js'
 import { isStageAuto, isStageEnabled, isStageRetryable } from '../lib/flowConfig.js'
 import { MondayText } from './MondayLogo.jsx'
@@ -1037,15 +1037,16 @@ function DateSelectInput({
     ? (getFieldError?.(nameDay) || getFieldError?.(nameMonth) || getFieldError?.(nameYear))
     : getFieldError?.(name)
   const bad = hasErr || !!err
-  const selCls = `${FIELD_CONTROL} bg-white ${bad ? 'border-red-400 bg-red-50' : 'border-slate-200'}`
-  const yrCls = `w-[5.5rem] rounded-xl border px-3 py-2 text-sm ${bad ? 'border-red-400 bg-red-50' : 'border-slate-200 bg-white'}`
+  const datePart = 'min-h-11 shrink-0 rounded-xl border px-2 py-2 text-base md:min-h-0 md:text-sm'
+  const selCls = `${datePart} w-[4.75rem] bg-white ${bad ? 'border-red-400 bg-red-50' : 'border-slate-200'}`
+  const yrCls = `${datePart} w-[5.5rem] ${bad ? 'border-red-400 bg-red-50' : 'border-slate-200 bg-white'}`
   const id = isThreeField ? `field-${nameDay}` : `field-${name}`
 
   return (
     <div id={id} className={className ?? 'flex flex-col mb-4'}>
       <label className="font-semibold mb-1 text-slate-700">{label}{optional && <OptionalBadge />}</label>
       {hint && <span className="text-xs text-slate-500 mb-1">{hint}</span>}
-      <div className="flex gap-2 flex-wrap">
+      <div className="flex flex-nowrap items-center gap-1.5" dir="ltr">
         {isThreeField ? (
           <select {...register(nameDay)} className={selCls}>
             <option value="">יום</option>
@@ -3692,16 +3693,21 @@ export default function DS160IsraelForm({
 
   function handleRerunStage(stageId) {
     if (rerunBusy) return
+    if (stageId === 'translation') {
+      const failed = Boolean(String(translateUi.error || '').trim())
+      const done = translateUi.phase === 'valid' || Boolean(String(translateUi.text || '').trim())
+      if (!failed && !done) return handleSubmitForAutofill()
+      return handleRerunTranslation()
+    }
+    if (stageId === 'i94' && !ranStatus(i94RunStatus)) return startI94Background()
     if (stageId === 'ds-160' || stageId === 'signup') {
+      const first = stageId === 'ds-160' ? !ranStatus(applicantStatus) : !ranStatus(signupStatus)
       const question = stageId === 'ds-160'
-        ? 'להריץ שוב את המילוי באתר הרשמי?'
-        : ranStatus(signupStatus)
-          ? 'להריץ שוב את ההרשמה לשגרירות?'
-          : 'להתחיל הרשמה לשגרירות?'
+        ? (first ? 'להתחיל את המילוי באתר הרשמי?' : 'להריץ שוב את המילוי באתר הרשמי?')
+        : (first ? 'להתחיל הרשמה לשגרירות?' : 'להריץ שוב את ההרשמה לשגרירות?')
       if (typeof window !== 'undefined' && !window.confirm(question)) return
     }
     if (stageId === 'i94') return handleRerunI94()
-    if (stageId === 'translation') return handleRerunTranslation()
     if (stageId === 'ds-160') return handleRerunAutofill()
     if (stageId === 'monday') return handleRerunMonday()
     if (stageId === 'signup') return handleRerunSignup()
@@ -3726,11 +3732,12 @@ export default function DS160IsraelForm({
   }
 
   function handleRerunMonday() {
-    if (rerunBusy || !isStageRetryable(flowStagesRef.current, 'monday')) return
+    if (rerunBusy) return
     const failed = submittedPdfMonday.status === 'error' || submittedPdfMonday.status === 'not_found'
     const done = submittedPdfMonday.status === 'uploaded'
     const stageRan = failed || done || ['finished_success', 'sent_to_monday'].includes(applicantStatus)
-    if (!stageRan) return
+    if (stageRan && !isStageRetryable(flowStagesRef.current, 'monday')) return
+    if (!stageRan && isStageAuto(flowStagesRef.current, 'monday')) return
     if (failed || done) {
       mondayPdfForceRef.current = done
       mondayPdfAttemptRef.current = ''
@@ -3774,8 +3781,9 @@ export default function DS160IsraelForm({
   }
 
   async function handleRerunAutofill() {
-    if (rerunBusy || !ranStatus(applicantStatus)) return
-    if (!isStageRetryable(flowStagesRef.current, 'ds-160')) return
+    const ran = ranStatus(applicantStatus)
+    if (rerunBusy || !isStageEnabled(flowStagesRef.current, 'ds-160')) return
+    if (ran && !isStageRetryable(flowStagesRef.current, 'ds-160')) return
     setRerunBusy(true)
     setAsyncFlow({ phase: 'working', message: '' })
     try {
@@ -3791,7 +3799,7 @@ export default function DS160IsraelForm({
         reviewText: source,
         firstName: values.firstNameEnglish || values.firstName,
         lastName: values.lastNameEnglish || values.lastName,
-        retry: true,
+        retry: ran,
       })
       if (!result.started) {
         setAsyncFlow({ phase: 'error', message: stageDispatchNote(result.error) || 'ההרצה מחדש לא התחילה.' })
@@ -3801,7 +3809,7 @@ export default function DS160IsraelForm({
       applyApplicantStatus(saved.fillStatus || 'submitted_for_autofill', saved.fillStatusAt)
       officialFillSentRef.current = true
       void requestTranslationMondayUpload(formKey)
-      setAsyncFlow({ phase: 'idle', message: 'נשלח שוב למילוי אוטומטי.' })
+      setAsyncFlow({ phase: 'idle', message: ran ? 'נשלח שוב למילוי אוטומטי.' : 'נשלח למילוי אוטומטי.' })
     } catch (e) {
       setAsyncFlow({ phase: 'error', message: e?.message || 'ההרצה מחדש נכשלה.' })
     } finally {
@@ -4887,16 +4895,6 @@ export default function DS160IsraelForm({
               </button>
             ) : (
               <>
-                {signupAwaitingStart(flowRecord, flowStages) && (
-                  <button
-                    type="button"
-                    onClick={() => handleRerunStage('signup')}
-                    disabled={rerunBusy || asyncFlow.phase === 'working'}
-                    className="rounded-lg border border-brand bg-white px-3.5 py-2 text-sm font-semibold leading-none text-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    הרשמה לשגרירות
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => handleSubmitForAutofill()}
