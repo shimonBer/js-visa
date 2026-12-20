@@ -213,35 +213,47 @@ function DocumentFileSlot({
   )
 
   if (variant === 'passport') {
-    const uploadLabel = displayName ? 'החלפת קובץ' : 'העלאת צילום דרכון'
+    const uploadLabel = displayName ? 'החלפת צילום דרכון' : 'העלאת צילום דרכון'
     return (
       <div className="mb-1">
         <div
           {...dragProps}
-          className={`flex w-full min-w-0 flex-col gap-2 rounded-xl border px-3 py-2 transition-colors sm:flex-row sm:items-center ${
-            displayName
-              ? (dragOver ? 'border-brand bg-brand-soft' : 'border-green-200 bg-green-50')
-              : (dragOver ? 'border-brand bg-brand-soft border-dashed' : 'border-slate-300 bg-paper border-dashed')
+          role="button"
+          tabIndex={0}
+          aria-label={uploadLabel}
+          onClick={() => inputRef.current?.click()}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return
+            event.preventDefault()
+            inputRef.current?.click()
+          }}
+          className={`flex min-h-40 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-4 py-6 text-center transition-colors ${
+            dragOver
+              ? 'border-brand bg-brand-soft'
+              : displayName
+                ? 'border-green-300 bg-green-50 hover:border-brand hover:bg-brand-soft'
+                : 'border-slate-300 bg-slate-50 hover:border-brand hover:bg-brand-soft'
           }`}
         >
           {fileInput}
-          {displayName ? (
-            <p className="min-w-0 flex-1 truncate text-sm text-green-800" title={displayName}>
-              <span className="font-medium">{displayName}</span>
-              <span className="ms-2 text-green-700">הקובץ קיים</span>
-            </p>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            aria-label={uploadLabel}
-            className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-brand px-3 text-sm font-semibold text-white hover:bg-brand-dark sm:w-auto"
-          >
-            <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" aria-hidden="true">
+          <span className={`flex h-11 w-11 items-center justify-center rounded-full border border-dashed ${
+            displayName && !dragOver ? 'border-green-300 bg-white text-green-700' : 'border-brand/40 bg-white text-brand'
+          }`}>
+            <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" aria-hidden="true">
               <path d="M10 13V4m0 0L7 7m3-3 3 3M4 14.5V16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-1.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            {uploadLabel}
-          </button>
+          </span>
+          {displayName ? (
+            <>
+              <p className="max-w-full truncate text-sm font-semibold text-green-800" title={displayName}>{displayName}</p>
+              <p className="text-xs text-slate-600">גררו קובץ אחר לכאן כדי להחליף, או לחצו לבחירה</p>
+            </>
+          ) : (
+            <>
+              <p className="text-sm font-semibold text-ink">גררו את צילום הדרכון לכאן</p>
+              <p className="text-xs text-slate-500">או לחצו כדי לבחור קובץ מהמכשיר</p>
+            </>
+          )}
         </div>
         {fieldError && <span className="text-red-500 text-sm mt-1">{fieldError?.message || 'שגיאה בשדה'}</span>}
       </div>
@@ -3839,7 +3851,7 @@ export default function DS160IsraelForm({
       }, 50)
       return
     }
-    void handleTranslateToEnglish({ withSave: true })
+    void handleTranslateToEnglish({ withSave: true, fresh: true })
   }
 
   const packedAddressGroups = {
@@ -4093,7 +4105,7 @@ export default function DS160IsraelForm({
     }
   }
 
-  async function handleTranslateToEnglish({ withSave = false, force = false } = {}) {
+  async function handleTranslateToEnglish({ withSave = false, force = false, fresh = false } = {}) {
     if (!isStageEnabled(flowStagesRef.current, 'translation')) {
       setTranslateUi((state) => ({ ...state, loading: false, error: 'השלב כבוי כרגע.' }))
       return
@@ -4163,7 +4175,7 @@ export default function DS160IsraelForm({
       || translateUi.phase === 'timeout'
       || translateUi.phase === 'invalid'
     const cached = normalizeStoredTranslation(translationRef.current)
-    if (!forceJob && cached && cached.fingerprint === fp) {
+    if (!fresh && !forceJob && cached && cached.fingerprint === fp) {
       setTranslateUi({
         open: true,
         text: cached.translated,
@@ -4225,7 +4237,7 @@ export default function DS160IsraelForm({
       }
       return
     }
-    setTranslateUi((s) => ({ ...s, loading: true, error: '' }))
+    setTranslateUi((s) => ({ ...s, loading: true, error: '', reused: false }))
     const formKey = formUUIDRef.current || storageFormId
     try {
       const started = await startDs160Translation({ formId: formKey, force: forceJob })
@@ -5014,7 +5026,6 @@ export default function DS160IsraelForm({
                 {/* OCR slot */}
                 <div className="space-y-2 rounded-lg border border-line bg-white p-3">
                   <p className="font-semibold text-ink">צילום דרכון</p>
-                  <p className="text-xs text-slate-600">אפשר להעלות עם הכפתור או לגרור קובץ לכאן</p>
                   {passportOcr.status === 'loading' && <p className="text-sm text-brand">מזהה פרטי דרכון מהקובץ…</p>}
                   {passportOcr.status === 'idle' && passportOcr.message && <p className="text-sm text-green-700">{passportOcr.message}</p>}
                   <DocumentFileSlot
@@ -5677,7 +5688,7 @@ export default function DS160IsraelForm({
 
                 {/* Other Phones (5 years) */}
                 <div>
-                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם השתמשתם במספרי טלפון אחרים ב-5 השנים האחרונות?" name="otherPhonesLastFiveYears" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} optional />
+                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם השתמשתם במספרי טלפון אחרים ב-5 השנים האחרונות?" name="otherPhonesLastFiveYears" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                   {w.otherPhonesLastFiveYears === 'yes' && (
                     <div className="mt-2 space-y-2 border-r-2 border-brand/20 pr-3">
                       {otherPhoneFields.map((field, index) => (
@@ -5706,7 +5717,7 @@ export default function DS160IsraelForm({
 
                 {/* Other Emails (5 years) */}
                 <div>
-                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם השתמשתם בכתובות אימייל אחרות ב-5 השנים האחרונות?" name="otherEmailsLastFiveYears" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} optional />
+                  <FormRadioGroup register={register} getFieldError={getFieldError} label="האם השתמשתם בכתובות אימייל אחרות ב-5 השנים האחרונות?" name="otherEmailsLastFiveYears" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                   {w.otherEmailsLastFiveYears === 'yes' && (
                     <div className="mt-2 space-y-2 border-r-2 border-brand/20 pr-3">
                       {otherEmailFields.map((field, index) => {
@@ -6858,9 +6869,10 @@ export default function DS160IsraelForm({
 
                     {/* Address */}
                     <div className="bg-white rounded-xl border border-line p-3 space-y-3">
-                      <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 1)" name={`previousEmployments.${i}.street`} optional />
+                      <p className="text-xs text-slate-500">אם ידוע לך השדה, מלא אותו. הבוט ינסה להשלים אותו אוטומטית.</p>
+                      <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 1)" name={`previousEmployments.${i}.street`} />
                       <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 2)" name={`previousEmployments.${i}.street2`} optional />
-                      <FormInput register={register} getFieldError={getFieldError} label="עיר" name={`previousEmployments.${i}.city`} optional />
+                      <FormInput register={register} getFieldError={getFieldError} label="עיר" name={`previousEmployments.${i}.city`} />
                       <div className="flex flex-col gap-1">
                         <label className="font-semibold text-sm text-slate-700">מחוז</label>
                         <div className="flex items-center gap-3">
@@ -6883,8 +6895,8 @@ export default function DS160IsraelForm({
                           </label>
                         </div>
                       </div>
-                      <CountrySelect register={register} setValue={setValue} watch={watch} getFieldError={getFieldError} label="מדינה" name={`previousEmployments.${i}.country`} optional />
-                      <FormInput register={register} getFieldError={getFieldError} label="טלפון" name={`previousEmployments.${i}.phone`} type="tel" digitsOnly optional />
+                      <CountrySelect register={register} setValue={setValue} watch={watch} getFieldError={getFieldError} label="מדינה" name={`previousEmployments.${i}.country`} />
+                      <FormInput register={register} getFieldError={getFieldError} label="טלפון" name={`previousEmployments.${i}.phone`} type="tel" digitsOnly />
                     </div>
 
                     <FormInput register={register} getFieldError={getFieldError} label="תפקיד" name={`previousEmployments.${i}.jobTitle`} />
@@ -6962,9 +6974,10 @@ export default function DS160IsraelForm({
 
                     {/* Address */}
                     <div className="bg-white rounded-xl border border-line p-3 space-y-3">
-                      <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 1)" name={`educationRecords.${i}.street`} optional />
+                      <p className="text-xs text-slate-500">אם ידוע לך השדה, מלא אותו. הבוט ינסה להשלים אותו אוטומטית.</p>
+                      <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 1)" name={`educationRecords.${i}.street`} />
                       <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 2)" name={`educationRecords.${i}.street2`} optional />
-                      <FormInput register={register} getFieldError={getFieldError} label="עיר" name={`educationRecords.${i}.city`} optional />
+                      <FormInput register={register} getFieldError={getFieldError} label="עיר" name={`educationRecords.${i}.city`} />
                       <div className="flex flex-col gap-1">
                         <label className="font-semibold text-sm text-slate-700">מחוז</label>
                         <div className="flex items-center gap-3">
@@ -6987,7 +7000,7 @@ export default function DS160IsraelForm({
                           </label>
                         </div>
                       </div>
-                      <CountrySelect register={register} setValue={setValue} watch={watch} getFieldError={getFieldError} label="מדינה" name={`educationRecords.${i}.country`} optional />
+                      <CountrySelect register={register} setValue={setValue} watch={watch} getFieldError={getFieldError} label="מדינה" name={`educationRecords.${i}.country`} />
                     </div>
 
                     <FormInput register={register} getFieldError={getFieldError} label="תחום לימוד" name={`educationRecords.${i}.courseOfStudy`} />
