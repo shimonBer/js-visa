@@ -1602,6 +1602,7 @@ export default function DS160IsraelForm({
       mailingStreet2: '',
       mailingState: '',
       mondayItemId: '',
+      mondayItemUrl: '',
       mondayDs160PdfKeys: '',
       mondayTranslationFingerprint: '',
       hasExactAccommodationAddress: '',
@@ -2266,6 +2267,7 @@ export default function DS160IsraelForm({
       previousUSVisits: restoredVisits,
       websiteContentList: normalizeWebsiteRows(data.websiteContentList),
       mondayItemId: String(data.mondayItemId || ''),
+      mondayItemUrl: String(data.mondayItemUrl || ''),
       mondayDs160PdfKeys: String(data.mondayDs160PdfKeys || ''),
       mondayTranslationFingerprint: String(data.mondayTranslationFingerprint || ''),
       passportScan: undefined,
@@ -2721,6 +2723,7 @@ export default function DS160IsraelForm({
   const pdfEmail = watch('email')
   const pdfParentId = watch('parentId')
   const mondayItemIdWatch = watch('mondayItemId')
+  const mondayItemUrlWatch = watch('mondayItemUrl')
 
   async function persistMondayItemQuietly() {
     if (hydratingRef.current || asyncFlow.phase === 'working') return
@@ -2745,6 +2748,7 @@ export default function DS160IsraelForm({
     if (guestMode) return undefined
     const parentId = String(pdfParentId || '').trim()
     if (parentId) return undefined
+    if (String(mondayItemIdWatch || '').trim() || String(mondayItemUrlWatch || '').trim()) return undefined
     const phone = `${String(pdfPhoneCode || '')}${String(pdfPhoneNumber || '')}`.replace(/\D/g, '')
     if (phone.length < 7) return undefined
     let cancelled = false
@@ -2752,10 +2756,12 @@ export default function DS160IsraelForm({
       if (hydratingRef.current) return
       void (async () => {
         try {
+          if (String(getValues('mondayItemId') || '').trim() || String(getValues('mondayItemUrl') || '').trim()) return
           const found = await searchMondayItem({ phone })
           if (cancelled || !found.found) return
-          if (String(getValues('mondayItemId') || '').trim() === found.itemId) return
+          if (String(getValues('mondayItemId') || '').trim() || String(getValues('mondayItemUrl') || '').trim()) return
           setValue('mondayItemId', found.itemId, { shouldDirty: true })
+          if (found.itemUrl) setValue('mondayItemUrl', found.itemUrl, { shouldDirty: true })
           await persistMondayItemQuietly()
         } catch {
           /* lookup stays quiet */
@@ -2766,31 +2772,7 @@ export default function DS160IsraelForm({
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [pdfPhoneCode, pdfPhoneNumber, pdfParentId, getValues, setValue])
-
-  useEffect(() => {
-    if (guestMode) return undefined
-    const parentId = String(pdfParentId || '').trim()
-    if (!parentId) return undefined
-    let cancelled = false
-    void (async () => {
-      try {
-        const listed = await listFormBlobsFromApi()
-        if (cancelled) return
-        const parent = (Array.isArray(listed.forms) ? listed.forms : [])
-          .find((form) => form.formId === parentId)
-        const itemId = String(parent?.mondayItemId || '').trim()
-        if (!itemId || String(getValues('mondayItemId') || '').trim() === itemId) return
-        setValue('mondayItemId', itemId, { shouldDirty: true })
-        await persistMondayItemQuietly()
-      } catch {
-        /* copy stays quiet */
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [pdfParentId, getValues, setValue])
+  }, [pdfPhoneCode, pdfPhoneNumber, pdfParentId, mondayItemIdWatch, mondayItemUrlWatch, getValues, setValue])
 
   async function loadMondayContact() {
     const values = getValues()
@@ -2817,7 +2799,14 @@ export default function DS160IsraelForm({
   }
 
   async function rememberMondayCard(destination, itemId) {
-    setValue('mondayItemId', itemId, { shouldDirty: false })
+    if (!destination?.routedToLeader) {
+      if (!String(getValues('mondayItemId') || '').trim()) {
+        setValue('mondayItemId', itemId, { shouldDirty: false })
+      }
+      if (!String(getValues('mondayItemUrl') || '').trim() && destination?.mondayItemUrl) {
+        setValue('mondayItemUrl', destination.mondayItemUrl, { shouldDirty: false })
+      }
+    }
     if (!destination?.routedToLeader) return
     if (!destination.leaderPathname || !destination.leaderPayload) return
     const data = destination.leaderPayload.data && typeof destination.leaderPayload.data === 'object'

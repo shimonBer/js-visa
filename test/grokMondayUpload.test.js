@@ -4,9 +4,11 @@ import test from 'node:test'
 import {
   contactFromFormData,
   contactFromReview,
+  portalMondayLink,
   submittedPdfUpdateBody,
+  uploadGrokPdfToMonday,
 } from '../lib/grokMondayUpload.js'
-import { mondayContactForMember, mondayItemIdForSave } from '../lib/mondayTarget.js'
+import { canonicalMondayLink, mondayContactForMember, mondayItemIdForSave } from '../lib/mondayTarget.js'
 
 const REVIEW = `
 Surname: BITON
@@ -74,6 +76,168 @@ test('an applicant keeps its own Monday item id', () => {
   assert.equal(mondayItemIdForSave('child-card', 'leader-card', true), 'child-card')
   assert.equal(mondayItemIdForSave('', 'leader-card', true), 'leader-card')
   assert.equal(mondayItemIdForSave('own-card', '', false), 'own-card')
+})
+
+test('a portal pulse URL wins over a stale monday item id', () => {
+  const link = canonicalMondayLink({
+    formData: { mondayItemId: 'stale-id' },
+    statusRow: {
+      mondayItemId: 'also-stale',
+      mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/555001',
+    },
+  })
+  assert.equal(link.mondayItemId, '555001')
+  assert.equal(link.mondayItemUrl, 'https://jvisa-team.monday.com/boards/9/pulses/555001')
+})
+
+test('a family subitem keeps its own pulse URL', () => {
+  const link = canonicalMondayLink({
+    formData: {
+      parentId: 'parent',
+      mondayItemId: 'leader-card',
+      mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/777',
+    },
+    statusRow: { mondayItemId: 'leader-card' },
+  })
+  assert.equal(link.mondayItemId, '777')
+  const routed = mondayContactForMember(
+    {
+      parentId: 'parent',
+      mondayItemId: 'leader-card',
+      mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/777',
+    },
+    { mondayItemId: 'leader-card', mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/100' },
+  )
+  assert.equal(routed.routedToLeader, false)
+  assert.equal(routed.mondayItemId, '777')
+})
+
+test('an unlinked form has no Monday card to attach to', () => {
+  const link = canonicalMondayLink({
+    formData: { phoneNumber: '525067848', email: 'nira@example.com' },
+    statusRow: {},
+  })
+  assert.equal(link.mondayItemId, '')
+  assert.equal(link.mondayItemUrl, '')
+})
+
+function formRecord(data, status = {}) {
+  const pathname = 'forms/nira_form-1.json'
+  return {
+    pathname,
+    form: { pathname, payload: { data } },
+    index: { [pathname]: status },
+  }
+}
+
+test('upload uses the pulse id from the portal Monday URL', async () => {
+  const { form, index } = formRecord(
+    { firstNameEnglish: 'Nira', lastNameEnglish: 'Biton', mondayItemId: 'stale-id' },
+    { mondayItemId: 'stale-id', mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/555001' },
+  )
+  const sent = []
+  const saved = []
+  const result = await uploadGrokPdfToMonday({
+    formId: 'form-1',
+    fileName: 'nira_biton_ds160-confirmation.pdf',
+    pdf: Buffer.from('%PDF'),
+    readFormUpload: async () => ({ ok: false }),
+    loadForm: async () => form,
+    readStatus: async () => index,
+    savePayload: async (pathname, payload) => { saved.push({ pathname, payload }) },
+    writeStatus: async (next) => { saved.push({ index: next }) },
+    sendPdf: async (body) => {
+      sent.push(body.mondayItemId)
+      return { itemId: body.mondayItemId, itemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/555001' }
+    },
+    mondayEnv: { apiToken: 't', boardId: '9' },
+  })
+  assert.equal(result.uploaded, true)
+  assert.equal(result.itemId, '555001')
+  assert.deepEqual(sent, ['555001'])
+  assert.equal(saved[0].payload.data.mondayItemId, '555001')
+  assert.equal(saved[1].index[form.pathname].mondayItemId, '555001')
+  assert.equal(saved[1].index[form.pathname].mondayItemUrl, 'https://jvisa-team.monday.com/boards/9/pulses/555001')
+})
+
+test('a family subitem upload stays on its own Monday card', async () => {
+  const { form, index } = formRecord(
+    {
+      parentId: 'parent-form',
+      mondayItemId: 'leader-card',
+      mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/777',
+    },
+    { mondayItemId: 'leader-card', mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/777' },
+  )
+  const sent = []
+  const result = await uploadGrokPdfToMonday({
+    formId: 'child-form',
+    fileName: 'eran_venuno_ds160-application.pdf',
+    pdf: Buffer.from('%PDF'),
+    readFormUpload: async () => ({ ok: false }),
+    loadForm: async () => form,
+    readStatus: async () => index,
+    savePayload: async () => {},
+    writeStatus: async () => {},
+    sendPdf: async (body) => {
+      sent.push(body.mondayItemId)
+      return { itemId: body.mondayItemId }
+    },
+    mondayEnv: { apiToken: 't', boardId: '9' },
+  })
+  assert.equal(result.itemId, '777')
+  assert.deepEqual(sent, ['777'])
+})
+
+test('an unlinked form is not attached to a searched Monday card', async () => {
+  const { form, index } = formRecord({
+    phoneCountryCode: '972',
+    phoneNumber: '525067848',
+    email: 'nira@example.com',
+    mondayItemId: '',
+    mondayItemUrl: '',
+  }, { mondayItemId: '', mondayItemUrl: '' })
+  let sent = false
+  const result = await uploadGrokPdfToMonday({
+    formId: 'form-1',
+    fileName: 'nira_biton_ds160-confirmation.pdf',
+    pdf: Buffer.from('%PDF'),
+    readFormUpload: async () => ({ ok: false }),
+    loadForm: async () => form,
+    readStatus: async () => index,
+    sendPdf: async () => { sent = true; return { itemId: 'wrong' } },
+    mondayEnv: { apiToken: 't', boardId: '9', phoneColumnId: 'phone', emailColumnId: 'email' },
+  })
+  assert.equal(result.uploaded, false)
+  assert.equal(result.reason, 'not-found')
+  assert.equal(sent, false)
+})
+
+test('the filler package is given the portal card, not a caller-supplied id', async () => {
+  const { buildGrokFillPackage } = await import('../lib/grokBotFill.js')
+  const { form, index } = formRecord(
+    { mondayItemId: 'from-the-bot' },
+    { mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/4242' },
+  )
+  const link = await portalMondayLink('form-1', {
+    loadForm: async () => form,
+    readStatus: async () => index,
+  })
+  const built = buildGrokFillPackage({
+    formId: 'form-1',
+    reviewText: 'Surname: BITON\nGiven Name: Nira',
+    firstName: 'Nira',
+    lastName: 'Biton',
+    publicOrigin: 'https://js-visa.vercel.app',
+    secret: 'webhook-key',
+    now: 1_700_000_000_000,
+    mondayItemId: link.mondayItemId,
+    mondayItemUrl: link.mondayItemUrl,
+  })
+  assert.equal(built.post.mondayItemId, '4242')
+  assert.equal(built.stored.mondayItemId, '4242')
+  assert.equal(built.stored.mondayItemUrl, 'https://jvisa-team.monday.com/boards/9/pulses/4242')
+  assert.equal(built.post.mondayItemId === 'from-the-bot', false)
 })
 
 test('each submitted pdf gets its own Monday update label', () => {

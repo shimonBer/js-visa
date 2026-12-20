@@ -29,11 +29,17 @@ test('webhook post is a pointer and the stored document keeps the review', () =>
   assert.deepEqual(Object.keys(built.post).sort(), [
     'applicantName',
     'formId',
+    'mondayItemId',
+    'mondayItemUrl',
     'payloadToken',
     'payloadUrl',
     'signupStatusUpdate',
     'statusUpdate',
   ])
+  assert.equal(built.post.mondayItemId, '')
+  assert.equal(built.post.mondayItemUrl, '')
+  assert.equal(built.stored.mondayItemId, '')
+  assert.equal(built.stored.mondayItemUrl, '')
   assert.equal(built.post.formId, 'form-1')
   assert.equal(built.post.applicantName, 'Nira Biton')
   assert.equal(built.post.payloadUrl, 'https://js-visa.vercel.app/api/upload?grok=payload&formId=form-1')
@@ -140,6 +146,28 @@ test('payload and callback tokens are not interchangeable', () => {
   )
   assert.equal(verifyGrokCallbackToken(built.stored.callbackToken, { secret: SECRET, formId: 'form-a', fileName, now }).ok, true)
   assert.equal(verifyGrokPayloadToken(built.stored.callbackToken, { secret: SECRET, formId: 'form-a', now }).ok, false)
+})
+
+test('payload and webhook carry the portal Monday card', () => {
+  const built = buildGrokFillPackage({
+    formId: 'form-1',
+    reviewText: REVIEW,
+    firstName: 'Nira',
+    lastName: 'Biton',
+    publicOrigin: 'https://js-visa.vercel.app',
+    secret: SECRET,
+    now: 1_700_000_000_000,
+    mondayItemId: 'stale-id',
+    mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/555001',
+  })
+  assert.equal(built.ok, true)
+  assert.equal(built.post.mondayItemId, '555001')
+  assert.equal(built.post.mondayItemUrl, 'https://jvisa-team.monday.com/boards/9/pulses/555001')
+  assert.equal(built.stored.mondayItemId, '555001')
+  assert.equal(built.stored.mondayItemUrl, built.post.mondayItemUrl)
+  const signupPost = grokSignupWebhookPost(built.post)
+  assert.equal(signupPost.mondayItemId, '555001')
+  assert.equal(signupPost.mondayItemUrl, built.post.mondayItemUrl)
 })
 
 test('empty translation is rejected', () => {

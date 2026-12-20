@@ -30,7 +30,7 @@ function getMondayLookupUrl(opts = {}) {
  *
  * @param {{ phone?: string, email?: string }} params
  * @param {{ apiBase?: string }} [opts]
- * @returns {Promise<{ found: true, itemId: string, itemName: string } | { found: false }>}
+ * @returns {Promise<{ found: true, itemId: string, itemName: string, itemUrl?: string } | { found: false }>}
  */
 export async function searchMondayItem({ phone, email } = {}, opts = {}) {
   const url = getMondayLookupUrl(opts)
@@ -58,7 +58,12 @@ export async function searchMondayItem({ phone, email } = {}, opts = {}) {
   }
 
   if (json.found === true && typeof json.itemId === 'string') {
-    return { found: true, itemId: json.itemId, itemName: String(json.itemName || json.itemId) }
+    return {
+      found: true,
+      itemId: json.itemId,
+      itemName: String(json.itemName || json.itemId),
+      ...(typeof json.itemUrl === 'string' && json.itemUrl.trim() ? { itemUrl: json.itemUrl.trim() } : {}),
+    }
   }
   return { found: false }
 }

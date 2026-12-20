@@ -1,7 +1,7 @@
 /**
  * POST /api/monday-lookup
  * Body: { phone?: string, email?: string }
- * Response: { found: boolean, itemId?: string, itemName?: string }
+ * Response: { found: boolean, itemId?: string, itemName?: string, itemUrl?: string }
  *
  * Safety — read-only: uses GraphQL `items_page_by_column_values` (query only). No mutations.
  *
@@ -56,6 +56,7 @@ const LOOKUP_QUERY = `
       items {
         id
         name
+        url
       }
     }
   }
@@ -63,7 +64,7 @@ const LOOKUP_QUERY = `
 
 /**
  * @param {{ apiToken: string, boardId: string, columnId: string, value: string }} opts
- * @returns {Promise<{ id: string, name: string } | null>}
+ * @returns {Promise<{ id: string, name: string, url: string } | null>}
  */
 async function lookupByColumn({ apiToken, boardId, columnId, value }) {
   if (!columnId || !value) return null
@@ -80,11 +81,15 @@ async function lookupByColumn({ apiToken, boardId, columnId, value }) {
         : null
     const items =
       page && typeof page === 'object' && Array.isArray(/** @type {{ items?: unknown }} */ (page).items)
-        ? /** @type {{ id?: string, name?: string }[]} */ (/** @type {{ items: unknown }} */ (page).items)
+        ? /** @type {{ id?: string, name?: string, url?: string }[]} */ (/** @type {{ items: unknown }} */ (page).items)
         : []
     const first = items[0]
     if (first && typeof first.id === 'string' && first.id) {
-      return { id: first.id, name: typeof first.name === 'string' ? first.name : '' }
+      return {
+        id: first.id,
+        name: typeof first.name === 'string' ? first.name : '',
+        url: typeof first.url === 'string' ? first.url : '',
+      }
     }
     return null
   } catch (e) {
@@ -125,12 +130,26 @@ export default async function handler(req, res) {
 
   if (digits.length >= 7) {
     const hit = await lookupByColumn({ apiToken, boardId, columnId: phoneColumnId, value: digits })
-    if (hit) return jsonResponse(res, 200, { found: true, itemId: hit.id, itemName: hit.name || hit.id })
+    if (hit) {
+      return jsonResponse(res, 200, {
+        found: true,
+        itemId: hit.id,
+        itemName: hit.name || hit.id,
+        ...(hit.url ? { itemUrl: hit.url } : {}),
+      })
+    }
   }
 
   if (emailColumnId && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     const hit = await lookupByColumn({ apiToken, boardId, columnId: emailColumnId, value: email })
-    if (hit) return jsonResponse(res, 200, { found: true, itemId: hit.id, itemName: hit.name || hit.id })
+    if (hit) {
+      return jsonResponse(res, 200, {
+        found: true,
+        itemId: hit.id,
+        itemName: hit.name || hit.id,
+        ...(hit.url ? { itemUrl: hit.url } : {}),
+      })
+    }
   }
 
   return jsonResponse(res, 200, { found: false })
