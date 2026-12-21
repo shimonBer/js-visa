@@ -68,12 +68,24 @@ import DocumentVerificationPanel from './DocumentVerificationPanel.jsx'
 import ReturningClientCard from './ReturningClientCard.jsx'
 import SubmitActionBar from './SubmitActionBar.jsx'
 import ClientJourney, { PostSubmitCard } from './ClientJourney.jsx'
+import { MissingFieldsList } from './MissingFieldsPanel.jsx'
 import { compareOcrPasses, runTwoPassOcr } from './lib/ocrReview.js'
 import {
+  applyMissingFieldJump,
+  applyMissingFieldsPlan,
+  clearMissingFieldMarks,
+  planMissingFieldJump,
+  missingFieldsButtonLabel,
+  planMissingFieldsToggle,
+  readinessClickPlan,
+  scrollElementIntoView,
+} from './lib/missingFieldJump.js'
+import {
   changedFieldPaths,
-  clientJourneyStep,
   comparableSnapshot,
   deriveSubmissions,
+  markLatestOfficialDs160,
+  officialDs160Complete,
   primarySubmitLabel,
   readinessCopy,
   recordSubmission,
@@ -1101,12 +1113,12 @@ function DateSelectInput({
   const id = isThreeField ? `field-${nameDay}` : `field-${name}`
 
   return (
-    <div id={id} className={className ?? 'flex flex-col mb-4'}>
+    <div id={id} data-field={isThreeField ? nameDay : name} className={className ?? 'flex flex-col mb-4'}>
       <label className="font-semibold mb-1 text-slate-700"><ChangedBadge name={name} extra={[nameDay, nameMonth, nameYear]} />{label}{optional && <OptionalBadge />}</label>
       {hint && <span className="text-xs text-slate-500 mb-1">{hint}</span>}
       <div className="flex flex-nowrap items-center gap-1.5" dir="ltr">
         {isThreeField ? (
-          <select {...register(nameDay)} className={selCls}>
+          <select {...register(nameDay)} data-field={nameDay} className={selCls}>
             <option value="">יום</option>
             {_DAYS.map(d => <option key={d} value={String(d)}>{String(d).padStart(2, '0')}</option>)}
           </select>
@@ -1117,7 +1129,7 @@ function DateSelectInput({
           </select>
         )}
         {isThreeField ? (
-          <select {...register(nameMonth)} className={selCls}>
+          <select {...register(nameMonth)} data-field={nameMonth} className={selCls}>
             <option value="">חודש</option>
             {_MONTHS.map(m => <option key={m} value={String(m)}>{String(m).padStart(2, '0')}</option>)}
           </select>
@@ -1128,7 +1140,7 @@ function DateSelectInput({
           </select>
         )}
         {isThreeField ? (
-          <input type="text" {...register(nameYear)} placeholder="שנה" maxLength={4} dir="ltr" className={yrCls} />
+          <input type="text" {...register(nameYear)} data-field={nameYear} placeholder="שנה" maxLength={4} dir="ltr" className={yrCls} />
         ) : (
           <input
             type="text"
@@ -1253,22 +1265,7 @@ function formatFileUpdated(iso) {
 
 /** Scroll inside the form pane only. Does not move the request list or the window. */
 function scrollWithinForm(el, block) {
-  if (!el) return
-  const scroller = el.closest('main')
-  if (!scroller) {
-    el.scrollIntoView({ block: block === 'center' ? 'center' : 'start', behavior: 'smooth' })
-    return
-  }
-  const sticky = scroller.querySelector('[data-form-sticky]')
-  const offset = (sticky?.getBoundingClientRect().height || 0) + 12
-  const elRect = el.getBoundingClientRect()
-  const scrollerRect = scroller.getBoundingClientRect()
-  const elTop = elRect.top - scrollerRect.top + scroller.scrollTop
-  const top = block === 'center'
-    ? elTop - (scroller.clientHeight / 2) + (elRect.height / 2)
-    : elTop - offset
-  const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
-  scroller.scrollTo({ top: Math.min(Math.max(0, top), max), behavior: 'smooth' })
+  scrollElementIntoView(el, { block: block === 'center' ? 'center' : 'start' })
 }
 
 function scrollToFormSection(id) {
@@ -2073,6 +2070,8 @@ export default function DS160IsraelForm({
   const [foreignPassportOcr, setForeignPassportOcr] = useState({}) // keyed by index
   const [socialSecurityOcr, setSocialSecurityOcr] = useState({ status: 'idle', message: '' })
   const [securitySectionOpen, setSecuritySectionOpen] = useState(false)
+  const [missingViewOpen, setMissingViewOpen] = useState(false)
+  const [missingFocusField, setMissingFocusField] = useState('')
   const WORK_OCCUPATIONS = ['AGRICULTURE','ARTIST/PERFORMER','BUSINESS','COMMUNICATIONS','COMPUTER SCIENCE','CULINARY/FOOD SERVICES','EDUCATION','ENGINEERING','GOVERNMENT','LEGAL PROFESSION','MEDICAL/HEALTH','MILITARY','NATURAL SCIENCE','PHYSICAL SCIENCES','RELIGIOUS VOCATION','RESEARCH','SOCIAL SCIENCE','OTHER']
   const watchedCurrentOccupation = watch('currentOccupation')
   const [occupationCategory, setOccupationCategory] = useState(() =>
@@ -2091,7 +2090,10 @@ export default function DS160IsraelForm({
   const [previousVisaOcr, setPreviousVisaOcr] = useState({ status: 'idle', message: '' })
   const [docPanels, setDocPanels] = useState({})
   const docApplyRef = useRef({})
-  const [submissions, setSubmissions] = useState(() => deriveSubmissions(initialBlob, {}))
+  const [submissions, setSubmissions] = useState(() => deriveSubmissions(initialBlob, {
+    fillStatus: initialBlob?.fillStatus,
+    ds160FilledAt: initialBlob?.ds160FilledAt,
+  }))
   const submissionsRef = useRef(submissions)
   submissionsRef.current = submissions
   const submissionBaselineRef = useRef(submissions.length ? (submissions[submissions.length - 1].snapshot || null) : null)
@@ -2216,7 +2218,7 @@ export default function DS160IsraelForm({
     }, { shouldDirty: true })
     setStatus('בדקו את הפרטים ואשרו אותם.')
     window.setTimeout(() => {
-      document.getElementById(`document-check-${documentKey}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      scrollElementIntoView(document.getElementById(`document-check-${documentKey}`), { block: 'center', mark: true, focus: true })
     }, 60)
   }
 
@@ -2305,7 +2307,8 @@ export default function DS160IsraelForm({
   useEffect(() => {
     if (submissionsRef.current.length) return
     const derived = deriveSubmissions(initialBlob, {
-      fillStatus: applicantStatus,
+      fillStatus: applicantStatus || initialBlob?.fillStatus,
+      ds160FilledAt: initialBlob?.ds160FilledAt,
       hasTranslation: translationReady,
     })
     if (!derived.length) return
@@ -2313,6 +2316,16 @@ export default function DS160IsraelForm({
     setSubmissions(derived)
     setReturnMode((mode) => (mode === 'edit' ? 'choose' : mode))
   }, [initialBlob, applicantStatus, translationReady])
+
+  useEffect(() => {
+    if (!officialDs160Complete({ fillStatus: applicantStatus, ds160FilledAt: initialBlob?.ds160FilledAt })) return
+    setSubmissions((current) => {
+      const next = markLatestOfficialDs160(current)
+      if (next === current) return current
+      submissionsRef.current = next
+      return next
+    })
+  }, [applicantStatus, initialBlob])
 
   useEffect(() => {
     if (!formReadyTick || !submissionsRef.current.length) return
@@ -4245,9 +4258,7 @@ export default function DS160IsraelForm({
       setErrorsRevealed(true)
       setTranslateUi((state) => ({ ...state, loading: false, error: '' }))
       const firstField = [...missing][0]
-      setTimeout(() => {
-        scrollWithinForm(document.getElementById(`field-${firstField}`), 'center')
-      }, 50)
+      showMissingField(firstField)
       return false
     }
     if (pendingDocumentCount(getValues('ocrReviews')) > 0) {
@@ -4256,10 +4267,7 @@ export default function DS160IsraelForm({
         loading: false,
         error: 'יש לאשר את פרטי המסמכים לפני השליחה.',
       }))
-      const key = firstPendingDocumentKey(getValues('ocrReviews'))
-      window.setTimeout(() => {
-        document.getElementById(`document-check-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      }, 50)
+      scrollToPendingDocument(getValues('ocrReviews'))
       return false
     }
     if (unconfirmedLogicalWarnings(getValues()).length) {
@@ -4506,9 +4514,7 @@ export default function DS160IsraelForm({
   function jumpToTranslateIssue(field) {
     translateDismissedRef.current = true
     setTranslateUi((state) => ({ ...state, open: false }))
-    setTimeout(() => {
-      scrollWithinForm(document.getElementById(`field-${field}`), 'center')
-    }, 50)
+    showMissingField(field)
   }
 
   function openTranslationReview() {
@@ -5069,11 +5075,15 @@ export default function DS160IsraelForm({
   const translationErrors = useMemo(() => {
     const missing = validateForTranslation(allFormValues)
     const visible = new Set()
+    const revealAll = errorsRevealed || missingViewOpen
     for (const path of missing) {
-      if (errorsRevealed || touchedFieldsRef.current.has(path)) visible.add(path)
+      if (revealAll || touchedFieldsRef.current.has(path)) visible.add(path)
+    }
+    if (missingViewOpen) {
+      for (const item of calculateCompleteness(allFormValues).missingFields) visible.add(item.field)
     }
     return visible
-  }, [allFormValues, errorsRevealed, touchedVersion])
+  }, [allFormValues, errorsRevealed, missingViewOpen, touchedVersion])
 
   function rememberTouchedField(event) {
     const target = event.target
@@ -5343,13 +5353,82 @@ export default function DS160IsraelForm({
     return (name) => paths.has(name)
   }, [changedPathList])
   const saveDisabled = submitBusy || (!guestMode && (!String(w.firstName || '').trim() || !String(w.lastName || '').trim()))
-  const journeyStep = clientJourneyStep(submissions)
-  function revealMissingFields() {
-    const first = completeness.missingFields[0]?.field
-    if (!first) return
-    window.setTimeout(() => {
-      scrollWithinForm(document.getElementById(`field-${first}`), 'center')
-    }, 50)
+  const missingFieldItems = completeness.missingFields.map((item) => {
+    const root = String(item.field || '').split('.')[0]
+    const sectionId = FIELD_SECTION[root] || ''
+    const section = sectionNav.find((entry) => entry.id === sectionId)?.label || 'שדות נוספים'
+    const raw = String(item.label || '').trim()
+    return {
+      field: item.field,
+      section,
+      label: raw && raw !== item.field ? raw : 'שדה שחסר למלא',
+    }
+  })
+
+  function runMissingPlan(plan) {
+    applyMissingFieldsPlan(plan, {
+      setOpen: setMissingViewOpen,
+      setFocus: setMissingFocusField,
+      expandSecurity: () => setSecuritySectionOpen(true),
+      clearMarks: () => clearMissingFieldMarks(document),
+      jump: (field) => {
+        window.setTimeout(() => {
+          const jumped = applyMissingFieldJump(document, field)
+          if (!jumped.found && plan.expandSecurity) {
+            scrollElementIntoView(document.getElementById('section-security'), { block: 'start' })
+          }
+        }, plan.expandSecurity ? 120 : 30)
+      },
+    })
+  }
+
+  function showMissingField(field) {
+    const target = field || completeness.missingFields[0]?.field || ''
+    if (!target) return
+    runMissingPlan(planMissingFieldJump({ field: target }))
+  }
+
+  function toggleMissingFields() {
+    runMissingPlan(planMissingFieldsToggle({
+      open: missingViewOpen,
+      missingFields: completeness.missingFields,
+    }))
+  }
+
+  function scrollToPendingDocument(reviews) {
+    const key = firstPendingDocumentKey(reviews)
+    const target = key ? document.getElementById(`document-check-${key}`) : null
+    if (target) {
+      scrollElementIntoView(target, { block: 'center', mark: true, focus: true })
+      return
+    }
+    scrollElementIntoView(document.getElementById('section-personal'), { block: 'start' })
+  }
+
+  function closeMissingFields() {
+    if (!missingViewOpen) return
+    runMissingPlan(planMissingFieldsToggle({
+      open: true,
+      missingFields: completeness.missingFields,
+    }))
+  }
+
+  function onMissingIndicatorClick() {
+    const plan = readinessClickPlan({
+      open: missingViewOpen,
+      missingFields: completeness.missingFields,
+      unverified: unverifiedDocuments,
+      warningsBlock: warningsBlockSubmit,
+    })
+    if (plan.kind === 'missing') {
+      runMissingPlan(plan)
+      return
+    }
+    if (plan.kind === 'warnings') {
+      scrollToLogicalWarnings()
+      return
+    }
+    if (plan.kind === 'document') scrollToPendingDocument(allFormValues.ocrReviews)
   }
 
   const submitGuestForm = async () => {
@@ -5361,9 +5440,7 @@ export default function DS160IsraelForm({
         message: 'אי אפשר לשלוח עדיין. השדות החסרים מסומנים באדום. אפשר לשמור ולהמשיך אחר כך.',
       })
       const firstField = [...missing][0]
-      window.setTimeout(() => {
-        scrollWithinForm(document.getElementById(`field-${firstField}`), 'center')
-      }, 50)
+      showMissingField(firstField)
       return false
     }
     if (pendingDocumentCount(getValues('ocrReviews')) > 0) {
@@ -5371,10 +5448,7 @@ export default function DS160IsraelForm({
         phase: 'error',
         message: 'יש לאשר את פרטי המסמכים לפני השליחה.',
       })
-      const key = firstPendingDocumentKey(getValues('ocrReviews'))
-      window.setTimeout(() => {
-        document.getElementById(`document-check-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      }, 50)
+      scrollToPendingDocument(getValues('ocrReviews'))
       return false
     }
     if (unconfirmedLogicalWarnings(getValues()).length) {
@@ -5451,7 +5525,7 @@ export default function DS160IsraelForm({
   return (
     <GuestModeContext.Provider value={guestMode}>
     <ChangedFieldsContext.Provider value={changedLookup}>
-    <div dir="rtl" className="bg-paper pb-40 font-sans text-right">
+    <div dir="rtl" className="bg-paper pb-20 font-sans text-right">
       <ErrorNotice message={activeFailure?.message || ''} onClose={() => activeFailure?.dismiss()} />
       <LoadingOverlay
         message={
@@ -5475,6 +5549,17 @@ export default function DS160IsraelForm({
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {missingFieldItems.length > 0 && (
+              <button
+                type="button"
+                onClick={toggleMissingFields}
+                aria-expanded={missingViewOpen}
+                aria-controls="missing-fields-list"
+                className="text-sm font-semibold text-amber-800 underline decoration-amber-300 underline-offset-2"
+              >
+                {missingFieldsButtonLabel(missingViewOpen)}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void onSaveDraft()}
@@ -8330,16 +8415,38 @@ export default function DS160IsraelForm({
               >
                 {(() => {
                   const overlongCount = [...translationErrors].filter((path) => fieldAtPathTooLong(allFormValues, path)).length
-                  const missingCount = translationErrors.size - overlongCount
+                  const revealedItems = [...translationErrors]
+                    .filter((path) => !fieldAtPathTooLong(allFormValues, path))
+                    .map((field) => missingFieldItems.find((item) => item.field === field) || {
+                      field,
+                      section: 'שדות נוספים',
+                      label: 'שדה שחסר למלא',
+                    })
                   return (
                     <>
-                      {missingCount > 0 && (
-                        <span className="block">
-                          יש למלא {missingCount} שד{missingCount === 1 ? 'ה' : 'ות'} חובה המסומנ{missingCount === 1 ? 'ות' : 'ות'} באדום לפני השליחה.
-                        </span>
+                      {revealedItems.length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={toggleMissingFields}
+                            aria-expanded={missingViewOpen}
+                            className="font-semibold underline decoration-red-300 underline-offset-2"
+                          >
+                            {missingFieldsButtonLabel(missingViewOpen)}
+                          </button>
+                          <p className="mt-1">יש למלא את השדות המסומנים באדום לפני השליחה.</p>
+                          <div className="mt-2">
+                            <MissingFieldsList
+                              id="missing-fields-summary"
+                              fields={revealedItems}
+                              activeField={missingFocusField}
+                              onJump={showMissingField}
+                            />
+                          </div>
+                        </>
                       )}
                       {overlongCount > 0 && (
-                        <span className="block">
+                        <span className="mt-2 block">
                           יש לקצר שדות שחורגים ממגבלת התווים של טופס DS-160. הם מסומנים באדום ולא ימשיכו לתרגום.
                         </span>
                       )}
@@ -8592,20 +8699,12 @@ export default function DS160IsraelForm({
         primaryDisabled={submitBusy || warningsBlockSubmit || unverifiedDocuments > 0 || (guestMode && !guestCanSubmit)}
         onPrimary={() => { if (guestMode) void submitGuestForm(); else void handleSubmitForAutofill() }}
         readiness={readiness}
-        onReadiness={() => {
-          if (warningsBlockSubmit) {
-            scrollToLogicalWarnings()
-            return
-          }
-          if (unverifiedDocuments > 0) {
-            const key = firstPendingDocumentKey(allFormValues.ocrReviews)
-            document.getElementById(`document-check-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-            return
-          }
-          revealMissingFields()
-        }}
-        journeyStep={journeyStep}
-        showReassurance={returnMode !== 'choose'}
+        missingFields={missingFieldItems}
+        missingOpen={missingViewOpen}
+        missingFocus={missingFocusField}
+        onIndicatorClick={onMissingIndicatorClick}
+        onMissingClose={closeMissingFields}
+        onMissingJump={showMissingField}
       />
     </div>
     </ChangedFieldsContext.Provider>

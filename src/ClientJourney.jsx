@@ -1,10 +1,4 @@
-import { CLIENT_JOURNEY_STEPS, clientJourneyStates } from './lib/submissionRounds.js'
-
-const STEP_DETAIL = {
-  fill: 'ממלאים את השאלון ומאשרים את פרטי המסמכים.',
-  review: 'צוות JVisa בודק ומתרגם.',
-  ds160: 'מופק טופס DS-160 רשמי, עם מספר אישור וקובצי PDF.',
-}
+import { clientJourneyStates } from './lib/submissionRounds.js'
 
 function StepMark({ index, state }) {
   const base = 'relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold'
@@ -53,19 +47,6 @@ export default function ClientJourney({ step = 1, compact = false }) {
         )
       })}
     </ol>
-    </div>
-  )
-}
-
-export function JourneyDetails({ step = 1 }) {
-  return (
-    <div className="space-y-3">
-      <ClientJourney step={step} />
-      <ol className="space-y-1.5 text-sm leading-6 text-slate-700">
-        {CLIENT_JOURNEY_STEPS.map((item, index) => (
-          <li key={item.id}>{index + 1}. {STEP_DETAIL[item.id]}</li>
-        ))}
-      </ol>
     </div>
   )
 }

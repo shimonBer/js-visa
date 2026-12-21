@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { JourneyDetails } from './ClientJourney.jsx'
+import { useEffect, useRef } from 'react'
+import { MissingFieldsList } from './MissingFieldsPanel.jsx'
+import { SHOW_MISSING_FIELDS_LABEL } from './lib/missingFieldJump.js'
 
 export default function SubmitActionBar({
   mode = 'edit',
@@ -10,55 +11,82 @@ export default function SubmitActionBar({
   primaryDisabled = false,
   onPrimary,
   readiness = { ready: false, text: '' },
-  onReadiness,
-  journeyStep = 1,
-  showReassurance = true,
+  missingFields = [],
+  missingOpen = false,
+  missingFocus = '',
+  onIndicatorClick,
+  onMissingClose,
+  onMissingJump,
 }) {
-  const [detailsOpen, setDetailsOpen] = useState(false)
   const choosing = mode === 'choose'
+  const barRef = useRef(null)
+  const hasMissing = missingFields.length > 0
+  const indicatorText = choosing && !hasMissing
+    ? 'כדי להמשיך, בחרו תיקון או הגשה מחדש בראש הטופס.'
+    : readiness.text
+  const indicatorOpensList = hasMissing
+
+  useEffect(() => {
+    if (!missingOpen) return undefined
+    function onKey(event) {
+      if (event.key === 'Escape') (onMissingClose || onIndicatorClick)?.()
+    }
+    function onPointer(event) {
+      if (!barRef.current?.contains(event.target)) (onMissingClose || onIndicatorClick)?.()
+    }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('mousedown', onPointer)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('mousedown', onPointer)
+    }
+  }, [missingOpen, onIndicatorClick, onMissingClose])
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 shadow-[0_-8px_24px_rgba(18,32,51,0.06)] backdrop-blur" dir="rtl">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-2 px-4 py-3 md:px-6">
-        {choosing ? (
-          <p className="text-sm leading-6 text-slate-600">
-            כדי להמשיך, בחרו תיקון או הגשה מחדש בכרטיס שבראש הטופס.
-          </p>
-        ) : (
-          <>
-            {showReassurance && (
-              <div className="text-sm leading-6 text-slate-600">
-                <p>הפרטים נשלחים לבדיקה ותרגום, ועדיין לא מוגשים לשגרירות — אפשר לעדכן לפני ההגשה</p>
-                <button
-                  type="button"
-                  onClick={() => setDetailsOpen((open) => !open)}
-                  className="mt-0.5 font-semibold text-brand-dark underline decoration-brand/30 underline-offset-4"
-                  aria-expanded={detailsOpen}
-                >
-                  פירוט השלבים
-                </button>
-                {detailsOpen && (
-                  <div className="mt-2 rounded-xl border border-line bg-paper p-3">
-                    <JourneyDetails step={journeyStep} />
-                  </div>
-                )}
-              </div>
-            )}
+    <div
+      ref={barRef}
+      data-submit-bar
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 shadow-[0_-4px_16px_rgba(18,32,51,0.06)] backdrop-blur"
+      dir="rtl"
+    >
+      {missingOpen && hasMissing && (
+        <div className="absolute inset-x-0 bottom-full z-40">
+          <div className="mx-auto w-full max-w-3xl px-3 pb-1 md:px-4">
+            <MissingFieldsList
+              id="missing-fields-list"
+              fields={missingFields}
+              activeField={missingFocus}
+              onJump={onMissingJump}
+            />
+          </div>
+        </div>
+      )}
+      <div className="mx-auto flex w-full max-w-3xl flex-nowrap items-center gap-2 px-3 py-1.5 md:px-4">
+        <div className="min-w-0 flex-1">
+          {indicatorOpensList || !readiness.ready ? (
             <button
               type="button"
-              onClick={onReadiness}
-              className={`w-fit text-sm font-semibold ${readiness.ready ? 'text-brand-dark' : 'text-amber-800 underline decoration-amber-300 underline-offset-4'}`}
+              onClick={onIndicatorClick}
+              aria-expanded={indicatorOpensList ? missingOpen : undefined}
+              aria-controls={indicatorOpensList ? 'missing-fields-list' : undefined}
+              aria-label={indicatorOpensList ? `${SHOW_MISSING_FIELDS_LABEL}: ${indicatorText}` : indicatorText}
+              title={indicatorText}
+              className="block w-full truncate text-start text-sm font-semibold text-amber-800 underline decoration-amber-300 underline-offset-2"
             >
-              {readiness.text}
+              {indicatorText}
             </button>
-          </>
-        )}
-        <div className="flex flex-wrap items-center justify-end gap-2">
+          ) : (
+            <span className="block truncate text-sm font-semibold text-brand-dark" title={indicatorText}>
+              {indicatorText}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={onSave}
             disabled={saveDisabled}
-            className="min-h-11 rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-paper disabled:cursor-not-allowed disabled:opacity-40"
+            className="h-9 rounded-lg border border-line bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-paper disabled:cursor-not-allowed disabled:opacity-40"
           >
             {saveLabel}
           </button>
@@ -67,7 +95,7 @@ export default function SubmitActionBar({
               type="button"
               onClick={onPrimary}
               disabled={primaryDisabled}
-              className="min-h-11 rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
+              className="h-9 rounded-lg bg-brand px-3 text-sm font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
             >
               {primaryLabel}
             </button>

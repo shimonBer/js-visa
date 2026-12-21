@@ -12,6 +12,7 @@ import {
   primarySubmitLabel,
   readinessCopy,
   recordSubmission,
+  submissionStatusLabel,
 } from '../src/lib/submissionRounds.js'
 
 const confirmation = { field: 'ds160ConfirmationPdf', key: 'form/ds160-confirmation.pdf' }
@@ -140,4 +141,47 @@ test('client journey and submit copy follow the round', () => {
   assert.equal(primarySubmitLabel({ mode: 'refusal' }), 'הגש מחדש אחרי סירוב')
   assert.equal(primarySubmitLabel({ mode: 'refusal', busy: true }), 'מתרגם…')
   assert.equal(primarySubmitLabel({ guest: true, busy: true }), 'שולח…')
+})
+
+test('a finished official fill completes the client card and the latest round', () => {
+  const rounds = deriveSubmissions({
+    submissions: [{
+      round: 1,
+      submittedAt: '2026-01-02T10:00:00.000Z',
+      kind: 'initial',
+      status: 'in_review',
+    }],
+  }, { fillStatus: 'finished_success' })
+  assert.equal(rounds[0].status, 'ds160_ready')
+  assert.equal(submissionStatusLabel(rounds[0].status), 'הפקת DS-160 רשמי הושלמה')
+  const step = clientJourneyStep(rounds)
+  assert.equal(step, CLIENT_JOURNEY_STEPS.length + 1)
+  assert.deepEqual(clientJourneyStates(step).map((item) => item.state), ['done', 'done', 'done'])
+  assert.equal(submissionStatusLabel('in_review'), 'בבדיקה')
+})
+
+test('Monday delivery and a CEAC stamp complete only the latest round', () => {
+  const fromMonday = deriveSubmissions({
+    submissions: [
+      { round: 1, status: 'in_review', submittedAt: '2026-01-01T00:00:00.000Z' },
+      { round: 2, status: 'in_review', submittedAt: '2026-02-01T00:00:00.000Z' },
+    ],
+  }, { fillStatus: 'sent_to_monday' })
+  assert.equal(fromMonday[0].status, 'in_review')
+  assert.equal(fromMonday[1].status, 'ds160_ready')
+
+  const fromStamp = deriveSubmissions({
+    submissions: [{ round: 1, status: 'in_review' }],
+    ds160FilledAt: '2026-03-01T00:00:00.000Z',
+  })
+  assert.equal(fromStamp[0].status, 'ds160_ready')
+  assert.equal(clientJourneyStep(fromStamp), CLIENT_JOURNEY_STEPS.length + 1)
+})
+
+test('an official fill that is still running stays in review', () => {
+  const rounds = deriveSubmissions({
+    submissions: [{ round: 1, status: 'in_review' }],
+  }, { fillStatus: 'submitted_for_autofill' })
+  assert.equal(rounds[0].status, 'in_review')
+  assert.equal(clientJourneyStep(rounds), 2)
 })

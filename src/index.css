@@ -67,6 +67,13 @@ body {
   scroll-margin-top: 1rem;
 }
 
+.missing-field-target {
+  scroll-margin-top: 4.5rem;
+  scroll-margin-bottom: 4.5rem;
+  border-radius: 0.75rem;
+  box-shadow: 0 0 0 3px rgba(180, 83, 9, 0.45);
+}
+
 .jvisa-form h2 {
   font-size: 1.125rem;
   font-weight: 600;
