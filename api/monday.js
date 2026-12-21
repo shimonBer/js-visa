@@ -1,24 +1,29 @@
 /**
  * POST /api/monday
- * Creates a Monday.com board item and uploads the DS-160 translation PDF to the item's
- * built-in Updates/Files tab (via create_update + add_file_to_update).
+ * Uploads a PDF to an existing Monday.com card's Updates/Files tab
+ * (via create_update + add_file_to_update). Never creates a board item.
  *
  * Safety — this integration does not archive items or change the board.
- * Mutations are `create_item`, `create_update`, `add_file_to_update`, and
- * `delete_update` only for a previous DS-160 confirmation or application file
- * when a re-run uploads a new one of the same kind. Local `fs.unlink` only
- * removes the server temp file under /tmp.
+ * Mutations are `create_update`, `add_file_to_update`, and `delete_update`
+ * only for a previous DS-160 confirmation or application file when a re-run
+ * uploads a new one of the same kind. Local `fs.unlink` only removes the
+ * server temp file under /tmp.
  *
  * Body (JSON):
  *   { applicantName, pdfBase64, phone?, email?, mondayItemId?, fileName?, updateBody?, status?, metadata? }
  *
- * Lookup flow (no `mondayItemId` pre-stored):
- *   1. If MONDAY_PHONE_COLUMN_ID configured and phone provided → query board by phone digits
- *   2. If not found and MONDAY_EMAIL_COLUMN_ID configured and email provided → query board by email
- *   3. If still not found → create_item with name, phone column, email column populated
+ * Card resolution:
+ *   1. Use `mondayItemId` when it is provided
+ *   2. Otherwise, if MONDAY_PHONE_COLUMN_ID is configured and phone is provided → query by phone digits
+ *   3. Otherwise, if MONDAY_EMAIL_COLUMN_ID is configured and email is provided → query by email
+ *   4. If no existing card is found → skip Monday. Do not create an item.
+ *
+ * A found card always receives a new update and the PDF, including when the
+ * same file was uploaded before.
  *
  * Response:
- *   { success: true, itemId: string, updateId: string, fileUpload: object }
+ *   { success: true, itemId: string, updateId: string, isNew: false, fileUpload: object }
+ *   { success: false, skipped: true, code: 'MONDAY_ITEM_NOT_FOUND', error: string }
  *   { success: false, error: string, code?: string, itemId?: string }
  *
  * Env (server only, set in Vercel — never VITE_*):
@@ -127,38 +132,6 @@ export async function mondayGraphqlRequest({ apiToken, query, variables = {} }) 
 }
 
 /**
- * Guess a 2-letter ISO country code from an international phone number prefix.
- * Returns 'IL' as fallback (appropriate default for this Israeli-focused form).
- * @param {string} phone
- */
-function phoneToCountryCode(phone) {
-  const p = String(phone || '').replace(/[\s\-().]/g, '')
-  if (p.startsWith('+972')) return 'IL'
-  if (p.startsWith('+1')) return 'US'
-  if (p.startsWith('+44')) return 'GB'
-  if (p.startsWith('+33')) return 'FR'
-  if (p.startsWith('+49')) return 'DE'
-  if (p.startsWith('+7')) return 'RU'
-  if (p.startsWith('+34')) return 'ES'
-  if (p.startsWith('+39')) return 'IT'
-  if (p.startsWith('+31')) return 'NL'
-  if (p.startsWith('+32')) return 'BE'
-  if (p.startsWith('+41')) return 'CH'
-  if (p.startsWith('+43')) return 'AT'
-  if (p.startsWith('+48')) return 'PL'
-  if (p.startsWith('+380')) return 'UA'
-  if (p.startsWith('+90')) return 'TR'
-  if (p.startsWith('+91')) return 'IN'
-  if (p.startsWith('+86')) return 'CN'
-  if (p.startsWith('+81')) return 'JP'
-  if (p.startsWith('+82')) return 'KR'
-  if (p.startsWith('+55')) return 'BR'
-  if (p.startsWith('+54')) return 'AR'
-  if (p.startsWith('+61')) return 'AU'
-  return 'IL'
-}
-
-/**
  * Look up a single item in the board by an exact column value.
  * Returns { id, name } on match, or null on no match / error.
  *
@@ -202,69 +175,6 @@ export async function lookupItemByColumn({ apiToken, boardId, columnId, value })
     console.warn('[monday] lookupItemByColumn skipped:', e?.message || e)
     return null
   }
-}
-
-/**
- * Create a board item (pulse) with the given display name and optional column values.
- * `columnValues` keys are column IDs; values are Monday column value objects.
- *
- * @param {object} opts
- * @param {string} opts.apiToken
- * @param {string} opts.boardId
- * @param {string} opts.applicantName
- * @param {string} [opts.groupId] — board group to create the item in
- * @param {string} [opts.status]
- * @param {Record<string, unknown>} [opts.columnValues]
- * @returns {Promise<string>} New item id
- */
-export async function createMondayItem({ apiToken, boardId, applicantName, groupId, status, columnValues }) {
-  const name = String(applicantName || '').trim()
-  if (!name) {
-    throw new Error('createMondayItem: applicantName is required')
-  }
-  const itemName =
-    status != null && String(status).trim() !== '' ? `${name} — ${String(status).trim()}` : name
-
-  const hasCols = columnValues && Object.keys(columnValues).length > 0
-  const hasGroup = typeof groupId === 'string' && groupId.trim()
-
-  const extraArgs = [
-    hasGroup ? ', $groupId: String' : '',
-    hasCols ? ', $colVals: JSON' : '',
-  ].join('')
-  const extraCallArgs = [
-    hasGroup ? ', group_id: $groupId' : '',
-    hasCols ? ', column_values: $colVals' : '',
-  ].join('')
-
-  // Monday quirk: variable type is JSON! but the value must be a JSON-stringified string.
-  const query = `
-    mutation CreateItem($boardId: ID!, $itemName: String!${extraArgs}) {
-      create_item(board_id: $boardId, item_name: $itemName${extraCallArgs}) {
-        id
-        name
-      }
-    }
-  `
-
-  const json = await mondayGraphqlRequest({
-    apiToken,
-    query,
-    variables: {
-      boardId: String(boardId),
-      itemName: itemName.slice(0, 255),
-      ...(hasGroup ? { groupId: String(groupId).trim() } : {}),
-      ...(hasCols ? { colVals: JSON.stringify(columnValues) } : {}),
-    },
-  })
-
-  const data = /** @type {Record<string, unknown>} */ (json.data)
-  const createItem = /** @type {{ id?: string } | null | undefined} */ (data?.create_item)
-  const id = createItem?.id
-  if (!id || typeof id !== 'string') {
-    throw new Error('createMondayItem: missing create_item.id in Monday response')
-  }
-  return id
 }
 
 /**
@@ -462,42 +372,41 @@ function escapeHtml(s) {
 }
 
 /**
- * End-to-end: resolve/create item → write PDF to /tmp → create update + attach PDF → delete temp file.
+ * End-to-end: resolve an existing item → write PDF to /tmp → create update + attach PDF → delete temp file.
+ * Missing cards are skipped. A found card always gets a new update, even on a repeat upload.
  * The PDF appears in the item's built-in Files tab and Updates feed.
  *
  * @param {object} opts
  * @param {string} opts.apiToken
  * @param {string} opts.boardId
- * @param {string} opts.applicantName
+ * @param {string} [opts.applicantName] — accepted from callers; unused because cards are never created
  * @param {string} opts.pdfBase64 — raw base64 (no data: prefix required)
  * @param {string} [opts.phone] — applicant phone (used for lookup if no mondayItemId)
  * @param {string} [opts.email] — applicant email (used for lookup if no mondayItemId and phone lookup fails)
- * @param {string} [opts.mondayItemId] — pre-stored item id (skips lookup entirely)
+ * @param {string} [opts.mondayItemId] — existing item id (skips lookup)
  * @param {string} [opts.phoneColumnId] — Monday column id for the phone field
  * @param {string} [opts.emailColumnId] — Monday column id for the email field
- * @param {string} [opts.groupId] — board group id to create new items in
  * @param {string} [opts.itemUrlPrefix] — optional URL prefix to build item link
  * @param {string} [opts.fileName] — PDF name stored on the Monday update
  * @param {string} [opts.updateBody] — plain-text update shown with the file
- * @param {string} [opts.status]
  * @param {unknown} [opts.metadata]
- * @returns {Promise<{ success: true, itemId: string, updateId: string, isNew: boolean, itemUrl: string, fileUpload: Record<string, unknown> }>}
+ * @returns {Promise<
+ *   | { success: true, itemId: string, updateId: string, isNew: false, itemUrl: string, fileUpload: Record<string, unknown> }
+ *   | { success: false, skipped: true, code: 'MONDAY_ITEM_NOT_FOUND', error: string }
+ * >}
  */
 export async function sendPdfToMonday({
   apiToken,
   boardId,
-  applicantName,
   pdfBase64,
   phone,
   email,
   mondayItemId,
   phoneColumnId,
   emailColumnId,
-  groupId,
   itemUrlPrefix,
   fileName,
   updateBody,
-  status,
   metadata,
 }) {
   const b64 = String(pdfBase64 || '').replace(/\s/g, '').replace(/^data:application\/pdf;base64,/, '')
@@ -520,17 +429,15 @@ export async function sendPdfToMonday({
     throw new Error('sendPdfToMonday: decoded bytes are not a PDF (missing %PDF- header)')
   }
 
-  // ── Resolve item id ──────────────────────────────────────────────────────
-  // Priority: 1) pre-stored mondayItemId  2) lookup by phone  3) lookup by email  4) create new
+  // ── Resolve an existing item id. Never create a card. ───────────────────
+  // Priority: 1) mondayItemId  2) lookup by phone  3) lookup by email
   const storedId = typeof mondayItemId === 'string' ? mondayItemId.trim() : ''
   const phoneStr = typeof phone === 'string' ? phone.trim() : ''
   const emailStr = typeof email === 'string' ? email.trim() : ''
 
   let resolvedItemId = storedId
-  let isNew = false
 
   if (!resolvedItemId) {
-    // 1. Try phone lookup
     if (phoneColumnId && phoneStr) {
       const digitsOnly = phoneStr.replace(/\D/g, '')
       if (digitsOnly.length >= 7) {
@@ -538,30 +445,17 @@ export async function sendPdfToMonday({
         if (hit) resolvedItemId = hit.id
       }
     }
-    // 2. Try email lookup if phone not found
     if (!resolvedItemId && emailColumnId && emailStr) {
       const hit = await lookupItemByColumn({ apiToken, boardId, columnId: emailColumnId, value: emailStr })
       if (hit) resolvedItemId = hit.id
     }
-    // 3. Create new item with phone + email columns populated
-    if (!resolvedItemId) {
-      /** @type {Record<string, unknown>} */
-      const colVals = {}
-      if (phoneColumnId && phoneStr) {
-        colVals[phoneColumnId] = { phone: phoneStr, countryShortName: phoneToCountryCode(phoneStr) }
-      }
-      if (emailColumnId && emailStr) {
-        colVals[emailColumnId] = { email: emailStr, text: emailStr }
-      }
-      resolvedItemId = await createMondayItem({
-        apiToken,
-        boardId,
-        applicantName,
-        groupId,
-        status,
-        columnValues: Object.keys(colVals).length ? colVals : undefined,
-      })
-      isNew = true
+  }
+  if (!resolvedItemId) {
+    return {
+      success: false,
+      skipped: true,
+      code: 'MONDAY_ITEM_NOT_FOUND',
+      error: 'No existing Monday card found',
     }
   }
   const itemId = resolvedItemId
@@ -584,7 +478,7 @@ export async function sendPdfToMonday({
         ? `${itemUrlPrefix.trim().replace(/\/$/, '')}/${itemId}`
         : ''
 
-    return /** @type {const} */ ({ success: true, itemId, updateId, isNew, itemUrl, fileUpload })
+    return /** @type {const} */ ({ success: true, itemId, updateId, isNew: false, itemUrl, fileUpload })
   } finally {
     try {
       await fs.unlink(tmpPath)

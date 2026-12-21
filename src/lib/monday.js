@@ -69,7 +69,7 @@ export async function searchMondayItem({ phone, email } = {}, opts = {}) {
 }
 
 /**
- * Send the DS-160 translation PDF to Monday (creates item + uploads file).
+ * Send a PDF to an existing Monday card. The server skips the upload when no card exists.
  *
  * @param {object} payload
  * @param {string} payload.applicantName
@@ -82,7 +82,7 @@ export async function searchMondayItem({ phone, email } = {}, opts = {}) {
  * @param {string} [payload.status]
  * @param {Record<string, unknown>} [payload.metadata]
  * @param {{ apiBase?: string }} [opts]
- * @returns {Promise<{ success: boolean, itemId: string, isNew: boolean, itemUrl: string, fileUpload: Record<string, unknown> }>}
+ * @returns {Promise<{ success: true, itemId: string, isNew: false, itemUrl: string, fileUpload: Record<string, unknown> }>}
  */
 export async function sendPdfToMonday(payload, opts = {}) {
   const postUrl = getMondayApiBase(opts)
@@ -125,8 +125,10 @@ export async function sendPdfToMonday(payload, opts = {}) {
   }
 
   if (!res.ok || json.success === false) {
-    const err = typeof json.error === 'string' ? json.error : `Request failed (${res.status})`
-    throw new Error(err)
+    const err = new Error(typeof json.error === 'string' ? json.error : `Request failed (${res.status})`)
+    if (typeof json.code === 'string' && json.code) err.code = json.code
+    if (json.skipped === true) err.skipped = true
+    throw err
   }
 
   if (json.success !== true || typeof json.itemId !== 'string') {
@@ -136,7 +138,7 @@ export async function sendPdfToMonday(payload, opts = {}) {
   return {
     success: true,
     itemId: json.itemId,
-    isNew: json.isNew === true,
+    isNew: false,
     itemUrl: typeof json.itemUrl === 'string' ? json.itemUrl : '',
     fileUpload: /** @type {Record<string, unknown>} */ (json.fileUpload ?? {}),
   }

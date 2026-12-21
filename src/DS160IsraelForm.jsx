@@ -2878,7 +2878,7 @@ export default function DS160IsraelForm({
           const birthCountry = recognizedCountryName(result.birthCountry)
           setValue('birthCountry', birthCountry, { shouldDirty: true })
           if (result.passportNumber) setValue('passportId', result.passportNumber, { shouldDirty: true })
-          const issuingCountry = normalizeCountryName(result.issuanceCountry || result.issuingCountry)
+          const issuingCountry = recognizedCountryName(result.issuanceCountry || result.issuingCountry)
           if (issuingCountry) setValue('passportIssuingCountry', issuingCountry, { shouldDirty: true })
           if (result.issuanceCity) setValue('passportIssuingCity', result.issuanceCity, { shouldDirty: true })
           if (result.issuingCountry) setValue('nationality', result.issuingCountry, { shouldDirty: true })
@@ -3186,8 +3186,8 @@ export default function DS160IsraelForm({
     const uploaded = new Set(
       String(values.mondayDs160PdfKeys || '').split('\n').map((key) => key.trim()).filter(Boolean),
     )
-    const pending = submittedPdfs.filter((doc) => doc?.key && (forcing || !uploaded.has(doc.key)))
     if (forcing) mondayPdfForceRef.current = false
+    const pending = submittedPdfs.filter((doc) => doc?.key)
     if (pending.length === 0) return undefined
     const attemptKey = `${mondayPdfRetry}|${String(pdfParentId || '')}|${pending.map((doc) => doc.key).sort().join('|')}`
     if (mondayPdfAttemptRef.current === attemptKey) return undefined
@@ -3239,6 +3239,10 @@ export default function DS160IsraelForm({
       } catch (e) {
         if (mondayPdfAttemptRef.current === attemptKey) mondayPdfAttemptRef.current = ''
         if (!active) return
+        if (e?.code === 'MONDAY_ITEM_NOT_FOUND' || e?.skipped) {
+          setSubmittedPdfMonday({ status: 'not_found', itemId: '', message: '' })
+          return
+        }
         setSubmittedPdfMonday({
           status: 'error',
           itemId: '',
@@ -4845,19 +4849,7 @@ export default function DS160IsraelForm({
   async function uploadTranslationToMonday(pdfBase64) {
     const pdf = String(pdfBase64 || '').trim()
     if (!pdf) return
-    const values = getValues()
     const fingerprint = normalizeStoredTranslation(translationRef.current)?.fingerprint || ''
-    if (fingerprint && String(values.mondayTranslationFingerprint || '') === fingerprint) {
-      setMondayUi((s) => ({
-        ...s,
-        searching: false,
-        uploading: false,
-        uploadSuccess: true,
-        uploadItemId: String(values.mondayItemId || s.uploadItemId || ''),
-        uploadIsNew: false,
-      }))
-      return
-    }
     setMondayUi((s) => ({ ...s, searching: true, searchError: '', searchResult: null, uploadError: '', uploadSuccess: false }))
     try {
       const destination = await loadMondayContact()
@@ -4904,6 +4896,10 @@ export default function DS160IsraelForm({
         uploadIsNew: false,
       }))
     } catch (e) {
+      if (e?.code === 'MONDAY_ITEM_NOT_FOUND' || e?.skipped) {
+        setMondayUi((s) => ({ ...s, searching: false, uploading: false, searchResult: 'not_found' }))
+        return
+      }
       setMondayUi((s) => ({
         ...s,
         searching: false,

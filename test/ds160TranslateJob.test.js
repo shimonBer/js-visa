@@ -507,7 +507,7 @@ test('approving before the PDF is ready uploads Monday once the PDF exists', asy
   assert.equal((await store.get('abc123')).mondayUpload, 'done')
 })
 
-test('Monday retry reads the stored PDF and uploads once', async () => {
+test('Monday retry uploads the stored PDF again after a previous success', async () => {
   const store = memoryJobStore()
   await store.put({
     ...queuedJob(),
@@ -537,9 +537,19 @@ test('Monday retry reads the stored PDF and uploads once', async () => {
   assert.equal(files, 1)
   assert.equal((await store.get('abc123')).mondayUpload, 'done')
   const again = mockRes()
-  await handleMondayRetry(mockReq({ body: { formId: 'abc123' } }), again, baseDeps({ store }))
+  await handleMondayRetry(mockReq({ body: { formId: 'abc123' } }), again, baseDeps({
+    store,
+    fetch: async (url) => {
+      if (String(url).endsWith('/v2/file')) {
+        files += 1
+        return jsonResponse({ data: { add_file_to_column: { id: '9' } } })
+      }
+      return jsonResponse({ data: { create_update: { id: '1234567890' } } })
+    },
+    env: env({ MONDAY_TRANSLATION_FILE_COLUMN_ID: 'files_col' }),
+  }))
   assert.equal(sent(again).json.mondayUpload, 'done')
-  assert.equal(files, 1)
+  assert.equal(files, 2)
 })
 
 function queuedJob() {

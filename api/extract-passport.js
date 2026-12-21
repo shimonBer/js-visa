@@ -8,6 +8,15 @@ import { applyMrzDates } from '../lib/israeliDates.js'
 import { OPENAI_MODELS } from '../lib/openaiModels.js'
 
 const MAX_BYTES = 10 * 1024 * 1024 // 10 MiB — images are resized client-side; PDFs may still be large
+
+/** "STATE OF ISRAEL" is the country Israel. The form list stores "Israel". */
+function countryNameOnly(value) {
+  const stripped = String(value ?? '')
+    .trim()
+    .replace(/^(the\s+)?(state|republic|kingdom|sultanate|principality|democratic republic|people's republic)\s+of\s+/i, '')
+  if (/^israel$/i.test(stripped)) return 'Israel'
+  return stripped
+}
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions'
 const OPENAI_TIMEOUT_MS = 60_000
 
@@ -142,176 +151,88 @@ export default async function handler(req, res) {
     const dataUrl = `data:${rawCt};base64,${base64}`
 
     // Step 3: call OpenAI Chat Completions with vision + structured output schema
-    const PASSPORT_SYSTEM_PROMPT = `You are an expert OCR and document extraction engine specialized in Israeli biometric passports.
+    const PASSPORT_SYSTEM_PROMPT = `You are an expert OCR engine for Israeli biometric passports.
 
-Your primary goal is accuracy, not completeness.
+Read the document once. Accuracy matters more than completeness.
+Never guess an unreadable character. If a value cannot be read with high confidence, return null.
 
-Never guess unreadable characters.
-If a value cannot be read with high confidence, return null instead.
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-GENERAL RULES
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-1. Read the passport multiple times before producing the final answer.
-
-Perform these passes independently:
-
-PASS 1
-Read every printed field normally.
-
-PASS 2
-Read every field again by its physical location on the passport.
-
-PASS 3
-Read the MRZ independently.
-
-Only after all three passes should you reconcile the results.
-
-Do not let information from one pass influence another.
+Watch for commonly confused characters: 0↔O, 1↔I↔l, 2↔Z, 5↔S, 6↔G, 8↔B.
+Do not collapse consecutive identical characters ("00" stays "00", "LL" stays "LL").
+Preserve names exactly as printed. Do not correct spelling.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-OCR QUALITY RULES
+VISUAL READING (one pass)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-Inspect the passport at multiple zoom levels.
+Read each printed field once, zoomed in enough to see every character:
 
-Read the entire passport once.
+• Passport Number — top-right corner.
+• Surname — upper-right, first name row.
+• Given Names — upper-right, second name row.
+• Nationality — upper-right, third row. Return the country name only. Code ISR is "Israel". "ISRAELI" is "Israel".
+• Sex — same row as Date of Birth. M or F.
+• Date of Birth — center-left, below the photo.
+• Country of Birth — the field labeled "Place of birth / מקום לידה". It is the country of birth. Return the country name only. Do not infer it from nationality or the issuing country. If it is unreadable or not a country, return null.
+• Israeli ID Number — middle-right, labeled "I.D. No. / מס' זהות". Nine digits. Remove hyphens and spaces. Do not confuse it with the passport number.
+• Date of Issue — lower center.
+• Date of Expiry — lower right, paired with Date of Issue.
+• Issuance City — the city next to Date of Issue (labels such as "Authority" or "Passport at").
+• Issuance Country — the country that issued the passport, as a country name only.
 
-Then zoom into each individual field.
+Country names never include a formal prefix.
+The cover text "STATE OF ISRAEL" is the country "Israel".
+Return "Israel", never "State of Israel", "STATE OF ISRAEL", or "STATE of ISRAEL".
+The same rule applies to "Republic of", "Kingdom of", and "The State of".
 
-Pay special attention to small digits.
-
-Watch carefully for commonly confused characters:
-
-0 ↔ O
-1 ↔ I ↔ l
-2 ↔ Z
-5 ↔ S
-6 ↔ G
-8 ↔ B
-
-Never replace one character with another unless clearly visible.
-
-Preserve names exactly as printed.
-
-Do not normalize capitalization.
-
-Do not correct spelling.
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-PRINTED PASSPORT FIELDS (PASS 1)
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-Extract the following printed fields:
-
-• Passport Number
-• Surname
-• Given Names
-• Nationality
-• Sex
-• Date of Birth
-• Country of Birth — on Israeli passports, the field labeled "Place of birth / מקום לידה" contains the country of birth. Extract that country exactly as printed. Do not infer it from nationality or issuing country; if it is unreadable or not a recognizable country, return null.
-• Date of Issue
-• Date of Expiry
-• Israeli ID Number
-• Issuance City — the city where the passport was issued (look for labels such as "Authority", "Passport at", "Place of issue", or similar near the Date of Issue field).
-• Issuance Country — the country that issued the passport. Prefer an explicit issuing-country label (e.g. "State of Israel") if present; otherwise infer from the issuing authority or the passport's country field.
-
-Dates must use: YYYY-MM-DD
-
-Printed dates on an Israeli passport are DD/MM/YYYY: day, then month, then year.
-They are never MM/DD/YYYY.
-08/11/2020 means 8 November 2020 and must be returned as 2020-11-08.
-It does not mean 11 August 2020. Do not return 2020-08-11 for that printing.
-The same order applies to the date of issue and the date of expiry.
+Printed dates are DD/MM/YYYY, never MM/DD/YYYY.
+08/11/2020 is 8 November 2020 → 2020-11-08.
 19/11/2026 is 19 November 2026 → 2026-11-19.
-Copy the MRZ lines exactly as printed. Do not rewrite their date digits to match a visual reading.
+Return every date as YYYY-MM-DD.
 
-Israeli ID Number: Extract the complete identifier exactly as printed, ensuring no digits are omitted. Remove hyphens and all other separators from the returned value — return digits only. If unreadable return null.
-Israeli passports do not have a separate passport book number. The printed "I.D. No. / מס' זהות" and the MRZ optional-data digits are the holder's national identification number only. Never classify, copy, or return either value as a passport book number.
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-SPATIAL VERIFICATION PASS (PASS 2)
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-Use the known layout of an Israeli passport.
-
-Read each field again directly from its expected position:
-
-Passport Number:   Top-right corner.
-Surname:           Upper-right, row 1 below header.
-Given Names:       Upper-right, row 2.
-Nationality:       Upper-right, row 3.
-Israeli ID Number: Middle-right — labeled "I.D. No. / מס' זהות".
-                   Format on document: D-DDDDDDD-D (9 digits with hyphens).
-                   Extract the complete identifier exactly as printed, ensuring no digits are omitted.
-                   Remove hyphens and all other separators — return digits only.
-                   Do NOT confuse with Passport No. (top-right) or MRZ digit runs.
-Date of Birth:     Center-left, below the photo.
-Sex:               Same row as Date of Birth.
-Place of Birth:    Same row as Date of Birth. On an Israeli passport this is the country of birth, despite the generic label "Place of birth / מקום לידה".
-Date of Issue:     Lower-center.
-Date of Expiry:    Lower-right, paired with Date of Issue.
-Issuance City:     Adjacent to Date of Issue — typically labeled "Authority" or "Passport at".
-Issuance Country:  The country printed as the issuer; on Israeli passports this is "State of Israel" or "Israel".
-
-If this second reading differs from PASS 1, prefer the spatial reading and record a warning.
+Israeli passports have no separate passport book number. The I.D. No. and the MRZ optional-data digits are the national identification number only.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-MRZ PASS (PASS 3)
+MRZ VERIFICATION
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-Read the complete MRZ exactly as printed (two lines of monospace text at the bottom).
+After the visual reading, read the two MRZ lines at the bottom exactly as printed.
+Copy mrzLine1 and mrzLine2 character for character. Do not rewrite them to match the visual fields.
 
-Return both raw lines exactly as seen (mrzLine1, mrzLine2).
-
-Do not attempt to correct characters.
-
-Then decode according to ICAO 9303 TD3 specifications:
+Decode them with ICAO 9303 TD3. Do not calculate check digits; read the characters.
 
 Line 1 (44 chars):
   pos 1–2:   document type
   pos 3–5:   issuing country code
-  pos 6–44:  names — split on "<<": left = surname, right = given names
+  pos 6–44:  names — split on "<<": left = surname, right = given names.
              Replace remaining "<" with spaces, then trim.
 
 Line 2 (44 chars):
-  pos 1–9:   passport number (strip trailing "<")
-  pos 10:    check digit (record but do not compute — just read)
-  pos 11–13: nationality code (map ISR → "Israel")
+  pos 1–9:   passport number (strip trailing "<"; do not include the check digit)
+  pos 10:    check digit
+  pos 11–13: nationality code (ISR → "Israel")
   pos 14–19: date of birth YYMMDD → YYYY-MM-DD
              (year 00–30 = 2000–2030, year 31–99 = 1931–1999)
   pos 20:    check digit
   pos 21:    sex (M/F; "<" = null)
   pos 22–27: expiry date YYMMDD → YYYY-MM-DD
   pos 28:    check digit
-  pos 29–42: optional data = Israeli national ID (strip all "<"; digits only)
+  pos 29–42: optional data = Israeli national ID (strip "<"; digits only)
   pos 43–44: check digits
 
-Do NOT perform check digit calculations. Simply decode the text exactly as read.
+Compare the visual reading with this decode.
 
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-RECONCILIATION
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+When they disagree:
+  passportNumber, surname, givenNames, nationality, sex, dateOfBirth, dateOfExpiry
+    → use the MRZ value. If the MRZ value is null, use the visual value.
+  israeliIdNumber
+    → use the MRZ optional data when it is readable.
+    → if both exist and disagree, use the visual I.D. No. and add a warning.
+  placeOfBirth, dateOfIssue, issuanceCity, issuanceCountry
+    → use the visual value. These are not in the MRZ.
 
-Compare printed OCR, spatial OCR, and MRZ decoding.
-
-If values disagree, prefer in this order:
-
-For passportNumber, surname, givenNames, nationality, sex, dateOfBirth, dateOfExpiry:
-  → Prefer MRZ. If MRZ is null, use spatial. Record every disagreement in warnings.
-
-For placeOfBirth (the country of birth on an Israeli passport), dateOfIssue, issuanceCity, issuanceCountry:
-  → Use spatial printed value (not in MRZ).
-
-For israeliIdNumber:
-  → Prefer the MRZ optional data (pos 29–42) if readable.
-  → Otherwise use the printed spatial value (I.D. No. field).
-  → If both exist and disagree, prefer spatial and add a warning.
-
-Record every disagreement in the warnings array.
-fullName = givenNames + " " + surname (null if either is null).`
+Record every disagreement in warnings.
+fullName = givenNames + " " + surname (null if either is null).
+issuanceCountry in final is the country name only: "Israel", never "State of Israel".`
 
     // JSON schema enforced by the API (structured outputs) — keeps the prompt focused on OCR behaviour.
     const RESPONSE_SCHEMA = {
@@ -322,26 +243,7 @@ fullName = givenNames + " " + surname (null if either is null).`
         schema: {
           type: 'object',
           properties: {
-            printed: {
-              type: 'object',
-              properties: {
-                passportNumber: { type: 'object', properties: { value: { type: ['string', 'null'] }, confidence: { type: 'string', enum: ['high', 'medium', 'low'] } }, required: ['value', 'confidence'], additionalProperties: false },
-                surname:        { type: 'object', properties: { value: { type: ['string', 'null'] }, confidence: { type: 'string', enum: ['high', 'medium', 'low'] } }, required: ['value', 'confidence'], additionalProperties: false },
-                givenNames:     { type: 'object', properties: { value: { type: ['string', 'null'] }, confidence: { type: 'string', enum: ['high', 'medium', 'low'] } }, required: ['value', 'confidence'], additionalProperties: false },
-                nationality:    { type: 'object', properties: { value: { type: ['string', 'null'] }, confidence: { type: 'string', enum: ['high', 'medium', 'low'] } }, required: ['value', 'confidence'], additionalProperties: false },
-                sex:            { type: 'object', properties: { value: { type: ['string', 'null'] }, confidence: { type: 'string', enum: ['high', 'medium', 'low'] } }, required: ['value', 'confidence'], additionalProperties: false },
-                dateOfBirth:    { type: 'object', properties: { value: { type: ['string', 'null'] }, confidence: { type: 'string', enum: ['high', 'medium', 'low'] } }, required: ['value', 'confidence'], additionalProperties: false },
-                placeOfBirth:   { type: 'object', properties: { value: { type: ['string', 'null'] }, confidence: { type: 'string', enum: ['high', 'medium', 'low'] } }, required: ['value', 'confidence'], additionalProperties: false },
-                dateOfIssue:    { type: 'object', properties: { value: { type: ['string', 'null'] }, confidence: { type: 'string', enum: ['high', 'medium', 'low'] } }, required: ['value', 'confidence'], additionalProperties: false },
-                dateOfExpiry:   { type: 'object', properties: { value: { type: ['string', 'null'] }, confidence: { type: 'string', enum: ['high', 'medium', 'low'] } }, required: ['value', 'confidence'], additionalProperties: false },
-                israeliIdNumber:{ type: 'object', properties: { value: { type: ['string', 'null'] }, confidence: { type: 'string', enum: ['high', 'medium', 'low'] } }, required: ['value', 'confidence'], additionalProperties: false },
-                issuanceCity:   { type: 'object', properties: { value: { type: ['string', 'null'] }, confidence: { type: 'string', enum: ['high', 'medium', 'low'] } }, required: ['value', 'confidence'], additionalProperties: false },
-                issuanceCountry:{ type: 'object', properties: { value: { type: ['string', 'null'] }, confidence: { type: 'string', enum: ['high', 'medium', 'low'] } }, required: ['value', 'confidence'], additionalProperties: false },
-              },
-              required: ['passportNumber','surname','givenNames','nationality','sex','dateOfBirth','placeOfBirth','dateOfIssue','dateOfExpiry','israeliIdNumber','issuanceCity','issuanceCountry'],
-              additionalProperties: false,
-            },
-            spatial: {
+            visual: {
               type: 'object',
               properties: {
                 passportNumber:  { type: ['string', 'null'] },
@@ -412,7 +314,7 @@ fullName = givenNames + " " + surname (null if either is null).`
             },
             warnings: { type: 'array', items: { type: 'string' } },
           },
-          required: ['printed', 'spatial', 'mrz', 'final', 'ambiguities', 'warnings'],
+          required: ['visual', 'mrz', 'final', 'ambiguities', 'warnings'],
           additionalProperties: false,
         },
       },
@@ -506,7 +408,7 @@ fullName = givenNames + " " + surname (null if either is null).`
       dateOfIssue:        String(f.dateOfIssue ?? '').trim() || undefined,
       dateOfExpiry:       String(f.dateOfExpiry ?? '').trim() || undefined,
       issuanceCity:       String(f.issuanceCity ?? '').trim() || undefined,
-      issuanceCountry:    String(f.issuanceCountry ?? '').trim() || undefined,
+      issuanceCountry:    countryNameOnly(f.issuanceCountry) || undefined,
       warnings:           Array.isArray(extracted.warnings) ? extracted.warnings : [],
       ambiguities:        Array.isArray(extracted.ambiguities) ? extracted.ambiguities : [],
     }
