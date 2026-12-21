@@ -45,6 +45,7 @@ export default function App() {
   const [portalError, setPortalError] = useState('')
   const [seedParentId, setSeedParentId] = useState('')
   const [seedParentName, setSeedParentName] = useState('')
+  const [guestToken, setGuestToken] = useState('')
   const didInitRef = useRef(false)
   const unsavedCheckRef = useRef(() => false)
   const saveFormRef = useRef(async () => true)
