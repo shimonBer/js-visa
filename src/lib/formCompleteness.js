@@ -149,6 +149,15 @@ function showsCurrentSpouse(status) {
   return Boolean(status) && !['רווק', 'גרוש', 'פרוד', 'אלמן', 'אחר'].includes(status)
 }
 
+/**
+ * Institution and employer streets have no CEAC "does not apply" box, and some
+ * towns have no street names. A filled city is the allowed fallback, matching
+ * the review post-processor. The street is still required when the city is empty.
+ */
+export function institutionStreetMissing(street, city) {
+  return !String(street ?? '').trim() && !String(city ?? '').trim()
+}
+
 function isEmpty(v) {
   return v == null || String(v).trim() === ''
 }
@@ -195,6 +204,7 @@ export function calculateCompleteness(data) {
       if (!String(fs?.marriageEndDate ?? '').trim()) list.push({ field: `formerSpouses.${i}.marriageEndDate`, label: 'תאריך סיום נישואין' })
       if (!String(fs?.howEnded ?? '').trim()) list.push({ field: `formerSpouses.${i}.howEnded`, label: 'כיצד הסתיימו הנישואין' })
       if (!String(fs?.terminationCountry ?? '').trim()) list.push({ field: `formerSpouses.${i}.terminationCountry`, label: 'מדינה שבה הסתיימו הנישואין' })
+      if (!String(fs?.birthCountry ?? '').trim()) list.push({ field: `formerSpouses.${i}.birthCountry`, label: 'מדינת לידה של בן/בת זוג לשעבר' })
     })
   }
   if (ms === 'אלמן') {
@@ -338,7 +348,9 @@ export function calculateCompleteness(data) {
   const employedOccupations = ['AGRICULTURE','ARTIST/PERFORMER','BUSINESS','COMMUNICATIONS','COMPUTER SCIENCE','CULINARY/FOOD SERVICES','EDUCATION','ENGINEERING','GOVERNMENT','LEGAL PROFESSION','MEDICAL/HEALTH','MILITARY','NATURAL SCIENCE','PHYSICAL SCIENCES','RELIGIOUS VOCATION','RESEARCH','SOCIAL SCIENCE','OTHER']
   if (employedOccupations.includes(d.currentOccupation)) {
     req('employerName')
-    req('employerStreet')
+    if (institutionStreetMissing(d.employerStreet, d.employerCity)) {
+      list.push({ field: 'employerStreet', label: 'רחוב המעסיק' })
+    }
     req('employerCity')
     req('jobTitle')
     req('employerPhone')
@@ -349,7 +361,9 @@ export function calculateCompleteness(data) {
     req('studentDegree')
     req('studentStartDate')
     req('studentInstitutionPhone')
-    req('studentInstitutionStreet')
+    if (institutionStreetMissing(d.studentInstitutionStreet, d.studentInstitutionCity)) {
+      list.push({ field: 'studentInstitutionStreet', label: 'כתובת מוסד לימודים' })
+    }
     req('studentInstitutionCity')
   }
   // ── Previous employment ──

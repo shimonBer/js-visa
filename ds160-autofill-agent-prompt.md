@@ -369,6 +369,7 @@ If Yes (repeatable group):
 | Date of Birth | `Date of Birth` |
 | Nationality | `Nationality` |
 | Place of Birth | `Place of Birth` |
+| Former Spouse Country of Birth | `Former Spouse Country of Birth`. Required. Never N/A. |
 | Date of Marriage | `Date of Marriage` |
 | Date Marriage Ended | `Date Marriage Ended` |
 | How Marriage Ended | `How Marriage Ended` |

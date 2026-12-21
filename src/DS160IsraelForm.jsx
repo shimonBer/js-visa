@@ -6,7 +6,9 @@ import { serializeFormValuesForJson } from './lib/serializeFormPayload.js'
 import { firstFile, uploadFormDocumentsToS3 } from './lib/uploadFormDocuments.js'
 import { buildFormId } from './lib/formId.js'
 import { fetchFillStatus, fetchFormBlobPayload, listFormBlobsFromApi, saveFormBlobPayload, setApplicantStatus } from './lib/formBlob.js'
-import { calculateCompleteness, dateSanityFields, isCompanyTripPayer } from './lib/formCompleteness.js'
+import { calculateCompleteness, dateSanityFields, institutionStreetMissing, isCompanyTripPayer } from './lib/formCompleteness.js'
+import { detectLogicalWarnings, logicalWarningsConfirmed } from '../lib/ds160LogicalWarnings.js'
+import { missingFieldsInReviewText } from '../lib/ds160ReviewGate.js'
 import {
   cityTooLongMessage,
   collectOverlongFieldPaths,
@@ -1533,7 +1535,9 @@ export default function DS160IsraelForm({
       educationRecords: [{ institutionName: '', street: '', street2: '', city: '', state: '', stateDoesNotApply: true, zip: '', zipDoesNotApply: true, country: 'Israel', courseOfStudy: '', dateFrom: '', dateTo: '' }],
       additionalExSpouses: [],
       numberOfFormerSpouses: '',
-      formerSpouses: [{ surnames: '', givenNames: '', nationality: '', birthCity: '', birthCityDoNotKnow: false, birthCountry: '', birthCountryNA: true, marriageDate: '', marriageEndDate: '', howEnded: 'Divorce Settlement', terminationCountry: 'Israel' }],
+      formerSpouses: [{ surnames: '', givenNames: '', nationality: '', birthCity: '', birthCityDoNotKnow: false, birthCountry: '', birthCountryNA: false, marriageDate: '', marriageEndDate: '', howEnded: 'Divorce Settlement', terminationCountry: 'Israel' }],
+      logicalWarningsConfirmed: false,
+      confirmedLogicalWarnings: [],
       hasClanOrTribe: 'no',
       clanOrTribeName: '',
       languagesList: [{ name: '' }],
@@ -3236,6 +3240,7 @@ export default function DS160IsraelForm({
         if (!String(fs?.marriageEndDate ?? '').trim()) missing.add(`formerSpouses.${i}.marriageEndDate`)
         if (!String(fs?.howEnded ?? '').trim()) missing.add(`formerSpouses.${i}.howEnded`)
         if (!String(fs?.terminationCountry ?? '').trim()) missing.add(`formerSpouses.${i}.terminationCountry`)
+        if (!String(fs?.birthCountry ?? '').trim()) missing.add(`formerSpouses.${i}.birthCountry`)
       })
     }
     if (ms === 'אלמן') {
@@ -3543,7 +3548,7 @@ export default function DS160IsraelForm({
     const employedOccupations = ['AGRICULTURE','ARTIST/PERFORMER','BUSINESS','COMMUNICATIONS','COMPUTER SCIENCE','CULINARY/FOOD SERVICES','EDUCATION','ENGINEERING','GOVERNMENT','LEGAL PROFESSION','MEDICAL/HEALTH','NATURAL SCIENCE','PHYSICAL SCIENCES','RELIGIOUS VOCATION','RESEARCH','SOCIAL SCIENCE','OTHER']
     if (employedOccupations.includes(values.currentOccupation)) {
       req('employerName')
-      req('employerStreet')
+      if (institutionStreetMissing(values.employerStreet, values.employerCity)) missing.add('employerStreet')
       req('employerCity')
       req('jobTitle')
       req('employerPhone')
@@ -3555,13 +3560,18 @@ export default function DS160IsraelForm({
       req('studentDegree')
       req('studentStartDate')
       req('studentInstitutionPhone')
-      req('studentInstitutionStreet')
+      if (institutionStreetMissing(values.studentInstitutionStreet, values.studentInstitutionCity)) {
+        missing.add('studentInstitutionStreet')
+      }
       req('studentInstitutionCity')
     }
     if (values.currentOccupation === 'MILITARY') {
       req('employerName')
       req('jobTitle')
       req('employerCity')
+      if (institutionStreetMissing(values.employerStreet, values.employerCity)) missing.add('employerStreet')
+      req('employerPhone')
+      req('employmentStartDate')
     }
     if (values.workedAnotherJobLast5Years === 'yes') {
       const prevJobs = values.previousEmployments || []
@@ -3622,6 +3632,29 @@ export default function DS160IsraelForm({
     return missing
   }
 
+  function unconfirmedLogicalWarnings(values) {
+    const warnings = detectLogicalWarnings(values)
+    if (!warnings.length || logicalWarningsConfirmed(values, warnings)) return []
+    return warnings
+  }
+
+  function scrollToLogicalWarnings() {
+    window.setTimeout(() => {
+      scrollWithinForm(document.getElementById('logical-warnings'), 'center')
+    }, 50)
+  }
+
+  function confirmLogicalWarnings(checked) {
+    if (checked) {
+      const current = detectLogicalWarnings(getValues())
+      setValue('logicalWarningsConfirmed', true, { shouldDirty: true })
+      setValue('confirmedLogicalWarnings', current.map((warning) => warning.message), { shouldDirty: true })
+      return
+    }
+    setValue('logicalWarningsConfirmed', false, { shouldDirty: true })
+    setValue('confirmedLogicalWarnings', [], { shouldDirty: true })
+  }
+
   async function handlePreviewSubmit() {
     if (!isStageEnabled(flowStagesRef.current, 'ds-160')) {
       setGrokFillFailed(true)
@@ -3630,6 +3663,12 @@ export default function DS160IsraelForm({
     }
     const source = String(translateUi.text || '').trim()
     if (!source || grokFillBusy) return
+    const reviewMissing = missingFieldsInReviewText(source)
+    if (reviewMissing.length) {
+      setGrokFillFailed(true)
+      setGrokFillNote(`אי אפשר להתחיל מילוי DS-160. חסרים שדות: ${reviewMissing.join(' · ')}`)
+      return
+    }
     setGrokFillBusy(true)
     setGrokFillNote('')
     setGrokFillFailed(false)
@@ -3644,7 +3683,9 @@ export default function DS160IsraelForm({
     if (!result.started) {
       setGrokFillBusy(false)
       setGrokFillFailed(true)
-      setGrokFillNote(result.error || 'המילוי לא התחיל.')
+      setGrokFillNote(result.missingFields?.length
+        ? `אי אפשר להתחיל מילוי DS-160. חסרים שדות: ${result.missingFields.join(' · ')}`
+        : (result.error || 'המילוי לא התחיל.'))
       return
     }
     try {
@@ -3812,6 +3853,14 @@ export default function DS160IsraelForm({
         setAsyncFlow({ phase: 'error', message: 'אין תרגום שמור להרצה מחדש. שלחו את הטופס שוב.' })
         return
       }
+      const reviewMissing = missingFieldsInReviewText(source)
+      if (reviewMissing.length) {
+        setAsyncFlow({
+          phase: 'error',
+          message: `אי אפשר להתחיל מילוי DS-160. חסרים שדות: ${reviewMissing.join(' · ')}`,
+        })
+        return
+      }
       const values = getValues()
       const formKey = formUUIDRef.current || storageFormId
       const result = await startGrokBotFill({
@@ -3822,7 +3871,12 @@ export default function DS160IsraelForm({
         retry: ran,
       })
       if (!result.started) {
-        setAsyncFlow({ phase: 'error', message: stageDispatchNote(result.error) || 'ההרצה מחדש לא התחילה.' })
+        setAsyncFlow({
+          phase: 'error',
+          message: result.missingFields?.length
+            ? `אי אפשר להתחיל מילוי DS-160. חסרים שדות: ${result.missingFields.join(' · ')}`
+            : (stageDispatchNote(result.error) || 'ההרצה מחדש לא התחילה.'),
+        })
         return
       }
       const saved = await setApplicantStatus(formKey, 'submitted_for_autofill', { restart: true })
@@ -3868,6 +3922,10 @@ export default function DS160IsraelForm({
       setTimeout(() => {
         scrollWithinForm(document.getElementById(`field-${firstField}`), 'center')
       }, 50)
+      return
+    }
+    if (unconfirmedLogicalWarnings(getValues()).length) {
+      scrollToLogicalWarnings()
       return
     }
     void handleTranslateToEnglish({ withSave: true, fresh: true })
@@ -4176,6 +4234,11 @@ export default function DS160IsraelForm({
     if (missing.size > 0) {
       setErrorsRevealed(true)
       setTranslateUi((s) => ({ ...s, loading: false, error: '' }))
+      return
+    }
+    if (unconfirmedLogicalWarnings(getValues()).length) {
+      scrollToLogicalWarnings()
+      setTranslateUi((state) => ({ ...state, loading: false, error: '' }))
       return
     }
     setErrorsRevealed(false)
@@ -4614,6 +4677,9 @@ export default function DS160IsraelForm({
         /** @type {unknown} */ (allFormValues)
       )
       if (currentValue) return undefined
+      if (/^formerSpouses\.\d+\.birthCountry$/.test(path)) {
+        return { message: 'יש למלא מדינת לידה של בן/בת הזוג לשעבר' }
+      }
       return { message: 'שדה חובה' }
     }
     return undefined
@@ -4822,6 +4888,10 @@ export default function DS160IsraelForm({
       englishFirst && englishLast ? `${englishFirst} ${englishLast}` : 'בקשה חדשה'
     ))
   const guestCanSubmit = validateForTranslation(allFormValues).size === 0
+  const logicalWarnings = detectLogicalWarnings(allFormValues)
+  const warningsConfirmed = logicalWarningsConfirmed(allFormValues, logicalWarnings)
+  const warningsBlockSubmit = logicalWarnings.length > 0 && !warningsConfirmed && guestCanSubmit
+  const reviewMissingFields = missingFieldsInReviewText(translateUi.text)
   const guestMissingCount = completeness.missingFields.length
   const guestSectionsDone = sectionNav.filter((section) => sectionStatusById[section.id] === 'complete').length
   const guestSectionTotal = sectionNav.length
@@ -4843,6 +4913,14 @@ export default function DS160IsraelForm({
         phase: 'error',
         message: 'אי אפשר לשלוח עדיין. השדות החסרים מסומנים באדום. אפשר לשמור ולהמשיך אחר כך.',
       })
+      const firstField = [...missing][0]
+      window.setTimeout(() => {
+        scrollWithinForm(document.getElementById(`field-${firstField}`), 'center')
+      }, 50)
+      return
+    }
+    if (unconfirmedLogicalWarnings(getValues()).length) {
+      scrollToLogicalWarnings()
       return
     }
     const ok = await onSaveDraft()
@@ -4879,7 +4957,7 @@ export default function DS160IsraelForm({
               <button
                 type="button"
                 onClick={revealMissingFields}
-                className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                className="rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100"
               >
                 {completeness.missingFields.length} שדות חסרים · הצג
               </button>
@@ -4908,7 +4986,7 @@ export default function DS160IsraelForm({
               <button
                 type="button"
                 onClick={() => { void submitGuestForm() }}
-                disabled={asyncFlow.phase === 'working' || !guestCanSubmit}
+                disabled={asyncFlow.phase === 'working' || !guestCanSubmit || warningsBlockSubmit}
                 className="rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold leading-none text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
               >
                 שליחה
@@ -4918,7 +4996,7 @@ export default function DS160IsraelForm({
                 <button
                   type="button"
                   onClick={() => handleSubmitForAutofill()}
-                  disabled={asyncFlow.phase === 'working' || translateUi.loading || translateUi.phase === 'running'}
+                  disabled={asyncFlow.phase === 'working' || translateUi.loading || translateUi.phase === 'running' || warningsBlockSubmit}
                   className="rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold leading-none text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {translateUi.loading || translateUi.phase === 'running' ? 'מתרגם…' : 'המשך לתרגום'}
@@ -4956,6 +5034,25 @@ export default function DS160IsraelForm({
                 </button>
               )
             })}
+          </div>
+        )}
+        {logicalWarnings.length > 0 && (
+          <div id="logical-warnings" role="status" className="border-t border-amber-300 bg-amber-50 px-4 py-3 text-right md:px-6">
+            <p className="text-sm font-semibold text-amber-950">נמצאו אי-התאמות בתאריכים. אפשר להמשיך רק אחרי אישור.</p>
+            <ul className="mt-2 max-h-36 list-disc space-y-1 overflow-y-auto pr-5 text-sm text-amber-950">
+              {logicalWarnings.map((warning) => (
+                <li key={warning.code}>{warning.message}</li>
+              ))}
+            </ul>
+            <label className="mt-3 flex items-start gap-2 text-sm font-semibold text-amber-950">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 rounded border-amber-400"
+                checked={warningsConfirmed}
+                onChange={(event) => confirmLogicalWarnings(event.target.checked)}
+              />
+              <span>אני מאשר/ת שבדקתי את הפרטים והם נכונים</span>
+            </label>
           </div>
         )}
       </div>
@@ -5393,22 +5490,14 @@ export default function DS160IsraelForm({
                               <span className="text-red-500 text-sm">{cityTooLongMessage(watch(`formerSpouses.${i}.birthCity`))}</span>
                             )}
                           </div>
-                          <div className="flex flex-col mb-4">
-                            <div className="flex items-center justify-between mb-1">
-                              <span className="font-semibold text-slate-700">מדינה<OptionalBadge /></span>
-                              <label className="flex items-center gap-1 text-sm text-slate-500 cursor-pointer">
-                                <input type="checkbox" {...register(`formerSpouses.${i}.birthCountryNA`)} className="rounded-xl"
-                                  onChange={e => { register(`formerSpouses.${i}.birthCountryNA`).onChange(e); if (e.target.checked) setValue(`formerSpouses.${i}.birthCountry`, '') }} />
-                                לא רלוונטי
-                              </label>
-                            </div>
-                            {!watch(`formerSpouses.${i}.birthCountryNA`) && (
-                              <CountrySelect register={register} setValue={setValue} watch={watch} getFieldError={getFieldError} name={`formerSpouses.${i}.birthCountry`} />
-                            )}
-                            {watch(`formerSpouses.${i}.birthCountryNA`) && (
-                              <input type="text" disabled className="rounded-xl p-2 border border-slate-200 bg-slate-100 text-slate-500" placeholder="לא רלוונטי" />
-                            )}
-                          </div>
+                          <CountrySelect
+                            register={register}
+                            setValue={setValue}
+                            watch={watch}
+                            getFieldError={getFieldError}
+                            label="מדינת לידה"
+                            name={`formerSpouses.${i}.birthCountry`}
+                          />
                         </div>
 
                         <DateSelectInput label="תאריך נישואין" name={`formerSpouses.${i}.marriageDate`} register={register} getFieldError={getFieldError} setValue={setValue} watch={watch} />
@@ -5425,7 +5514,7 @@ export default function DS160IsraelForm({
                     ))}
 
                     <button type="button"
-                      onClick={() => appendFormerSpouse({ surnames: '', givenNames: '', nationality: '', birthCity: '', birthCityDoNotKnow: false, birthCountry: '', birthCountryNA: true, marriageDate: '', marriageEndDate: '', howEnded: 'Divorce Settlement', terminationCountry: 'Israel' })}
+                      onClick={() => appendFormerSpouse({ surnames: '', givenNames: '', nationality: '', birthCity: '', birthCityDoNotKnow: false, birthCountry: '', birthCountryNA: false, marriageDate: '', marriageEndDate: '', howEnded: 'Divorce Settlement', terminationCountry: 'Israel' })}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-brand bg-white px-3 py-2 text-sm font-semibold text-brand-dark hover:bg-brand-soft">
                       <span aria-hidden className="text-lg leading-none">+</span>
                       הוסף בן/בת זוג לשעבר
@@ -6788,7 +6877,7 @@ export default function DS160IsraelForm({
                 {/* Address sub-section */}
                 <div className="bg-white rounded-xl border border-line p-3 space-y-3">
                   <p className="text-sm font-semibold text-slate-600">כתובת המעסיק / מוסד הלימודים:</p>
-                  <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 1)" name="employerStreet" />
+                  <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 1)" name="employerStreet" hint="ביישוב בלי שם רחוב אפשר להשאיר ריק — העיר תשמש ככתובת." />
                   <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 2)" name="employerStreet2" optional />
                   <FormInput register={register} getFieldError={getFieldError} label="עיר" name="employerCity" />
                   <div className="flex flex-col gap-1">
@@ -6855,7 +6944,7 @@ export default function DS160IsraelForm({
                 <FormInput register={register} getFieldError={getFieldError} label="תחום לימוד / תואר" name="studentDegree" />
                 <DateSelectInput label="תאריך תחילת לימודים" name="studentStartDate" register={register} getFieldError={getFieldError} setValue={setValue} watch={watch} />
                 <FormInput register={register} getFieldError={getFieldError} label="טלפון המוסד" name="studentInstitutionPhone" type="tel" digitsOnly />
-                <FormInput register={register} getFieldError={getFieldError} label="כתובת רחוב המוסד" name="studentInstitutionStreet" />
+                <FormInput register={register} getFieldError={getFieldError} label="כתובת רחוב המוסד" name="studentInstitutionStreet" hint="ביישוב בלי שם רחוב אפשר להשאיר ריק — העיר תשמש ככתובת." />
                 <FormInput register={register} getFieldError={getFieldError} label="עיר" name="studentInstitutionCity" />
                 <FormInput register={register} control={control} getFieldError={getFieldError} label="הכנסה חודשית" name="studentMonthlyIncome" optional naGate money watch={watch} setValue={setValue} />
               </div>
@@ -6888,7 +6977,7 @@ export default function DS160IsraelForm({
 
                     {/* Address */}
                     <div className="bg-white rounded-xl border border-line p-3 space-y-3">
-                      <p className="text-xs text-slate-500">אם ידוע לך השדה, מלא אותו. הבוט ינסה להשלים אותו אוטומטית.</p>
+                      <p className="text-xs text-slate-500">אם ידוע לך השדה, מלא אותו. ביישוב בלי שם רחוב אפשר להשאיר את הרחוב ריק — העיר תשמש ככתובת.</p>
                       <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 1)" name={`previousEmployments.${i}.street`} />
                       <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 2)" name={`previousEmployments.${i}.street2`} optional />
                       <FormInput register={register} getFieldError={getFieldError} label="עיר" name={`previousEmployments.${i}.city`} />
@@ -6993,7 +7082,7 @@ export default function DS160IsraelForm({
 
                     {/* Address */}
                     <div className="bg-white rounded-xl border border-line p-3 space-y-3">
-                      <p className="text-xs text-slate-500">אם ידוע לך השדה, מלא אותו. הבוט ינסה להשלים אותו אוטומטית.</p>
+                      <p className="text-xs text-slate-500">אם ידוע לך השדה, מלא אותו. ביישוב בלי שם רחוב אפשר להשאיר את הרחוב ריק — העיר תשמש ככתובת.</p>
                       <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 1)" name={`educationRecords.${i}.street`} />
                       <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 2)" name={`educationRecords.${i}.street2`} optional />
                       <FormInput register={register} getFieldError={getFieldError} label="עיר" name={`educationRecords.${i}.city`} />
@@ -7885,7 +7974,7 @@ export default function DS160IsraelForm({
                     {!translationReviewBlocksProgress(translateUi) && (
                       <button
                         type="button"
-                        disabled={grokFillBusy || !String(translateUi.text || '').trim()}
+                        disabled={grokFillBusy || !String(translateUi.text || '').trim() || reviewMissingFields.length > 0}
                         className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
                         onClick={() => { void handlePreviewSubmit() }}
                       >
@@ -7896,6 +7985,16 @@ export default function DS160IsraelForm({
                 )}
               </div>
               <FlowPipeline record={flowRecord} hasTranslation focus="translation-review" config={flowStages} staff={!guestMode} />
+              {reviewMissingFields.length > 0 && (
+                <div role="alert" className="rounded-xl border border-red-300 bg-red-50 px-3 py-3 text-right text-sm text-red-800">
+                  <p className="font-semibold">אי אפשר לשלוח למילוי DS-160 עד שיושלמו השדות החסרים:</p>
+                  <ul className="mt-2 list-disc space-y-1 pr-5">
+                    {reviewMissingFields.map((field, index) => (
+                      <li key={`${field}-${index}`}>{field}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
             {(translateUi.phase === 'running' || translateUi.phase === 'invalid' || translateUi.phase === 'error' || translateUi.phase === 'timeout') ? (
               <TranslateJobPanel

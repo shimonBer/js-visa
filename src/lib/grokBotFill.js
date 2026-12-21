@@ -76,11 +76,20 @@ export async function startGrokBotFill({
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok || data.started === false) {
-      return { started: false, error: data.error || 'Grok Bot did not start the run' }
+      const missingFields = Array.isArray(data.missingFields)
+        ? data.missingFields.map((field) => String(field || '').trim()).filter(Boolean)
+        : []
+      return {
+        started: false,
+        error: missingFields.length
+          ? `אי אפשר להתחיל מילוי DS-160. חסרים שדות: ${missingFields.join(' · ')}`
+          : (data.error || 'Grok Bot did not start the run'),
+        missingFields,
+      }
     }
-    return { started: true }
+    return { started: true, missingFields: [] }
   } catch {
-    return { started: false, error: 'Grok Bot did not start the run' }
+    return { started: false, error: 'Grok Bot did not start the run', missingFields: [] }
   }
 }
 
