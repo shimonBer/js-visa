@@ -3,6 +3,7 @@ import ErrorNotice from './ErrorNotice.jsx'
 import Fuse from 'fuse.js'
 import { listFormBlobsFromApi, fetchFormBlobPayload, deleteFormFromCloud, fetchPipelineStatuses, setApplicantStatus } from './lib/formBlob.js'
 import { startGrokBotFill } from './lib/grokBotFill.js'
+import { missingFieldsInReviewText } from '../lib/ds160ReviewGate.js'
 import { authHeaders } from './lib/auth.js'
 import FlowPipeline from './FlowPipeline.jsx'
 import { MondayText } from './MondayLogo.jsx'
@@ -36,6 +37,7 @@ export default function FormLanding({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [fillBlock, setFillBlock] = useState([])
   const [deletingPathname, setDeletingPathname] = useState('')
   const [rerunPathname, setRerunPathname] = useState('')
   const [groupRunKey, setGroupRunKey] = useState('')
@@ -202,6 +204,12 @@ export default function FormLanding({
         setError('אין תרגום שמור להרצה מחדש. פתחו את הטופס ושלחו אותו שוב.')
         return
       }
+      const missingFields = missingFieldsInReviewText(reviewText)
+      if (missingFields.length) {
+        setFillBlock(missingFields)
+        setError('')
+        return
+      }
       const result = await startGrokBotFill({
         formId: form.formId,
         reviewText,
@@ -209,9 +217,15 @@ export default function FormLanding({
         lastName: data.lastNameEnglish || data.lastName,
       })
       if (!result.started) {
+        if (result.missingFields?.length) {
+          setFillBlock(result.missingFields)
+          setError('')
+          return
+        }
         setError(result.error || 'ההרצה מחדש לא התחילה.')
         return
       }
+      setFillBlock([])
       const saved = await setApplicantStatus(form.formId, 'submitted_for_autofill', { restart: true })
       setForms((prev) => prev.map((item) => (
         item.pathname === form.pathname
@@ -556,6 +570,21 @@ export default function FormLanding({
           <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
             {notice}
           </p>
+        )}
+        {fillBlock.length > 0 && (
+          <div role="alert" className="mb-3 rounded-xl border border-red-300 bg-red-50 px-3 py-3 text-sm text-red-800">
+            <div className="flex items-start justify-between gap-2">
+              <p className="font-semibold">אי אפשר להתחיל מילוי DS-160 עד שיושלמו השדות החסרים:</p>
+              <button type="button" onClick={() => setFillBlock([])} className="shrink-0 text-xs font-semibold text-red-700 hover:underline">
+                סגירה
+              </button>
+            </div>
+            <ul className="mt-2 list-disc space-y-1 pr-5">
+              {fillBlock.map((field, index) => (
+                <li key={`${field}-${index}`}>{field}</li>
+              ))}
+            </ul>
+          </div>
         )}
         {!loading && forms.length === 0 && !error && (
           <div className="rounded-xl border border-dashed border-line px-4 py-10 text-center">
