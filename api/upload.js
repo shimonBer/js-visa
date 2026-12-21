@@ -194,8 +194,14 @@ export default async function handler(req, res) {
 
       if (existsOnly) {
         try {
-          await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }))
-          res.status(200).json({ exists: true, key, bucket })
+          const head = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }))
+          const lastModified = head.LastModified ? new Date(head.LastModified).toISOString() : null
+          res.status(200).json({
+            exists: true,
+            key,
+            bucket,
+            ...(lastModified ? { lastModified } : {}),
+          })
         } catch (e) {
           const status = e?.$metadata?.httpStatusCode
           const code = e?.name || e?.Code

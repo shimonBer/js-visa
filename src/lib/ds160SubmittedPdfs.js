@@ -28,7 +28,7 @@ function uploadUrl(key, extra = {}) {
 
 /**
  * @param {string} formId
- * @returns {Promise<{ field: string, key: string, fileName: string }[]>}
+ * @returns {Promise<{ field: string, key: string, fileName: string, lastModified?: string }[]>}
  */
 export async function probeDs160SubmittedPdfs(formId, nameOptions) {
   const prefixed = ds160SubmittedPdfKeys(formId, nameOptions)
@@ -51,7 +51,13 @@ export async function probeDs160SubmittedPdfs(formId, nameOptions) {
         if (!res.ok) return
         const body = await res.json().catch(() => ({}))
         if (body?.exists === false) return
-        found.push({ field: item.field, key: item.key, fileName: item.fileName })
+        const lastModified = typeof body?.lastModified === 'string' ? body.lastModified : ''
+        found.push({
+          field: item.field,
+          key: item.key,
+          fileName: item.fileName,
+          ...(lastModified ? { lastModified } : {}),
+        })
       } catch {
         /* missing or unreachable */
       }

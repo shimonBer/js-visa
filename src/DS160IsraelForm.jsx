@@ -1192,6 +1192,19 @@ function SectionStatusMark({ status }) {
   )
 }
 
+function formatFileUpdated(iso) {
+  const date = new Date(String(iso || ''))
+  if (Number.isNaN(date.getTime())) return ''
+  return new Intl.DateTimeFormat('he-IL', {
+    timeZone: 'Asia/Jerusalem',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date)
+}
+
 function SavedAtNote({ label }) {
   if (!label) return null
   return (
@@ -2343,7 +2356,13 @@ export default function DS160IsraelForm({
       })
       if (cancelled || found.length === 0) return
       s3DocumentsRef.current = mergeS3DocumentsByField(s3DocumentsRef.current, found)
-      setSubmittedPdfs(submittedPdfsFromDocuments(s3DocumentsRef.current, formKey))
+      const updatedAt = new Map(found.map((item) => [item.key, item.lastModified || '']))
+      setSubmittedPdfs(
+        submittedPdfsFromDocuments(s3DocumentsRef.current, formKey).map((doc) => ({
+          ...doc,
+          ...(updatedAt.get(doc.key) ? { lastModified: updatedAt.get(doc.key) } : {}),
+        })),
+      )
     })()
     return () => {
       cancelled = true
@@ -7612,17 +7631,24 @@ export default function DS160IsraelForm({
                 {submittedPdfs.map((doc) => {
                   const copy = SUBMITTED_PDF_COPY[doc.field] || { title: doc.fileName, hint: '' }
                   const busy = downloadingPdfField === doc.field
+                  const updated = formatFileUpdated(doc.lastModified)
                   return (
-                    <button
-                      key={doc.field}
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleDownloadSubmittedPdf(doc)}
-                      className="inline-flex items-center gap-2 rounded-xl border border-teal-700 bg-white px-3 py-2 text-sm font-semibold text-teal-800 hover:bg-teal-50 disabled:opacity-50"
-                    >
-                      {busy ? 'מוריד…' : `הורד ${copy.title}`}
-                      {copy.hint ? <span className="text-xs font-normal text-slate-500" dir="ltr">{copy.hint}</span> : null}
-                    </button>
+                    <div key={doc.field} className="inline-flex flex-col items-end gap-1">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleDownloadSubmittedPdf(doc)}
+                        className="inline-flex items-center gap-2 rounded-xl border border-teal-700 bg-white px-3 py-2 text-sm font-semibold text-teal-800 hover:bg-teal-50 disabled:opacity-50"
+                      >
+                        {busy ? 'מוריד…' : `הורד ${copy.title}`}
+                        {copy.hint ? <span className="text-xs font-normal text-slate-500" dir="ltr">{copy.hint}</span> : null}
+                      </button>
+                      {updated ? (
+                        <span className="px-1 text-xs text-slate-500">
+                          עודכן <span dir="ltr">{updated}</span>
+                        </span>
+                      ) : null}
+                    </div>
                   )
                 })}
               </div>
