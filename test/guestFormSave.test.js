@@ -39,3 +39,18 @@ test('a guest save keeps the monday link and the family link', () => {
   assert.equal(merged.translation.translated, 'keep')
   assert.equal(merged.s3Documents[0].key, 'form-1/passportScan.jpg')
 })
+
+test('a guest save keeps submission history and accepts a new round', () => {
+  const kept = mergeGuestPayload(
+    { submissions: [{ round: 1, status: 'in_review' }], data: { firstName: 'ספיר' } },
+    { data: { firstName: 'ספיר', lastName: 'ארביט' } },
+  )
+  assert.equal(kept.submissions[0].round, 1)
+
+  const added = mergeGuestPayload(
+    { submissions: [{ round: 1, status: 'in_review' }], data: {} },
+    { submissions: [{ round: 1, status: 'in_review' }, { round: 2, kind: 'correction', status: 'in_review' }], data: {} },
+  )
+  assert.equal(added.submissions.length, 2)
+  assert.equal(added.submissions[1].kind, 'correction')
+})

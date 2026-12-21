@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import ErrorNotice from './ErrorNotice.jsx'
 import { useForm, useFieldArray, useWatch } from 'react-hook-form'
 import { saveFormDraftToBrowser, loadFormDraftFromBrowser } from './lib/formStorage.js'
@@ -61,8 +61,26 @@ import {
 import { sendPdfToMonday, searchMondayItem } from './lib/monday.js'
 import { mondayContactForMember } from '../lib/mondayTarget.js'
 import CopyFromFormButton, { GuestModeContext, SectionCopyHeader } from './CopyFromFormButton.jsx'
-import OcrReviewDialog from './OcrReviewDialog.jsx'
+import DocumentVerificationPanel from './DocumentVerificationPanel.jsx'
+import ReturningClientCard from './ReturningClientCard.jsx'
+import SubmitActionBar from './SubmitActionBar.jsx'
+import ClientJourney, { PostSubmitCard } from './ClientJourney.jsx'
 import { compareOcrPasses, runTwoPassOcr } from './lib/ocrReview.js'
+import {
+  changedFieldPaths,
+  clientJourneyStep,
+  comparableSnapshot,
+  deriveSubmissions,
+  primarySubmitLabel,
+  readinessCopy,
+  recordSubmission,
+} from './lib/submissionRounds.js'
+import {
+  firstPendingDocumentKey,
+  mismatchNotice,
+  pendingDocumentCount,
+  presentReviewRows,
+} from './lib/documentVerification.js'
 import { applicantFilePrefix } from './lib/translatedFileName.js'
 import { fetchGrokI94Result, startGrokBotFill, startGrokI94Fill, startVisaAccount, storeGrokI94Result } from './lib/grokBotFill.js'
 import FlowPipeline from './FlowPipeline.jsx'
@@ -77,18 +95,18 @@ import {
 } from './lib/translationPdf.js'
 
 const PASSPORT_OCR_FIELDS = [
-  { key: 'firstName', label: 'Given names', required: true },
-  { key: 'lastName', label: 'Surname', required: true },
-  { key: 'birthDate', label: 'Date of birth', required: true, format: 'date' },
-  { key: 'birthCountry', label: 'Country of birth', required: true },
-  { key: 'passportNumber', label: 'Passport number', required: true, format: 'passport' },
-  { key: 'issuingCountry', label: 'Nationality', required: true },
-  { key: 'sex', label: 'Sex', required: true, format: 'sex' },
-  { key: 'nationalId', label: 'Israeli ID', format: 'nationalId' },
-  { key: 'passportIssueDate', label: 'Passport issue date', required: true, format: 'date' },
-  { key: 'passportExpirationDate', label: 'Passport expiration date', required: true, format: 'date', after: 'passportIssueDate' },
-  { key: 'issuanceCity', label: 'Issuance city' },
-  { key: 'issuanceCountry', label: 'Issuance country' },
+  { key: 'firstName', label: 'Given names', he: 'שם פרטי', required: true },
+  { key: 'lastName', label: 'Surname', he: 'שם משפחה', required: true },
+  { key: 'birthDate', label: 'Date of birth', he: 'תאריך לידה', required: true, format: 'date' },
+  { key: 'birthCountry', label: 'Country of birth', he: 'מדינת לידה', required: true },
+  { key: 'passportNumber', label: 'Passport number', he: 'מספר דרכון', required: true, format: 'passport' },
+  { key: 'issuingCountry', label: 'Nationality', he: 'אזרחות', required: true },
+  { key: 'sex', label: 'Sex', he: 'מין', required: true, format: 'sex' },
+  { key: 'nationalId', label: 'Israeli ID', he: 'מספר זהות', format: 'nationalId' },
+  { key: 'passportIssueDate', label: 'Passport issue date', he: 'תאריך הנפקה', required: true, format: 'date' },
+  { key: 'passportExpirationDate', label: 'Passport expiration date', he: 'תאריך תפוגה', required: true, format: 'date', after: 'passportIssueDate' },
+  { key: 'issuanceCity', label: 'Issuance city', he: 'עיר הנפקה' },
+  { key: 'issuanceCountry', label: 'Issuance country', he: 'מדינת הנפקה' },
 ]
 
 const FOREIGN_PASSPORT_OCR_FIELDS = [
@@ -106,9 +124,22 @@ const US_LICENSE_OCR_FIELDS = [
 ]
 
 const US_VISA_OCR_FIELDS = [
-  { key: 'issueDate', label: 'Visa issue date', required: true, format: 'date' },
-  { key: 'visaNumber', label: 'Visa number', required: true },
+  { key: 'issueDate', label: 'Visa issue date', he: 'תאריך הנפקה', required: true, format: 'date' },
+  { key: 'visaNumber', label: 'Visa number', he: 'מספר ויזה', required: true },
 ]
+
+const ChangedFieldsContext = createContext(() => false)
+
+function useFieldChanged(name, ...more) {
+  const lookup = useContext(ChangedFieldsContext)
+  return [name, ...more].some((field) => field && lookup(field))
+}
+
+function ChangedBadge({ name, extra = [] }) {
+  const changed = useFieldChanged(name, ...extra)
+  if (!changed) return null
+  return <span className="mr-2 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">עודכן</span>
+}
 
 /**
  * Keeps latest S3 object per document field (passport / visa / SSN card / license) for translate + PDF when the browser has no File.
@@ -386,11 +417,12 @@ function CommaMoneyInput({ name, register, control, setValue: setVal, disabled, 
 
 function FormInput({ label, name, type = 'text', note, hint, placeholder, dir, register, control, getFieldError, optional, naGate, watch: watchFn, setValue: setVal, digitsOnly, money, maxLength, onBlur }) {
   const fieldError = getFieldError(name)
+  const changed = useFieldChanged(name)
   const naName = `${name}NA`
   const isDisabled = naGate && !!watchFn?.(naName)
   const registered = digitsOnly ? digitsOnlyRegister(register, name) : register(name)
   const hints = nativeFieldHints(name, type)
-  const controlClass = `${FIELD_CONTROL} disabled:bg-slate-100 disabled:text-slate-500 ${fieldError ? 'border-red-400 bg-red-50' : 'border-slate-200 bg-white'}`
+  const controlClass = `${FIELD_CONTROL} disabled:bg-slate-100 disabled:text-slate-500 ${fieldError ? 'border-red-400 bg-red-50' : changed ? 'border-amber-300 bg-amber-50' : 'border-slate-200 bg-white'}`
   const inputProps = onBlur
     ? {
         ...registered,
@@ -403,7 +435,7 @@ function FormInput({ label, name, type = 'text', note, hint, placeholder, dir, r
   return (
     <div id={`field-${name}`} className="flex flex-col mb-4">
       <div className="flex items-center justify-between mb-1">
-        <label className="font-semibold text-slate-700">{label}{optional && <OptionalBadge />}</label>
+        <label className="font-semibold text-slate-700"><ChangedBadge name={name} />{label}{optional && <OptionalBadge />}</label>
         {naGate && (
           <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-slate-600">
             <input type="checkbox" {...register(naName)} className="h-5 w-5 rounded border-slate-300"
@@ -457,9 +489,10 @@ function FormInput({ label, name, type = 'text', note, hint, placeholder, dir, r
 
 function FormRadioGroup({ label, name, options, note, register, getFieldError, optional }) {
   const fieldError = getFieldError(name)
+  const changed = useFieldChanged(name)
   return (
-    <div id={`field-${name}`} className={`mb-4 flex flex-col ${fieldError ? '-mx-2 rounded-xl bg-red-50 p-2' : ''}`}>
-      <label className="mb-2 font-medium text-slate-700">{label}{optional && <OptionalBadge />}</label>
+    <div id={`field-${name}`} className={`mb-4 flex flex-col ${fieldError ? '-mx-2 rounded-xl bg-red-50 p-2' : changed ? '-mx-2 rounded-xl bg-amber-50 p-2 ring-2 ring-amber-200' : ''}`}>
+      <label className="mb-2 font-medium text-slate-700"><ChangedBadge name={name} />{label}{optional && <OptionalBadge />}</label>
       {note && <span className="mb-2 text-sm text-slate-500">{note}</span>}
       <div className="flex flex-wrap gap-2">
         {options.map((opt) => (
@@ -476,12 +509,13 @@ function FormRadioGroup({ label, name, options, note, register, getFieldError, o
 
 function FormSelect({ label, name, options, register, getFieldError, optional }) {
   const fieldError = getFieldError(name)
+  const changed = useFieldChanged(name)
   return (
     <div id={`field-${name}`} className="flex flex-col mb-4">
-      <label className="font-semibold mb-1 text-slate-700">{label}{optional && <OptionalBadge />}</label>
+      <label className="font-semibold mb-1 text-slate-700"><ChangedBadge name={name} />{label}{optional && <OptionalBadge />}</label>
       <select
         {...register(name)}
-        className={`${FIELD_CONTROL} bg-white ${fieldError ? 'border-red-400 bg-red-50' : 'border-slate-200'}`}
+        className={`${FIELD_CONTROL} bg-white ${fieldError ? 'border-red-400 bg-red-50' : changed ? 'border-amber-300 bg-amber-50' : 'border-slate-200'}`}
       >
         <option value="">בחר...</option>
         {options.map((opt) => {
@@ -735,10 +769,11 @@ function SearchableSelect({ label, name, options, register, setValue, watch: wat
   }
 
   const fieldError = getFieldError(name)
+  const changed = useFieldChanged(name)
 
   return (
     <div id={`field-${name}`} className="flex flex-col mb-4 relative">
-      <label className="font-semibold mb-1 text-slate-700">{label}{optional && <OptionalBadge />}</label>
+      <label className="font-semibold mb-1 text-slate-700"><ChangedBadge name={name} />{label}{optional && <OptionalBadge />}</label>
       {hint && <span className="text-xs text-slate-500 mb-1">{hint}</span>}
       <input type="hidden" {...register(name)} />
       <input
@@ -750,7 +785,7 @@ function SearchableSelect({ label, name, options, register, setValue, watch: wat
         onChange={e => { setQuery(e.target.value); setOpen(true) }}
         onFocus={() => setOpen(true)}
         onBlur={() => setTimeout(() => { setOpen(false); setQuery('') }, 150)}
-        className={`${FIELD_CONTROL} bg-white ${fieldError ? 'border-red-400 bg-red-50' : 'border-slate-200'}`}
+        className={`${FIELD_CONTROL} bg-white ${fieldError ? 'border-red-400 bg-red-50' : changed ? 'border-amber-300 bg-amber-50' : 'border-slate-200'}`}
       />
       {open && (
         <ul className="absolute z-50 left-0 right-0 max-h-52 overflow-y-auto bg-white border border-slate-200 rounded-b shadow-lg" style={{ top: '100%' }}>
@@ -1054,15 +1089,17 @@ function DateSelectInput({
   const err = isThreeField
     ? (getFieldError?.(nameDay) || getFieldError?.(nameMonth) || getFieldError?.(nameYear))
     : getFieldError?.(name)
+  const changed = useFieldChanged(name, nameDay, nameMonth, nameYear)
   const bad = hasErr || !!err
   const datePart = 'min-h-11 shrink-0 rounded-xl border px-2 py-2 text-base md:min-h-0 md:text-sm'
-  const selCls = `${datePart} w-[4.75rem] bg-white ${bad ? 'border-red-400 bg-red-50' : 'border-slate-200'}`
-  const yrCls = `${datePart} w-[5.5rem] ${bad ? 'border-red-400 bg-red-50' : 'border-slate-200 bg-white'}`
+  const tone = bad ? 'border-red-400 bg-red-50' : changed ? 'border-amber-300 bg-amber-50' : 'border-slate-200'
+  const selCls = `${datePart} w-[4.75rem] bg-white ${tone}`
+  const yrCls = `${datePart} w-[5.5rem] ${tone} ${bad || changed ? '' : 'bg-white'}`
   const id = isThreeField ? `field-${nameDay}` : `field-${name}`
 
   return (
     <div id={id} className={className ?? 'flex flex-col mb-4'}>
-      <label className="font-semibold mb-1 text-slate-700">{label}{optional && <OptionalBadge />}</label>
+      <label className="font-semibold mb-1 text-slate-700"><ChangedBadge name={name} extra={[nameDay, nameMonth, nameYear]} />{label}{optional && <OptionalBadge />}</label>
       {hint && <span className="text-xs text-slate-500 mb-1">{hint}</span>}
       <div className="flex flex-nowrap items-center gap-1.5" dir="ltr">
         {isThreeField ? (
@@ -2052,7 +2089,16 @@ export default function DS160IsraelForm({
   }, [watchedCurrentOccupation])
   const [usLicenseOcr, setUsLicenseOcr] = useState({ status: 'idle', message: '' })
   const [previousVisaOcr, setPreviousVisaOcr] = useState({ status: 'idle', message: '' })
-  const [ocrReview, setOcrReview] = useState(null)
+  const [docPanels, setDocPanels] = useState({})
+  const docApplyRef = useRef({})
+  const [submissions, setSubmissions] = useState(() => deriveSubmissions(initialBlob, {}))
+  const submissionsRef = useRef(submissions)
+  submissionsRef.current = submissions
+  const submissionBaselineRef = useRef(submissions.length ? (submissions[submissions.length - 1].snapshot || null) : null)
+  const [returnMode, setReturnMode] = useState(submissions.length ? 'choose' : 'edit')
+  const [postSubmitKind, setPostSubmitKind] = useState('')
+  const [baselineVersion, setBaselineVersion] = useState(0)
+  const [formReadyTick, setFormReadyTick] = useState(0)
   const [i94State, setI94State] = useState({ status: 'idle', error: '', data: null })
   const i94AutoRanRef = useRef(false)
   const [translateUi, setTranslateUi] = useState({
@@ -2109,76 +2155,184 @@ export default function DS160IsraelForm({
     })
   }
 
-  function resolveTwoPassOcr({
+  function beginDocumentCheck(documentKey, title, file) {
+    docApplyRef.current[documentKey] = null
+    setDocPanels((prev) => ({
+      ...prev,
+      [documentKey]: {
+        title,
+        file,
+        rows: [],
+        values: {},
+        notice: '',
+        loading: true,
+        verified: false,
+        open: true,
+      },
+    }))
+    setValue(`ocrReviews.${documentKey}`, {
+      status: 'pending',
+      reviewedAt: '',
+    }, { shouldDirty: true })
+  }
+
+  function openDocumentCheck({
     documentKey,
     title,
     file,
     first,
-    second,
-    passErrors,
     fields,
     apply,
     setStatus,
   }) {
-    const comparison = compareOcrPasses(first, second, fields, passErrors)
-    const auditBase = {
-      pass1: first,
-      pass2: second,
-      reasons: comparison.reasons,
-    }
-    if (!comparison.needsReview) {
-      apply(comparison.approved)
-      setValue(`ocrReviews.${documentKey}`, {
-        ...auditBase,
-        status: 'auto_approved',
-        approved: comparison.approved,
-        reviewedAt: new Date().toISOString(),
-      }, { shouldDirty: true })
-      setStatus('הנתונים נקראו ועודכנו אוטומטית.')
-      return
-    }
-
-    setOcrReview({
-      ...comparison,
-      documentKey,
-      title,
-      file,
-      first,
-      second,
-      passErrors,
+    const comparison = compareOcrPasses(first, first, fields, [])
+    const rows = presentReviewRows(comparison.rows)
+    docApplyRef.current[documentKey] = {
       apply,
       setStatus,
+      first,
+      reasons: comparison.reasons,
+    }
+    setDocPanels((prev) => ({
+      ...prev,
+      [documentKey]: {
+        title,
+        file: file || prev[documentKey]?.file || null,
+        rows,
+        values: { ...comparison.approved },
+        notice: mismatchNotice(comparison.rows),
+        loading: false,
+        verified: false,
+        open: true,
+      },
+    }))
+    setValue(`ocrReviews.${documentKey}`, {
+      status: 'pending',
+      pass1: first,
+      pass2: first,
+      reasons: comparison.reasons,
+      pendingValues: comparison.approved,
+      reviewedAt: '',
+    }, { shouldDirty: true })
+    setStatus('בדקו את הפרטים ואשרו אותם.')
+    window.setTimeout(() => {
+      document.getElementById(`document-check-${documentKey}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }, 60)
+  }
+
+  function failDocumentCheck(documentKey) {
+    setDocPanels((prev) => {
+      const panel = prev[documentKey]
+      if (!panel) return prev
+      return { ...prev, [documentKey]: { ...panel, loading: false, open: false, verified: false } }
     })
-    setStatus('נמצאו פערים בין קריאות ה-OCR — נדרש אישור ידני.')
+    setValue(`ocrReviews.${documentKey}`, {
+      status: 'extract_failed',
+      reviewedAt: '',
+    }, { shouldDirty: true })
   }
 
-  function approveOcrReview(approved) {
-    if (!ocrReview) return
-    ocrReview.apply(approved)
-    setValue(`ocrReviews.${ocrReview.documentKey}`, {
-      status: 'approved',
-      pass1: ocrReview.first,
-      pass2: ocrReview.second,
-      reasons: ocrReview.reasons,
-      approved,
-      reviewedAt: new Date().toISOString(),
-    }, { shouldDirty: true })
-    ocrReview.setStatus('הערכים נבדקו ואושרו ידנית.')
-    setOcrReview(null)
+  function updateDocumentValue(documentKey, fieldKey, value) {
+    setDocPanels((prev) => {
+      const panel = prev[documentKey]
+      if (!panel) return prev
+      return {
+        ...prev,
+        [documentKey]: { ...panel, values: { ...panel.values, [fieldKey]: value } },
+      }
+    })
   }
 
-  function discardOcrReview() {
-    if (!ocrReview) return
-    setValue(`ocrReviews.${ocrReview.documentKey}`, {
-      status: 'discarded',
-      pass1: ocrReview.first,
-      pass2: ocrReview.second,
-      reasons: ocrReview.reasons,
+  function approveDocument(documentKey) {
+    const panel = docPanels[documentKey]
+    const handlers = docApplyRef.current[documentKey]
+    if (!panel || panel.loading || !handlers?.apply) return
+    handlers.apply(panel.values)
+    setValue(`ocrReviews.${documentKey}`, {
+      status: 'verified',
+      pass1: handlers.first,
+      pass2: handlers.first,
+      reasons: handlers.reasons,
+      approved: panel.values,
       reviewedAt: new Date().toISOString(),
     }, { shouldDirty: true })
-    ocrReview.setStatus('תוצאות ה-OCR בוטלו — יש להזין את הערכים ידנית.')
-    setOcrReview(null)
+    handlers.setStatus('הפרטים אושרו והועתקו לטופס.')
+    setDocPanels((prev) => ({
+      ...prev,
+      [documentKey]: prev[documentKey] ? { ...prev[documentKey], verified: true, open: false } : prev[documentKey],
+    }))
   }
+
+  function reopenDocument(documentKey) {
+    const current = getValues(`ocrReviews.${documentKey}`) || {}
+    setValue(`ocrReviews.${documentKey}`, { ...current, status: 'pending' }, { shouldDirty: true })
+    setDocPanels((prev) => {
+      const panel = prev[documentKey]
+      if (!panel) return prev
+      return { ...prev, [documentKey]: { ...panel, open: true, verified: false } }
+    })
+  }
+
+  function renderDocumentCheck(documentKey) {
+    const panel = docPanels[documentKey]
+    if (!panel) return null
+    if (panel.verified && !panel.open) {
+      return (
+        <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-brand/20 bg-brand-soft px-3 py-2 text-sm">
+          <span className="font-medium text-brand-dark">הפרטים אושרו</span>
+          <button type="button" onClick={() => reopenDocument(documentKey)} className="font-semibold text-brand-dark underline decoration-brand/30">
+            עריכת הפרטים
+          </button>
+        </div>
+      )
+    }
+    if (!panel.open) return null
+    return (
+      <DocumentVerificationPanel
+        documentKey={documentKey}
+        title={panel.title}
+        file={panel.file}
+        rows={panel.rows}
+        values={panel.values}
+        loading={panel.loading}
+        notice={panel.notice}
+        onValue={(fieldKey, value) => updateDocumentValue(documentKey, fieldKey, value)}
+        onApprove={() => approveDocument(documentKey)}
+      />
+    )
+  }
+
+  useEffect(() => {
+    if (submissionsRef.current.length) return
+    const derived = deriveSubmissions(initialBlob, {
+      fillStatus: applicantStatus,
+      hasTranslation: translationReady,
+    })
+    if (!derived.length) return
+    submissionsRef.current = derived
+    setSubmissions(derived)
+    setReturnMode((mode) => (mode === 'edit' ? 'choose' : mode))
+  }, [initialBlob, applicantStatus, translationReady])
+
+  useEffect(() => {
+    if (!formReadyTick || !submissionsRef.current.length) return
+    const current = submissionsRef.current
+    const last = current[current.length - 1]
+    if (last?.snapshot) {
+      if (!submissionBaselineRef.current) submissionBaselineRef.current = last.snapshot
+      return
+    }
+    if (submissionBaselineRef.current) return
+    const { data } = serializeFormValuesForJson(getValues())
+    const snapshot = comparableSnapshot(data)
+    submissionBaselineRef.current = snapshot
+    const next = current.map((row, index) => (
+      index === current.length - 1 ? { ...row, snapshot } : row
+    ))
+    submissionsRef.current = next
+    setSubmissions(next)
+    setBaselineVersion((version) => version + 1)
+  }, [formReadyTick, submissions, getValues])
 
   /** Fields that failed the "translate" pre-flight validation (Set of field names). */
   const [errorsRevealed, setErrorsRevealed] = useState(false)
@@ -2314,6 +2468,7 @@ export default function DS160IsraelForm({
         hydratingRef.current = false
         syncPendingSubmit()
         setI94InputsSettled(true)
+        setFormReadyTick((tick) => tick + 1)
       }, 750)
       return () => window.clearTimeout(emptyTimer)
     }
@@ -2406,6 +2561,7 @@ export default function DS160IsraelForm({
       hydratingRef.current = false
       syncPendingSubmit()
       setI94InputsSettled(true)
+      setFormReadyTick((tick) => tick + 1)
     }, 750)
     return () => window.clearTimeout(loadTimer)
   }, [initialBlobKey, initialBlob, reset])
@@ -2499,6 +2655,7 @@ export default function DS160IsraelForm({
       fileMeta,
       s3Documents,
       ...(translation ? { translation } : {}),
+      ...(submissionsRef.current.length ? { submissions: submissionsRef.current } : {}),
       ...(executionRef.current ? { execution: executionRef.current } : {}),
     }
   }
@@ -2656,11 +2813,12 @@ export default function DS160IsraelForm({
 
   async function runPassportOcrFromFile(file) {
     setPassportOcr({ status: 'loading', message: '' })
+    beginDocumentCheck('passport', 'דרכון ישראלי', file)
     try {
       const { first, second, passErrors } = await runTwoPassOcr(extractPassportFieldsFromFile, file)
-      resolveTwoPassOcr({
+      openDocumentCheck({
         documentKey: 'passport',
-        title: 'דרכון',
+        title: 'דרכון ישראלי',
         file,
         first,
         second,
@@ -2699,17 +2857,19 @@ export default function DS160IsraelForm({
         setStatus: (message) => setPassportOcr({ status: 'idle', message }),
       })
     } catch (e) {
+      failDocumentCheck('passport')
       setPassportOcr({ status: 'error', message: e?.message || 'שגיאה בזיהוי דרכון' })
     }
   }
 
   async function runForeignPassportOcrFromFile(file, index) {
     setForeignPassportOcr(prev => ({ ...prev, [index]: { status: 'loading', message: '' } }))
+    beginDocumentCheck(`foreignPassport_${index}`, `דרכון זר ${index + 1}`, file)
     try {
       const { first, second, passErrors } = await runTwoPassOcr(extractForeignPassportNumber, file)
-      resolveTwoPassOcr({
+      openDocumentCheck({
         documentKey: `foreignPassport_${index}`,
-        title: `דרכון זר ${index + 1}`,
+        title: 'דרכון זר',
         file,
         first,
         second,
@@ -2726,15 +2886,17 @@ export default function DS160IsraelForm({
         })),
       })
     } catch (e) {
+      failDocumentCheck(`foreignPassport_${index}`)
       setForeignPassportOcr(prev => ({ ...prev, [index]: { status: 'error', message: e?.message || 'שגיאה בזיהוי דרכון' } }))
     }
   }
 
   async function runSocialSecurityOcrFromFile(file) {
     setSocialSecurityOcr({ status: 'loading', message: '' })
+    beginDocumentCheck('socialSecurity', 'כרטיס Social Security', file)
     try {
       const { first, second, passErrors } = await runTwoPassOcr(extractSocialSecurityNumberFromFile, file)
-      resolveTwoPassOcr({
+      openDocumentCheck({
         documentKey: 'socialSecurity',
         title: 'כרטיס Social Security',
         file,
@@ -2750,15 +2912,17 @@ export default function DS160IsraelForm({
         setStatus: (message) => setSocialSecurityOcr({ status: 'idle', message }),
       })
     } catch (e) {
-      setSocialSecurityOcr({ status: 'error', message: e?.message || 'שגיאה בזיהוי כרטיס סושיאל' })
+      failDocumentCheck('socialSecurity')
+      setSocialSecurityOcr({ status: 'error', message: e?.message || 'שגיאה בזיהוי כרטיס Social Security' })
     }
   }
 
   async function runUsLicenseOcrFromFile(file) {
     setUsLicenseOcr({ status: 'loading', message: '' })
+    beginDocumentCheck('usLicense', 'רישיון נהיגה אמריקאי', file)
     try {
       const { first, second, passErrors } = await runTwoPassOcr(extractUsLicenseFieldsFromFile, file)
-      resolveTwoPassOcr({
+      openDocumentCheck({
         documentKey: 'usLicense',
         title: 'רישיון נהיגה אמריקאי',
         file,
@@ -2768,24 +2932,33 @@ export default function DS160IsraelForm({
         fields: US_LICENSE_OCR_FIELDS,
         apply: (result) => {
           const lines = []
-          if (result.licenseNumber) lines.push(`License number: ${result.licenseNumber}`)
-          if (result.issuingState) lines.push(`Issuing state: ${result.issuingState}`)
+          if (result.licenseNumber) {
+            lines.push(`License number: ${result.licenseNumber}`)
+            setValue('usDriversLicenses.0.number', result.licenseNumber, { shouldDirty: true })
+            setValue('usDriversLicenses.0.numberDoNotKnow', false, { shouldDirty: true })
+          }
+          if (result.issuingState) {
+            lines.push(`Issuing state: ${result.issuingState}`)
+            setValue('usDriversLicenses.0.state', result.issuingState, { shouldDirty: true })
+          }
           if (lines.length) setValue('driversLicenseDetails', lines.join('\n'), { shouldDirty: true })
         },
         setStatus: (message) => setUsLicenseOcr({ status: 'idle', message }),
       })
     } catch (e) {
+      failDocumentCheck('usLicense')
       setUsLicenseOcr({ status: 'error', message: e?.message || 'שגיאה בזיהוי רישיון נהיגה' })
     }
   }
 
   async function runPreviousVisaOcrFromFile(file) {
     setPreviousVisaOcr({ status: 'loading', message: '' })
+    beginDocumentCheck('previousUsVisa', 'ויזה אמריקאית', file)
     try {
       const { first, second, passErrors } = await runTwoPassOcr(extractUsVisaDatesFromFile, file)
-      resolveTwoPassOcr({
+      openDocumentCheck({
         documentKey: 'previousUsVisa',
-        title: 'ויזה אמריקאית קודמת',
+        title: 'ויזה אמריקאית',
         file,
         first,
         second,
@@ -2801,6 +2974,7 @@ export default function DS160IsraelForm({
         setStatus: (message) => setPreviousVisaOcr({ status: 'idle', message }),
       })
     } catch (e) {
+      failDocumentCheck('previousUsVisa')
       setPreviousVisaOcr({ status: 'error', message: e?.message || 'שגיאה בזיהוי ויזה' })
     }
   }
@@ -4011,7 +4185,7 @@ export default function DS160IsraelForm({
   async function handleSubmitForAutofill() {
     if (!isStageEnabled(flowStagesRef.current, 'translation')) {
       setTranslateUi((state) => ({ ...state, loading: false, error: 'השלב כבוי כרגע.' }))
-      return
+      return false
     }
     try {
       await currentTranslateMode()
@@ -4021,7 +4195,7 @@ export default function DS160IsraelForm({
         loading: false,
         error: e?.message || 'לא ניתן לדעת את מצב התרגום',
       }))
-      return
+      return false
     }
     if (translatorRewritesIntake(intakeTranslateModeRef.current)) ensureCityOnlyHotelStreet()
     const missing = validateForTranslation(getValues())
@@ -4034,12 +4208,76 @@ export default function DS160IsraelForm({
       }, 50)
       return false
     }
+    if (pendingDocumentCount(getValues('ocrReviews')) > 0) {
+      setTranslateUi((state) => ({
+        ...state,
+        loading: false,
+        error: 'יש לאשר את פרטי המסמכים לפני השליחה.',
+      }))
+      const key = firstPendingDocumentKey(getValues('ocrReviews'))
+      window.setTimeout(() => {
+        document.getElementById(`document-check-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }, 50)
+      return false
+    }
     if (unconfirmedLogicalWarnings(getValues()).length) {
       scrollToLogicalWarnings()
       return false
     }
+    const staged = stageSubmission()
     const started = await handleTranslateToEnglish({ withSave: true, fresh: true })
-    return started !== false
+    if (started) {
+      staged.commit()
+      return true
+    }
+    staged.rollback()
+    try {
+      const body = buildN8nBody('draft', getValues(), s3DocumentsRef.current)
+      if (guestMode) {
+        await fetch('/api/guest-form?action=save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: guestToken, payload: body }),
+        })
+      } else {
+        const blobResult = await saveFormBlobPayload(body, loadedBlobKeyRef.current ?? undefined)
+        if (blobResult?.pathname && typeof blobResult.pathname === 'string') {
+          loadedBlobKeyRef.current = blobResult.pathname
+        }
+      }
+    } catch {
+      /* keep the translation error; the round stays only in this session if the undo save fails */
+    }
+    return false
+  }
+
+  function submissionKind() {
+    if (returnMode === 'refusal') return 'after_refusal'
+    if (returnMode === 'correction') return 'correction'
+    return 'initial'
+  }
+
+  function stageSubmission() {
+    const previous = submissionsRef.current
+    const previousBaseline = submissionBaselineRef.current
+    const { data } = serializeFormValuesForJson(getValues())
+    const snapshot = comparableSnapshot(data)
+    const next = recordSubmission(previous, { kind: submissionKind(), snapshot })
+    submissionsRef.current = next
+    setSubmissions(next)
+    return {
+      rollback() {
+        submissionsRef.current = previous
+        submissionBaselineRef.current = previousBaseline
+        setSubmissions(previous)
+      },
+      commit() {
+        submissionBaselineRef.current = snapshot
+        setBaselineVersion((version) => version + 1)
+        setPostSubmitKind(next[next.length - 1].kind)
+        setReturnMode('choose')
+      },
+    }
   }
 
   const packedAddressGroups = {
@@ -4318,11 +4556,11 @@ export default function DS160IsraelForm({
       ensureCityOnlyHotelStreet()
       repairPackedUsAddresses()
     }
-    if (ocrReview) {
+    if (pendingDocumentCount(getValues('ocrReviews')) > 0) {
       setTranslateUi((state) => ({
         ...state,
         loading: false,
-        error: 'יש להשלים את בדיקת ה-OCR לפני התרגום.',
+        error: 'יש לאשר את פרטי המסמכים לפני השליחה.',
       }))
       return false
     }
@@ -4431,7 +4669,7 @@ export default function DS160IsraelForm({
           console.warn('[translation blob] save failed', e)
         }
       }
-      return
+      return true
     }
     setTranslateUi((s) => ({ ...s, loading: true, error: '', reused: false }))
     const formKey = formUUIDRef.current || storageFormId
@@ -4457,7 +4695,7 @@ export default function DS160IsraelForm({
             phase: '',
             error: e?.message || 'שגיאת תרגום',
           }))
-          return
+          return false
         }
         if (pdfBase64) {
           try {
@@ -4514,7 +4752,7 @@ export default function DS160IsraelForm({
           detail: '',
           reused: false,
         })
-        return
+        return true
       }
       setTranslateUi((s) => ({
         ...s,
@@ -4524,6 +4762,7 @@ export default function DS160IsraelForm({
         jobId: started.jobId || '',
       }))
       startTranslatePoll(formKey)
+      return true
     } catch (e) {
       stopTranslatePoll()
       setTranslateUi((s) => ({
@@ -4534,6 +4773,7 @@ export default function DS160IsraelForm({
         error: e?.message || 'שגיאת תרגום',
         detail: e?.detail || e?.message || '',
       }))
+      return false
     }
   }
 
@@ -4924,7 +5164,6 @@ export default function DS160IsraelForm({
   const sectionStatusById = Object.fromEntries(
     sectionNav.map((section) => [section.id, sectionCompletion(section.id, completeness.missingFields, allFormValues)]),
   )
-  const [guestSent, setGuestSent] = useState(false)
   const formBarRef = useRef(null)
   const sectionNavRef = useRef(null)
   const [activeSectionId, setActiveSectionId] = useState(sectionNav[0]?.id || 'section-personal')
@@ -5023,11 +5262,29 @@ export default function DS160IsraelForm({
   const warningsConfirmed = logicalWarningsConfirmed(allFormValues, logicalWarnings)
   const warningsBlockSubmit = logicalWarnings.length > 0 && !warningsConfirmed && guestCanSubmit
   const reviewMissingFields = missingFieldsInReviewText(translateUi.text)
-  const guestMissingCount = completeness.missingFields.length
   const guestSectionsDone = sectionNav.filter((section) => sectionStatusById[section.id] === 'complete').length
   const guestSectionTotal = sectionNav.length
   const guestProgressPct = guestSectionTotal ? Math.round((guestSectionsDone / guestSectionTotal) * 100) : 0
   const displayTitle = guestMode ? (applicantName === 'בקשה חדשה' ? 'השאלון שלי' : applicantName) : applicantName
+  const unverifiedDocuments = pendingDocumentCount(allFormValues.ocrReviews)
+  const readiness = readinessCopy({
+    missing: completeness.missingFields.length,
+    unverified: unverifiedDocuments,
+  })
+  const submitBusy = asyncFlow.phase === 'working' || translateUi.loading || translateUi.phase === 'running'
+  const submitLabel = primarySubmitLabel({ guest: guestMode, mode: returnMode, busy: submitBusy })
+  const changedPathList = useMemo(() => {
+    if ((returnMode !== 'correction' && returnMode !== 'refusal') || baselineVersion < 0) return []
+    if (!submissionBaselineRef.current) return []
+    const { data } = serializeFormValuesForJson(allFormValues)
+    return changedFieldPaths(submissionBaselineRef.current, comparableSnapshot(data))
+  }, [returnMode, allFormValues, baselineVersion])
+  const changedLookup = useMemo(() => {
+    const paths = new Set(changedPathList)
+    return (name) => paths.has(name)
+  }, [changedPathList])
+  const saveDisabled = submitBusy || (!guestMode && (!String(w.firstName || '').trim() || !String(w.lastName || '').trim()))
+  const journeyStep = clientJourneyStep(submissions)
   function revealMissingFields() {
     const first = completeness.missingFields[0]?.field
     if (!first) return
@@ -5048,23 +5305,65 @@ export default function DS160IsraelForm({
       window.setTimeout(() => {
         scrollWithinForm(document.getElementById(`field-${firstField}`), 'center')
       }, 50)
-      return
+      return false
+    }
+    if (pendingDocumentCount(getValues('ocrReviews')) > 0) {
+      setAsyncFlow({
+        phase: 'error',
+        message: 'יש לאשר את פרטי המסמכים לפני השליחה.',
+      })
+      const key = firstPendingDocumentKey(getValues('ocrReviews'))
+      window.setTimeout(() => {
+        document.getElementById(`document-check-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }, 50)
+      return false
     }
     if (unconfirmedLogicalWarnings(getValues()).length) {
       scrollToLogicalWarnings()
       return false
     }
+    const staged = stageSubmission()
     const previousExecution = executionRef.current
     recordExecution()
     const ok = await onSaveDraft()
     if (!ok) {
+      staged.rollback()
       executionRef.current = previousExecution
       setSubmittedAt(previousExecution?.submittedAt ? new Date(previousExecution.submittedAt) : null)
       syncPendingSubmit()
       return false
     }
-    setGuestSent(true)
+    staged.commit()
     return true
+  }
+
+  function enterCorrectionMode() {
+    setPostSubmitKind('')
+    if (!submissionBaselineRef.current) {
+      const last = submissions[submissions.length - 1]
+      const { data } = serializeFormValuesForJson(getValues())
+      submissionBaselineRef.current = last?.snapshot || comparableSnapshot(data)
+    }
+    setReturnMode('correction')
+    setBaselineVersion((version) => version + 1)
+  }
+
+  function enterRefusalMode() {
+    setPostSubmitKind('')
+    if (!submissionBaselineRef.current) {
+      const last = submissions[submissions.length - 1]
+      const { data } = serializeFormValuesForJson(getValues())
+      submissionBaselineRef.current = last?.snapshot || comparableSnapshot(data)
+    }
+    setValue('refusedOrDeniedUS', 'yes', { shouldDirty: true })
+    setReturnMode('refusal')
+    setBaselineVersion((version) => version + 1)
+    window.setTimeout(() => {
+      scrollWithinForm(
+        document.getElementById('field-refusedOrDeniedExplanation') || document.getElementById('field-refusedOrDeniedUS'),
+        'center',
+      )
+    }, 180)
   }
 
   function finishLeave(allowed) {
@@ -5092,7 +5391,8 @@ export default function DS160IsraelForm({
 
   return (
     <GuestModeContext.Provider value={guestMode}>
-    <div dir="rtl" className="bg-paper font-sans text-right">
+    <ChangedFieldsContext.Provider value={changedLookup}>
+    <div dir="rtl" className="bg-paper pb-40 font-sans text-right">
       <ErrorNotice message={activeFailure?.message || ''} onClose={() => activeFailure?.dismiss()} />
       <LoadingOverlay
         message={
@@ -5102,11 +5402,6 @@ export default function DS160IsraelForm({
           null
         }
       />
-      <OcrReviewDialog
-        review={ocrReview}
-        onApprove={approveOcrReview}
-        onDiscard={discardOcrReview}
-      />
       <div ref={formBarRef} data-form-sticky className="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">
         <div dir="rtl" className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-6">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -5115,15 +5410,6 @@ export default function DS160IsraelForm({
               <span className="max-w-[14rem] truncate rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-900">
                 מקושר אל {parentLinkName || 'טופס אחר'}
               </span>
-            )}
-            {completeness.missingFields.length > 0 && (
-              <button
-                type="button"
-                onClick={revealMissingFields}
-                className="rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100"
-              >
-                {completeness.missingFields.length} שדות חסרים · הצג
-              </button>
             )}
             {statusLabel ? (
               <span className="self-center text-xs text-slate-500" role="status">{statusLabel}</span>
@@ -5147,27 +5433,6 @@ export default function DS160IsraelForm({
             >
               {guestMode ? 'שמירה' : 'שמור טיוטה'}
             </button>
-            {guestMode ? (
-              <button
-                type="button"
-                onClick={() => { void submitGuestForm() }}
-                disabled={asyncFlow.phase === 'working' || !guestCanSubmit || warningsBlockSubmit}
-                className="rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold leading-none text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                שליחה
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => handleSubmitForAutofill()}
-                  disabled={asyncFlow.phase === 'working' || translateUi.loading || translateUi.phase === 'running' || warningsBlockSubmit}
-                  className="rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold leading-none text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {translateUi.loading || translateUi.phase === 'running' ? 'מתרגם…' : 'המשך לתרגום'}
-                </button>
-              </>
-            )}
             {!guestMode && onExitToHome && !exitInShell && (
               <button
                 type="button"
@@ -5229,14 +5494,16 @@ export default function DS160IsraelForm({
             {pendingSubmit ? (
               <>
                 <p className="text-sm text-amber-950">השינויים נשמרו ועדיין לא נשלחו לביצוע</p>
-                <button
-                  type="button"
-                  onClick={() => { void (guestMode ? submitGuestForm() : handleSubmitForAutofill()) }}
-                  disabled={savePhase === 'saving' || asyncFlow.phase === 'working' || translateUi.loading || translateUi.phase === 'running'}
-                  className="rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  שלח לביצוע עכשיו
-                </button>
+                {returnMode !== 'choose' && (
+                  <button
+                    type="button"
+                    onClick={() => { void (guestMode ? submitGuestForm() : handleSubmitForAutofill()) }}
+                    disabled={savePhase === 'saving' || asyncFlow.phase === 'working' || translateUi.loading || translateUi.phase === 'running' || warningsBlockSubmit}
+                    className="rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    שלח לביצוע עכשיו
+                  </button>
+                )}
               </>
             ) : (
               <p className="text-sm font-semibold text-emerald-900">{statusLabel}</p>
@@ -5269,14 +5536,14 @@ export default function DS160IsraelForm({
               </div>
             </div>
           )}
+          {guestMode && submissions.length === 0 && (
+            <div className="overflow-x-auto rounded-2xl border border-line bg-white p-3">
+              <ClientJourney step={1} compact />
+            </div>
+          )}
           {guestMode && (
             <p className="hidden text-sm leading-6 text-slate-600 lg:block">
-              מלאו את השאלון בעברית. אפשר להעלות צילום של הדרכון ושל שאר המסמכים, והמערכת תנסה למלא מהם את הפרטים. הפרטים נשמרים אוטומטית. שליחה לביצוע נפתחת רק כשלא חסרים שדות חובה.
-            </p>
-          )}
-          {guestMode && guestSent && (
-            <p className="rounded-xl border border-brand/20 bg-brand-soft px-3 py-2 text-sm text-brand-dark">
-              השאלון התקבל, נציג יבדוק ויחזור אליכם. אפשר עדיין לעדכן ולשמור.
+              מלאו את השאלון בעברית. העלו צילום של הדרכון ושל שאר המסמכים, ואשרו את הפרטים שזוהו. הפרטים נשמרים אוטומטית. השליחה נפתחת כששדות החובה מלאים והמסמכים אושרו.
             </p>
           )}
           <div data-section-chips className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:hidden">
@@ -5303,6 +5570,23 @@ export default function DS160IsraelForm({
           </div>
         </div>
 
+      {(postSubmitKind || submissions.length > 0) && (
+        <div className="mx-auto mt-3 w-full max-w-4xl space-y-3 px-4 md:px-6">
+          {postSubmitKind && <PostSubmitCard kind={postSubmitKind} />}
+          {submissions.length > 0 && (
+            <ReturningClientCard
+              submissions={submissions}
+              mode={returnMode}
+              changedPaths={changedPathList}
+              downloadingField={downloadingPdfField}
+              onCorrect={enterCorrectionMode}
+              onRefusal={enterRefusalMode}
+              onDownload={(doc) => { void handleDownloadSubmittedPdf(doc) }}
+            />
+          )}
+        </div>
+      )}
+
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_11rem] lg:items-start lg:gap-3 lg:px-3">
       <div className="mx-auto mt-4 w-full min-w-0 max-w-4xl rounded-2xl border border-line bg-white shadow-sm">
         <form
@@ -5310,7 +5594,7 @@ export default function DS160IsraelForm({
             event.preventDefault()
           }}
           onBlur={rememberTouchedField}
-          className="jvisa-form space-y-10 p-4 pb-28 sm:p-8 sm:pb-24"
+          className="jvisa-form space-y-10 p-4 pb-8 sm:p-8"
         >
 
           <section id="section-personal" className="space-y-4">
@@ -5346,6 +5630,7 @@ export default function DS160IsraelForm({
                       void uploadDocumentImmediately('passportScan', f)
                     }}
                   />
+                  {renderDocumentCheck('passport')}
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -5566,6 +5851,7 @@ export default function DS160IsraelForm({
                                 accept="image/*,application/pdf"
                                 onFilePicked={(f) => void runForeignPassportOcrFromFile(f, i)}
                               />
+                              {renderDocumentCheck(`foreignPassport_${i}`)}
                               {foreignPassportOcr[i]?.status === 'loading' && (
                                 <p className="text-sm text-brand mt-1">מזהה מספר דרכון מהצילום…</p>
                               )}
@@ -5615,8 +5901,24 @@ export default function DS160IsraelForm({
                 <div className="col-span-full space-y-2">
                   <FormRadioGroup register={register} getFieldError={getFieldError} label="האם יש לכם מספר ביטוח לאומי אמריקאי?" name="hasSocialSecurityNumber" options={[{ label: 'לא', value: 'no' }, { label: 'כן', value: 'yes' }]} />
                   {w.hasSocialSecurityNumber === 'yes' && (
-                    <div className="pr-3 border-r-2 border-brand/20">
-                      <FormInput register={register} getFieldError={getFieldError} label="מספר SSN" name="socialSecurityNumber" hint="לדוגמה: 123-45-6789" />
+                    <div className="space-y-3 border-r-2 border-brand/20 pr-3">
+                      <DocumentFileSlot
+                        label="צילום כרטיס Social Security"
+                        name="socialSecurityScan"
+                        register={register}
+                        setValue={setValue}
+                        getFieldError={getFieldError}
+                        watchedValue={socialSecurityScanWatch}
+                        accept="image/*,application/pdf"
+                        onFilePicked={(f) => {
+                          void runSocialSecurityOcrFromFile(f)
+                          void uploadDocumentImmediately('socialSecurityScan', f)
+                        }}
+                      />
+                      {socialSecurityOcr.status === 'loading' && <p className="text-sm text-brand">מזהים את המספר מהכרטיס…</p>}
+                      {socialSecurityOcr.status === 'error' && <p className="text-sm text-red-600">{socialSecurityOcr.message}</p>}
+                      {renderDocumentCheck('socialSecurity')}
+                      <FormInput register={register} getFieldError={getFieldError} label="מספר Social Security" name="socialSecurityNumber" hint="לדוגמה: 123-45-6789" />
                     </div>
                   )}
                 </div>
@@ -6424,7 +6726,7 @@ export default function DS160IsraelForm({
                     <div className="flex-1 min-w-0 space-y-4 rounded-lg border-r-4 border-brand bg-paper p-4">
                       <div className="space-y-2 rounded-lg border border-line bg-white p-3">
                         <p className="text-xs text-slate-600">
-                          העלאת צילום — זיהוי OCR אוטומטי: מספר רישיון ומדינת/מחוז ארה״ב (State, באנגלית).
+                          העלו צילום של הרישיון. נזהה את המספר ואת המדינה, ותתבקשו לאשר את הפרטים.
                         </p>
                         {usLicenseOcr.status === 'loading' && <p className="text-sm text-brand">מזהה פרטי רישיון מהקובץ…</p>}
                         {usLicenseOcr.status === 'idle' && usLicenseOcr.message && <p className="text-sm text-green-700">{usLicenseOcr.message}</p>}
@@ -6441,6 +6743,7 @@ export default function DS160IsraelForm({
                             void uploadDocumentImmediately('americanLicenseScan', f)
                           }}
                         />
+                        {renderDocumentCheck('usLicense')}
                       </div>
                       <div className="space-y-3">
                         {usDriversLicenseFields.map((field, index) => (
@@ -6509,7 +6812,7 @@ export default function DS160IsraelForm({
                     <div className="flex-1 min-w-0 space-y-4 rounded-lg border-r-4 border-brand bg-paper p-4">
                       <div className="space-y-2 rounded-lg border border-line bg-white p-3">
                         <p className="text-xs text-slate-600">
-                          העלאת צילום ויזה — זיהוי OCR אוטומטי: תאריך הנפקה ותאריך תפוגה (YYYY-MM-DD כשאפשר), בלי ניחוש.
+                          העלו צילום של הוויזה. נזהה את מספר הוויזה ואת תאריך ההנפקה, ותתבקשו לאשר את הפרטים.
                         </p>
                         {previousVisaOcr.status === 'loading' && <p className="text-sm text-brand">מזהה תאריכים מהקובץ…</p>}
                         {previousVisaOcr.status === 'idle' && previousVisaOcr.message && <p className="text-sm text-green-700">{previousVisaOcr.message}</p>}
@@ -6526,6 +6829,7 @@ export default function DS160IsraelForm({
                             void uploadDocumentImmediately('existingVisaScan', f)
                           }}
                         />
+                        {renderDocumentCheck('previousUsVisa')}
                       </div>
                       <div>
                         <FormInput
@@ -6578,6 +6882,11 @@ export default function DS160IsraelForm({
                 />
                 {w.refusedOrDeniedUS === 'yes' && (
                   <div className="mt-2 rounded-lg border-r-4 border-red-400 bg-red-50 p-3">
+                    {returnMode === 'refusal' && !String(w.refusedOrDeniedExplanation || '').trim() && (
+                      <p className="mb-2 text-sm font-medium leading-6 text-amber-900">
+                        עדכנו את הסבר הסירוב: מתי, איפה ולמה נדחתה הבקשה.
+                      </p>
+                    )}
                     <FormInput register={register} getFieldError={getFieldError} label="הסבר — מתי, איפה, ומדוע" name="refusedOrDeniedExplanation" type="textarea" />
                   </div>
                 )}
@@ -7982,50 +8291,6 @@ export default function DS160IsraelForm({
             {asyncFlow.phase === 'idle' && asyncFlow.message && (
               <p className="text-sm text-green-700 max-w-xl text-right">{asyncFlow.message}</p>
             )}
-            <div className="flex flex-wrap items-center justify-end gap-3">
-              <button
-                type="button"
-                disabled={
-                  asyncFlow.phase === 'working' ||
-                  translateUi.loading ||
-                  (!guestMode && (!String(w.firstName || '').trim() || !String(w.lastName || '').trim()))
-                }
-                onClick={() => void onSaveDraft()}
-                className="rounded-xl border border-brand px-5 py-2 font-semibold text-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {guestMode ? 'שמירה' : 'שמור טיוטה'}
-              </button>
-              {guestMode ? (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={asyncFlow.phase === 'working' || !guestCanSubmit}
-                    onClick={() => { void submitGuestForm() }}
-                    className="rounded-xl bg-brand px-5 py-2 font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    שליחה
-                  </button>
-                  {guestMissingCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={revealMissingFields}
-                      className="text-sm font-semibold text-amber-800 underline decoration-amber-300"
-                    >
-                      נשארו {guestMissingCount} שדות למילוי
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={asyncFlow.phase === 'working' || translateUi.loading || translateUi.phase === 'running'}
-                  onClick={() => handleSubmitForAutofill()}
-                  className="rounded-xl bg-brand px-5 py-2 font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {translateUi.loading || translateUi.phase === 'running' ? 'מתרגם…' : 'המשך לתרגום'}
-                </button>
-              )}
-            </div>
           </div>
         </form>
       </div>
@@ -8255,7 +8520,32 @@ export default function DS160IsraelForm({
           </div>
         </div>
       )}
+      <SubmitActionBar
+        mode={returnMode === 'choose' ? 'choose' : returnMode}
+        saveLabel={guestMode ? 'שמירה' : 'שמור טיוטה'}
+        saveDisabled={saveDisabled}
+        onSave={() => { void onSaveDraft() }}
+        primaryLabel={submitLabel}
+        primaryDisabled={submitBusy || warningsBlockSubmit || unverifiedDocuments > 0 || (guestMode && !guestCanSubmit)}
+        onPrimary={() => { if (guestMode) void submitGuestForm(); else void handleSubmitForAutofill() }}
+        readiness={readiness}
+        onReadiness={() => {
+          if (warningsBlockSubmit) {
+            scrollToLogicalWarnings()
+            return
+          }
+          if (unverifiedDocuments > 0) {
+            const key = firstPendingDocumentKey(allFormValues.ocrReviews)
+            document.getElementById(`document-check-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+            return
+          }
+          revealMissingFields()
+        }}
+        journeyStep={journeyStep}
+        showReassurance={returnMode !== 'choose'}
+      />
     </div>
+    </ChangedFieldsContext.Provider>
     </GuestModeContext.Provider>
   )
 }
