@@ -36,6 +36,7 @@ function parseFillRoute(path) {
 export default function App() {
   const { stages: flowStages } = useFlowConfig()
   const [screen, setScreen] = useState('loading')
+  const [guestToken, setGuestToken] = useState('')
   const [formMountKey, setFormMountKey] = useState(0)
   const [loadedBlob, setLoadedBlob] = useState(null)
   const [loadedBlobKey, setLoadedBlobKey] = useState(null)
@@ -48,6 +49,7 @@ export default function App() {
   const didInitRef = useRef(false)
   const unsavedCheckRef = useRef(() => false)
   const saveFormRef = useRef(async () => true)
+  const leaveGuardRef = useRef(async () => true)
 
   const bindUnsavedCheck = useCallback((fn) => {
     unsavedCheckRef.current = typeof fn === 'function' ? fn : () => false
@@ -57,11 +59,20 @@ export default function App() {
     saveFormRef.current = typeof fn === 'function' ? fn : async () => true
   }, [])
 
-  const saveBeforeLeave = useCallback(async (options) => {
+  const bindLeaveGuard = useCallback((fn) => {
+    leaveGuardRef.current = typeof fn === 'function' ? fn : async () => true
+  }, [])
+
+  const confirmLeave = useCallback(async (options) => {
     if (!formOpen) return true
     try {
-      const ok = await saveFormRef.current(options)
-      return ok !== false
+      const saved = await saveFormRef.current({ quiet: true, ...options })
+      if (saved === false) return false
+    } catch {
+      return false
+    }
+    try {
+      return (await leaveGuardRef.current()) !== false
     } catch {
       return false
     }
@@ -138,11 +149,16 @@ export default function App() {
     window.history.replaceState({}, '', '/')
   }, [])
 
-  const handleLogout = useCallback(() => {
+  const handleLogout = useCallback(async () => {
+    if (formOpen) {
+      const ok = await confirmLeave()
+      if (!ok) return
+    }
     clearToken()
     window.history.replaceState({}, '', '/login')
     setScreen('login')
-  }, [])
+    setFormOpen(false)
+  }, [formOpen, confirmLeave])
 
   const openNewForm = useCallback((parentId, parentName) => {
     setSeedParentId(String(parentId || '').trim())
@@ -152,10 +168,10 @@ export default function App() {
   }, [applyLoadedForm])
 
   const openLinkedForm = useCallback(async (parentId, parentName) => {
-    const ok = await saveBeforeLeave({ force: true })
+    const ok = await confirmLeave({ force: true })
     if (!ok) return
     openNewForm(parentId, parentName)
-  }, [saveBeforeLeave, openNewForm])
+  }, [confirmLeave, openNewForm])
 
   const openFormFromBlob = useCallback((pathname, payload) => {
     setSeedParentId('')
@@ -172,7 +188,7 @@ export default function App() {
 
   const openFamilyMember = useCallback(async (pathname) => {
     if (!pathname || pathname === loadedBlobKey) return
-    const ok = await saveBeforeLeave()
+    const ok = await confirmLeave()
     if (!ok) return
     try {
       const { payload } = await fetchFormBlobPayload(pathname)
@@ -180,10 +196,10 @@ export default function App() {
     } catch (e) {
       setPortalError(e?.message || 'טעינת הטופס נכשלה')
     }
-  }, [loadedBlobKey, saveBeforeLeave, openFormFromBlob])
+  }, [loadedBlobKey, confirmLeave, openFormFromBlob])
 
   const clearSelectedForm = useCallback(async () => {
-    const ok = await saveBeforeLeave()
+    const ok = await confirmLeave()
     if (!ok) return
     setFormOpen(false)
     setLoadedBlob(null)
@@ -191,7 +207,16 @@ export default function App() {
     setFormUUID(null)
     unsavedCheckRef.current = () => false
     window.history.pushState({}, '', '/')
-  }, [saveBeforeLeave])
+  }, [confirmLeave])
+
+  const confirmLeaveRef = useRef(confirmLeave)
+  confirmLeaveRef.current = confirmLeave
+  const formOpenRef = useRef(formOpen)
+  formOpenRef.current = formOpen
+  const formPathRef = useRef('')
+  useEffect(() => {
+    if (formUUID) formPathRef.current = `/forms/${formUUID}`
+  }, [formUUID])
 
   // Handle browser back/forward
   useEffect(() => {
@@ -218,6 +243,20 @@ export default function App() {
 
       setScreen('portal')
       const formId = parseFormRoute(path)
+      if (formOpenRef.current && !formId) {
+        const formUrl = formPathRef.current
+        if (formUrl) window.history.pushState({}, '', formUrl)
+        void confirmLeaveRef.current().then((ok) => {
+          if (!ok) return
+          setFormOpen(false)
+          setLoadedBlob(null)
+          setLoadedBlobKey(null)
+          setFormUUID(null)
+          unsavedCheckRef.current = () => false
+          window.history.pushState({}, '', path || '/')
+        })
+        return
+      }
       if (!formId) {
         setFormOpen(false)
         setLoadedBlob(null)
@@ -302,7 +341,7 @@ export default function App() {
               onNewForm={openNewForm}
               onOpenForm={openFormFromBlob}
               selectedPathname={loadedBlobKey}
-              onSaveBeforeLeave={saveBeforeLeave}
+              onSaveBeforeLeave={confirmLeave}
             />
           </aside>
           <main className={`${formOpen ? 'block' : 'hidden md:block'} min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain`}>
@@ -323,6 +362,7 @@ export default function App() {
                 exitInShell
                 onBindUnsavedCheck={bindUnsavedCheck}
                 onBindSave={bindSaveForm}
+                onBindLeaveGuard={bindLeaveGuard}
                 onOpenFamilyMember={openFamilyMember}
               />
             ) : (

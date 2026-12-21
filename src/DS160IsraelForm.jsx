@@ -10,6 +10,10 @@ import { calculateCompleteness, dateSanityFields, institutionStreetMissing, isCo
 import { detectLogicalWarnings, logicalWarningsConfirmed } from '../lib/ds160LogicalWarnings.js'
 import { missingFieldsInReviewText } from '../lib/ds160ReviewGate.js'
 import {
+  hasUnsubmittedExecution,
+  saveStatusLabel,
+} from '../lib/saveSubmitStatus.js'
+import {
   cityTooLongMessage,
   collectOverlongFieldPaths,
   fieldAtPathTooLong,
@@ -1207,15 +1211,6 @@ function formatFileUpdated(iso) {
   }).format(date)
 }
 
-function SavedAtNote({ label }) {
-  if (!label) return null
-  return (
-    <span className="self-center whitespace-nowrap text-xs text-slate-400">
-      נשמר ב-<span dir="ltr">{label}</span>
-    </span>
-  )
-}
-
 /** Scroll inside the form pane only. Does not move the request list or the window. */
 function scrollWithinForm(el, block) {
   if (!el) return
@@ -1361,6 +1356,15 @@ function translationReviewBlocksProgress(state) {
   return (state?.issues || []).some((issue) => issue?.severity !== 'warning')
 }
 
+const SENT_FILL_STATUSES = new Set([
+  'submitted_for_autofill',
+  'querying_request',
+  'starting_request',
+  'finished_success',
+  'finished_failure',
+  'sent_to_monday',
+])
+
 function i94InputReady(fields) {
   if (!fields || typeof fields !== 'object') return false
   const pad = (n) => String(n ?? '').trim().padStart(2, '0')
@@ -1379,6 +1383,7 @@ export default function DS160IsraelForm({
   exitInShell = false,
   onBindUnsavedCheck = null,
   onBindSave = null,
+  onBindLeaveGuard = null,
   initialParentId = '',
   initialParentName = '',
   onOpenFamilyMember = null,
@@ -1832,7 +1837,26 @@ export default function DS160IsraelForm({
     [formId],
   )
   const [asyncFlow, setAsyncFlow] = useState({ phase: 'idle', message: '' })
-  const [savedAtLabel, setSavedAtLabel] = useState('')
+  const [savedAtDate, setSavedAtDate] = useState(() => (
+    initialBlob?.updatedAt ? new Date(initialBlob.updatedAt) : null
+  ))
+  const [savePhase, setSavePhase] = useState(() => (initialBlob?.updatedAt ? 'saved' : 'idle'))
+  const [submittedAt, setSubmittedAt] = useState(() => (
+    initialBlob?.execution?.submittedAt ? new Date(initialBlob.execution.submittedAt) : null
+  ))
+  const [pendingSubmit, setPendingSubmit] = useState(() => Boolean(
+    initialBlob?.data && !initialBlob?.execution?.submittedAt,
+  ))
+  const saveLockRef = useRef(false)
+  const executionRef = useRef(
+    initialBlob?.execution && typeof initialBlob.execution.snapshot === 'string'
+      ? initialBlob.execution
+      : null,
+  )
+  const baselineRef = useRef(/** @type {string | null} */ (null))
+  const initialHadDataRef = useRef(Boolean(initialBlob?.data))
+  const leaveResolverRef = useRef(/** @type {((allowed: boolean) => void) | null} */ (null))
+  const [leavePromptOpen, setLeavePromptOpen] = useState(false)
   const [intakeTranslateMode, setIntakeTranslateMode] = useState('')
   const intakeTranslateModeRef = useRef('')
   const rewriteIntakeInBrowser = translatorRewritesIntake(intakeTranslateMode)
@@ -1945,6 +1969,17 @@ export default function DS160IsraelForm({
       clearInterval(timer)
     }
   }, [storageFormId, guestMode])
+
+  useEffect(() => {
+    if (guestMode || hydratingRef.current) return
+    if (!SENT_FILL_STATUSES.has(applicantStatus)) return
+    if (executionRef.current?.submittedAt) return
+    if (!baselineRef.current || lastSavedSnapshotRef.current !== baselineRef.current) return
+    const at = applicantStatusAtRef.current || new Date().toISOString()
+    executionRef.current = { submittedAt: at, snapshot: baselineRef.current }
+    setSubmittedAt(new Date(at))
+    setPendingSubmit(false)
+  }, [applicantStatus, guestMode])
 
   const parentIdWatch = watch('parentId')
   const [familyMembers, setFamilyMembers] = useState([])
@@ -2163,7 +2198,36 @@ export default function DS160IsraelForm({
   }
 
   function captureCleanSnapshot() {
-    lastSavedSnapshotRef.current = getSerializableSnapshot()
+    const snapshot = getSerializableSnapshot()
+    lastSavedSnapshotRef.current = snapshot
+    if (!baselineRef.current) {
+      baselineRef.current = snapshot
+      if (executionRef.current?.submittedAt) {
+        executionRef.current = { ...executionRef.current, snapshot }
+      }
+    }
+  }
+
+  function syncPendingSubmit() {
+    const pending = hasUnsubmittedExecution({
+      savedSnapshot: lastSavedSnapshotRef.current,
+      baselineSnapshot: baselineRef.current,
+      submittedSnapshot: executionRef.current?.snapshot || null,
+      hasStoredDraft: initialHadDataRef.current,
+      currentSnapshot: getSerializableSnapshot(),
+    })
+    setPendingSubmit((current) => (current === pending ? current : pending))
+    return pending
+  }
+
+  function recordExecution() {
+    const now = new Date()
+    executionRef.current = {
+      submittedAt: now.toISOString(),
+      snapshot: getSerializableSnapshot(),
+    }
+    setSubmittedAt(now)
+    setPendingSubmit(false)
   }
 
   const hydratingRef = useRef(true)
@@ -2192,6 +2256,31 @@ export default function DS160IsraelForm({
     })
     return () => onBindSave(async () => true)
   }, [onBindSave])
+
+  const askLeaveConfirmationRef = useRef(async () => true)
+  askLeaveConfirmationRef.current = () => {
+    if (hydratingRef.current || !syncPendingSubmit()) return Promise.resolve(true)
+    return new Promise((resolve) => {
+      leaveResolverRef.current = resolve
+      setLeavePromptOpen(true)
+    })
+  }
+
+  useEffect(() => {
+    if (typeof onBindLeaveGuard !== 'function') return undefined
+    onBindLeaveGuard(() => askLeaveConfirmationRef.current())
+    return () => onBindLeaveGuard(async () => true)
+  }, [onBindLeaveGuard])
+
+  useEffect(() => {
+    function onBeforeUnload(event) {
+      if (hydratingRef.current || !syncPendingSubmit()) return
+      event.preventDefault()
+      event.returnValue = 'השינויים נשמרו, אבל עדיין לא נשלחו לביצוע. להמשיך בלי לשלוח?'
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [])
 
   /** Latest uploaded S3 keys per field — sent with translate so server can fetch bytes for GPT + PDF appendix. */
   const s3DocumentsRef = useRef(/** @type {{ field: string, key: string, bucket?: string }[]} */ ([]))
@@ -2223,6 +2312,7 @@ export default function DS160IsraelForm({
       const emptyTimer = window.setTimeout(() => {
         captureCleanSnapshot()
         hydratingRef.current = false
+        syncPendingSubmit()
         setI94InputsSettled(true)
       }, 750)
       return () => window.clearTimeout(emptyTimer)
@@ -2314,6 +2404,7 @@ export default function DS160IsraelForm({
     const loadTimer = window.setTimeout(() => {
       captureCleanSnapshot()
       hydratingRef.current = false
+      syncPendingSubmit()
       setI94InputsSettled(true)
     }, 750)
     return () => window.clearTimeout(loadTimer)
@@ -2408,19 +2499,27 @@ export default function DS160IsraelForm({
       fileMeta,
       s3Documents,
       ...(translation ? { translation } : {}),
+      ...(executionRef.current ? { execution: executionRef.current } : {}),
     }
   }
 
-  const onSaveDraft = async () => {
+  const onSaveDraft = async (options = {}) => {
+    const quiet = options?.quiet === true
     const values = getValues()
     if (!guestMode && (!String(values.firstName || '').trim() || !String(values.lastName || '').trim())) {
-      setAsyncFlow({
-        phase: 'error',
-        message: 'יש למלא שם פרטי ושם משפחה בעברית כדי לשמור טיוטה.',
-      })
-      return false
+      if (!quiet) {
+        setAsyncFlow({
+          phase: 'error',
+          message: 'יש למלא שם פרטי ושם משפחה בעברית כדי לשמור טיוטה.',
+        })
+        return false
+      }
+      return true
     }
-    setAsyncFlow({ phase: 'working', message: '' })
+    if (saveLockRef.current) return false
+    saveLockRef.current = true
+    if (quiet) setSavePhase('saving')
+    else setAsyncFlow({ phase: 'working', message: '' })
     const persistPayload = async (body) => {
       if (!guestMode) return saveFormBlobPayload(body, loadedBlobKeyRef.current ?? undefined)
       const res = await fetch('/api/guest-form?action=save', {
@@ -2447,8 +2546,10 @@ export default function DS160IsraelForm({
       }
       lastSavedSnapshotRef.current = getSerializableSnapshot()
       const savedAt = new Date()
-      setSavedAtLabel(`${String(savedAt.getHours()).padStart(2, '0')}:${String(savedAt.getMinutes()).padStart(2, '0')}`)
-      setAsyncFlow({ phase: 'idle', message: guestMode ? 'הפרטים נשמרו' : 'נשמר בהצלחה' })
+      setSavedAtDate(savedAt)
+      setSavePhase('saved')
+      syncPendingSubmit()
+      if (!quiet) setAsyncFlow({ phase: 'idle', message: guestMode ? 'הפרטים נשמרו' : 'נשמר בהצלחה' })
       window.dispatchEvent(new CustomEvent('ds160-forms-changed'))
       // S3 upload runs after the success message — failures are non-blocking.
       try {
@@ -2483,11 +2584,16 @@ export default function DS160IsraelForm({
       }
       return true
     } catch (e) {
-      setAsyncFlow({
-        phase: 'error',
-        message: e?.message || 'השמירה נכשלה',
-      })
+      setSavePhase('error')
+      if (!quiet) {
+        setAsyncFlow({
+          phase: 'error',
+          message: e?.message || 'השמירה נכשלה',
+        })
+      }
       return false
+    } finally {
+      saveLockRef.current = false
     }
   }
   onSaveDraftRef.current = onSaveDraft
@@ -3712,6 +3818,8 @@ export default function DS160IsraelForm({
     })
     if (translateUi.phase === 'valid') {
       officialFillSentRef.current = true
+      recordExecution()
+      void onSaveDraft({ quiet: true })
       if (isStageAuto(flowStagesRef.current, 'monday')) void requestTranslationMondayUpload(formKey)
     } else if (pdf && isStageAuto(flowStagesRef.current, 'monday')) {
       uploadTranslationToMonday(pdf).catch(() => {})
@@ -3882,6 +3990,8 @@ export default function DS160IsraelForm({
       const saved = await setApplicantStatus(formKey, 'submitted_for_autofill', { restart: true })
       applyApplicantStatus(saved.fillStatus || 'submitted_for_autofill', saved.fillStatusAt)
       officialFillSentRef.current = true
+      recordExecution()
+      void onSaveDraft({ quiet: true })
       void requestTranslationMondayUpload(formKey)
       setAsyncFlow({ phase: 'idle', message: ran ? 'נשלח שוב למילוי אוטומטי.' : 'נשלח למילוי אוטומטי.' })
     } catch (e) {
@@ -3922,13 +4032,14 @@ export default function DS160IsraelForm({
       setTimeout(() => {
         scrollWithinForm(document.getElementById(`field-${firstField}`), 'center')
       }, 50)
-      return
+      return false
     }
     if (unconfirmedLogicalWarnings(getValues()).length) {
       scrollToLogicalWarnings()
-      return
+      return false
     }
-    void handleTranslateToEnglish({ withSave: true, fresh: true })
+    const started = await handleTranslateToEnglish({ withSave: true, fresh: true })
+    return started !== false
   }
 
   const packedAddressGroups = {
@@ -4185,11 +4296,11 @@ export default function DS160IsraelForm({
   async function handleTranslateToEnglish({ withSave = false, force = false, fresh = false } = {}) {
     if (!isStageEnabled(flowStagesRef.current, 'translation')) {
       setTranslateUi((state) => ({ ...state, loading: false, error: 'השלב כבוי כרגע.' }))
-      return
+      return false
     }
     if (force && !isStageRetryable(flowStagesRef.current, 'translation')) {
       setTranslateUi((state) => ({ ...state, loading: false, error: 'אי אפשר להריץ את השלב הזה שוב.' }))
-      return
+      return false
     }
     let mode
     try {
@@ -4200,7 +4311,7 @@ export default function DS160IsraelForm({
         loading: false,
         error: e?.message || 'לא ניתן לדעת את מצב התרגום',
       }))
-      return
+      return false
     }
     const rewriteIntake = translatorRewritesIntake(mode)
     if (rewriteIntake) {
@@ -4213,7 +4324,7 @@ export default function DS160IsraelForm({
         loading: false,
         error: 'יש להשלים את בדיקת ה-OCR לפני התרגום.',
       }))
-      return
+      return false
     }
     const values = getValues()
     if (rewriteIntake) {
@@ -4234,16 +4345,19 @@ export default function DS160IsraelForm({
     if (missing.size > 0) {
       setErrorsRevealed(true)
       setTranslateUi((s) => ({ ...s, loading: false, error: '' }))
-      return
+      return false
     }
     if (unconfirmedLogicalWarnings(getValues()).length) {
       scrollToLogicalWarnings()
       setTranslateUi((state) => ({ ...state, loading: false, error: '' }))
-      return
+      return false
     }
     setErrorsRevealed(false)
+    recordExecution()
     if (withSave) {
       try { await onSaveDraft() } catch { /* non-blocking */ }
+    } else {
+      try { await onSaveDraft({ quiet: true }) } catch { /* the handoff is already recorded */ }
     }
     const valuesForTranslate = getValues()
     const fp = buildTranslationFingerprint(
@@ -4638,6 +4752,23 @@ export default function DS160IsraelForm({
   }, [w.arrestedOrConvicted])
 
   const allFormValues = watch()
+  const watchedSnapshot = useMemo(() => {
+    try {
+      return JSON.stringify(serializeFormValuesForJson(allFormValues).data)
+    } catch {
+      return ''
+    }
+  }, [allFormValues])
+
+  useEffect(() => {
+    if (hydratingRef.current) return undefined
+    const timer = window.setTimeout(() => {
+      if (hydratingRef.current || !hasUnsavedChangesRef.current()) return
+      void onSaveDraftRef.current({ quiet: true })
+    }, 1000)
+    return () => window.clearTimeout(timer)
+  }, [watchedSnapshot])
+
   const translationErrors = useMemo(() => {
     const missing = validateForTranslation(allFormValues)
     const visible = new Set()
@@ -4921,11 +5052,43 @@ export default function DS160IsraelForm({
     }
     if (unconfirmedLogicalWarnings(getValues()).length) {
       scrollToLogicalWarnings()
-      return
+      return false
     }
+    const previousExecution = executionRef.current
+    recordExecution()
     const ok = await onSaveDraft()
-    if (ok) setGuestSent(true)
+    if (!ok) {
+      executionRef.current = previousExecution
+      setSubmittedAt(previousExecution?.submittedAt ? new Date(previousExecution.submittedAt) : null)
+      syncPendingSubmit()
+      return false
+    }
+    setGuestSent(true)
+    return true
   }
+
+  function finishLeave(allowed) {
+    setLeavePromptOpen(false)
+    const resolve = leaveResolverRef.current
+    leaveResolverRef.current = null
+    if (resolve) resolve(allowed)
+  }
+
+  async function submitAndLeave() {
+    try {
+      const ok = guestMode ? await submitGuestForm() : await handleSubmitForAutofill()
+      finishLeave(Boolean(ok))
+    } catch {
+      finishLeave(false)
+    }
+  }
+
+  const statusLabel = saveStatusLabel({
+    phase: savePhase,
+    savedAt: savedAtDate,
+    submittedAt,
+    pendingSubmit,
+  })
 
   return (
     <GuestModeContext.Provider value={guestMode}>
@@ -4962,7 +5125,9 @@ export default function DS160IsraelForm({
                 {completeness.missingFields.length} שדות חסרים · הצג
               </button>
             )}
-            <SavedAtNote label={savedAtLabel} />
+            {statusLabel ? (
+              <span className="self-center text-xs text-slate-500" role="status">{statusLabel}</span>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -5055,6 +5220,29 @@ export default function DS160IsraelForm({
             </label>
           </div>
         )}
+        {(pendingSubmit || (!pendingSubmit && submittedAt)) && (
+          <div
+            className={`flex flex-wrap items-center justify-between gap-3 border-t px-4 py-2 md:px-6 ${
+              pendingSubmit ? 'border-amber-200 bg-amber-50' : 'border-emerald-200 bg-emerald-50'
+            }`}
+          >
+            {pendingSubmit ? (
+              <>
+                <p className="text-sm text-amber-950">השינויים נשמרו ועדיין לא נשלחו לביצוע</p>
+                <button
+                  type="button"
+                  onClick={() => { void (guestMode ? submitGuestForm() : handleSubmitForAutofill()) }}
+                  disabled={savePhase === 'saving' || asyncFlow.phase === 'working' || translateUi.loading || translateUi.phase === 'running'}
+                  className="rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  שלח לביצוע עכשיו
+                </button>
+              </>
+            ) : (
+              <p className="text-sm font-semibold text-emerald-900">{statusLabel}</p>
+            )}
+          </div>
+        )}
       </div>
 
       {!guestMode && (
@@ -5083,7 +5271,7 @@ export default function DS160IsraelForm({
           )}
           {guestMode && (
             <p className="hidden text-sm leading-6 text-slate-600 lg:block">
-              מלאו את השאלון בעברית. אפשר להעלות צילום של הדרכון ושל שאר המסמכים, והמערכת תנסה למלא מהם את הפרטים. שמרו בכל שלב. שליחה נפתחת רק כשלא חסרים שדות חובה.
+              מלאו את השאלון בעברית. אפשר להעלות צילום של הדרכון ושל שאר המסמכים, והמערכת תנסה למלא מהם את הפרטים. הפרטים נשמרים אוטומטית. שליחה לביצוע נפתחת רק כשלא חסרים שדות חובה.
             </p>
           )}
           {guestMode && guestSent && (
@@ -7795,7 +7983,6 @@ export default function DS160IsraelForm({
               <p className="text-sm text-green-700 max-w-xl text-right">{asyncFlow.message}</p>
             )}
             <div className="flex flex-wrap items-center justify-end gap-3">
-              <SavedAtNote label={savedAtLabel} />
               <button
                 type="button"
                 disabled={
@@ -7879,6 +8066,31 @@ export default function DS160IsraelForm({
         </div>
       </nav>
       </div>
+
+      {leavePromptOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
+          <div className="flex w-full max-w-md flex-col gap-4 rounded-2xl bg-white p-6 shadow-2xl" dir="rtl">
+            <h2 className="text-lg font-semibold text-ink">עדיין לא נשלח לביצוע</h2>
+            <p className="text-sm leading-6 text-slate-600">השינויים נשמרו, אבל עדיין לא נשלחו לביצוע. להמשיך בלי לשלוח?</p>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                className="rounded-xl bg-brand px-4 py-2.5 font-semibold text-white hover:bg-brand-dark"
+                onClick={() => { void submitAndLeave() }}
+              >
+                שלח לביצוע
+              </button>
+              <button
+                type="button"
+                className="rounded-xl border border-line px-4 py-2.5 font-semibold text-slate-700 hover:bg-paper"
+                onClick={() => finishLeave(true)}
+              >
+                המשך בלי לשלוח
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showExitConfirm && (
         <div
