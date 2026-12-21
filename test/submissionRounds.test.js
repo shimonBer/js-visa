@@ -3,6 +3,8 @@ import test from 'node:test'
 
 import {
   changedFieldPaths,
+  CLIENT_JOURNEY_STEPS,
+  clientJourneyStates,
   clientJourneyStep,
   comparableSnapshot,
   deriveSubmissions,
@@ -116,9 +118,19 @@ test('changed fields ignore untouched answers and internal notes', () => {
 })
 
 test('client journey and submit copy follow the round', () => {
+  assert.deepEqual(CLIENT_JOURNEY_STEPS.map((step) => step.label), [
+    'מילוי ואימות מסמכים',
+    'בדיקת צוות JVisa',
+    'הפקת DS-160 רשמי',
+  ])
+  assert.equal(CLIENT_JOURNEY_STEPS.some((step) => /ראיון/.test(step.label)), false)
   assert.equal(clientJourneyStep([]), 1)
+  assert.deepEqual(clientJourneyStates(1).map((step) => step.state), ['current', 'upcoming', 'upcoming'])
   assert.equal(clientJourneyStep([{ status: 'in_review' }]), 2)
-  assert.equal(clientJourneyStep([{ status: 'ds160_ready' }]), 4)
+  assert.deepEqual(clientJourneyStates(2).map((step) => step.state), ['done', 'current', 'upcoming'])
+  const readyStep = clientJourneyStep([{ status: 'ds160_ready' }])
+  assert.equal(readyStep, CLIENT_JOURNEY_STEPS.length + 1)
+  assert.deepEqual(clientJourneyStates(readyStep).map((step) => step.state), ['done', 'done', 'done'])
   assert.equal(readinessCopy({ missing: 0, unverified: 0 }).ready, true)
   assert.match(readinessCopy({ missing: 1, unverified: 2 }).text, /שדה חובה אחד חסר/)
   assert.match(readinessCopy({ missing: 1, unverified: 2 }).text, /2 מסמכים/)

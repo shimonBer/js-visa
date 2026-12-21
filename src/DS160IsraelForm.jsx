@@ -11,7 +11,9 @@ import { detectLogicalWarnings, logicalWarningsConfirmed } from '../lib/ds160Log
 import { missingFieldsInReviewText } from '../lib/ds160ReviewGate.js'
 import {
   hasUnsubmittedExecution,
+  questionnaireEditAction,
   saveStatusLabel,
+  snapshotChangeKind,
 } from '../lib/saveSubmitStatus.js'
 import {
   cityTooLongMessage,
@@ -34,6 +36,7 @@ import {
   retryDs160MondayUpload,
   startDs160Translation,
   translationJobIsRunning,
+  reviewDialogVisible,
   translationJobNeedsPoll,
   translationReviewShouldOpen,
   translatorRewritesIntake,
@@ -1881,9 +1884,7 @@ export default function DS160IsraelForm({
   const [submittedAt, setSubmittedAt] = useState(() => (
     initialBlob?.execution?.submittedAt ? new Date(initialBlob.execution.submittedAt) : null
   ))
-  const [pendingSubmit, setPendingSubmit] = useState(() => Boolean(
-    initialBlob?.data && !initialBlob?.execution?.submittedAt,
-  ))
+  const [pendingSubmit, setPendingSubmit] = useState(false)
   const saveLockRef = useRef(false)
   const executionRef = useRef(
     initialBlob?.execution && typeof initialBlob.execution.snapshot === 'string'
@@ -1891,7 +1892,6 @@ export default function DS160IsraelForm({
       : null,
   )
   const baselineRef = useRef(/** @type {string | null} */ (null))
-  const initialHadDataRef = useRef(Boolean(initialBlob?.data))
   const leaveResolverRef = useRef(/** @type {((allowed: boolean) => void) | null} */ (null))
   const [leavePromptOpen, setLeavePromptOpen] = useState(false)
   const [intakeTranslateMode, setIntakeTranslateMode] = useState('')
@@ -2341,6 +2341,9 @@ export default function DS160IsraelForm({
 
   /** JSON snapshot of non-file form values at the time of last successful save (or initial load). */
   const lastSavedSnapshotRef = useRef(/** @type {string | null} */ (null))
+  const userEditedRef = useRef(false)
+  const editGestureAtRef = useRef(0)
+  const hydratingRef = useRef(true)
 
   const [showExitConfirm, setShowExitConfirm] = useState(false)
   const [exitSaving, setExitSaving] = useState(false)
@@ -2354,37 +2357,76 @@ export default function DS160IsraelForm({
   function captureCleanSnapshot() {
     const snapshot = getSerializableSnapshot()
     lastSavedSnapshotRef.current = snapshot
-    if (!baselineRef.current) {
+    if (!userEditedRef.current) {
       baselineRef.current = snapshot
       if (executionRef.current?.submittedAt) {
         executionRef.current = { ...executionRef.current, snapshot }
       }
+    } else if (!baselineRef.current) {
+      baselineRef.current = snapshot
     }
   }
 
+  function acceptLoadedSnapshot() {
+    captureCleanSnapshot()
+    setPendingSubmit(false)
+  }
+
   function syncPendingSubmit() {
+    if (hydratingRef.current) {
+      setPendingSubmit(false)
+      return false
+    }
+    const currentSnapshot = getSerializableSnapshot()
+    const kind = snapshotChangeKind({
+      edited: userEditedRef.current,
+      gestureAt: editGestureAtRef.current,
+      now: Date.now(),
+      baseline: baselineRef.current,
+      current: currentSnapshot,
+    })
+    if (kind === 'automatic') {
+      acceptLoadedSnapshot()
+      return false
+    }
+    if (kind === 'user') userEditedRef.current = true
     const pending = hasUnsubmittedExecution({
       savedSnapshot: lastSavedSnapshotRef.current,
       baselineSnapshot: baselineRef.current,
       submittedSnapshot: executionRef.current?.snapshot || null,
-      hasStoredDraft: initialHadDataRef.current,
-      currentSnapshot: getSerializableSnapshot(),
+      currentSnapshot,
+      edited: userEditedRef.current,
     })
     setPendingSubmit((current) => (current === pending ? current : pending))
     return pending
   }
 
+  function noteQuestionnaireActivity(event) {
+    const target = event.target
+    let control = ''
+    if (target && typeof target.closest === 'function') {
+      const field = target.closest('input, textarea, select')
+      if (field && typeof field.tagName === 'string') control = field.tagName.toLowerCase()
+      else if (target.closest('button')) control = 'button'
+      else if (target.closest('li, [role="option"]')) control = 'option'
+    }
+    const action = questionnaireEditAction(event.type, control)
+    if (action === 'ignore' || hydratingRef.current) return
+    if (action === 'edited') userEditedRef.current = true
+    if (action === 'gesture') editGestureAtRef.current = Date.now()
+  }
+
   function recordExecution() {
     const now = new Date()
-    executionRef.current = {
-      submittedAt: now.toISOString(),
-      snapshot: getSerializableSnapshot(),
-    }
+    const snapshot = getSerializableSnapshot()
+    executionRef.current = { submittedAt: now.toISOString(), snapshot }
+    baselineRef.current = snapshot
+    lastSavedSnapshotRef.current = snapshot
+    userEditedRef.current = false
+    editGestureAtRef.current = 0
     setSubmittedAt(now)
     setPendingSubmit(false)
   }
-
-  const hydratingRef = useRef(true)
 
   function hasUnsavedChanges() {
     if (hydratingRef.current) return false
@@ -4365,8 +4407,11 @@ export default function DS160IsraelForm({
   }
 
   function reviewDialogOpen(state, reveal) {
-    if (translateDismissedRef.current) return false
-    return reveal ? true : Boolean(state.open)
+    return reviewDialogVisible({
+      open: state.open,
+      dismissed: translateDismissedRef.current,
+      reveal,
+    })
   }
 
   function applyRemoteTranslation(status, { reveal = false } = {}) {
@@ -5002,8 +5047,20 @@ export default function DS160IsraelForm({
 
   useEffect(() => {
     if (hydratingRef.current) return undefined
+    const kind = snapshotChangeKind({
+      edited: userEditedRef.current,
+      gestureAt: editGestureAtRef.current,
+      now: Date.now(),
+      baseline: baselineRef.current,
+      current: getSerializableSnapshot(),
+    })
+    if (kind !== 'user') {
+      if (kind === 'automatic') acceptLoadedSnapshot()
+      return undefined
+    }
+    userEditedRef.current = true
     const timer = window.setTimeout(() => {
-      if (hydratingRef.current || !hasUnsavedChangesRef.current()) return
+      if (hydratingRef.current || !userEditedRef.current || !hasUnsavedChangesRef.current()) return
       void onSaveDraftRef.current({ quiet: true })
     }, 1000)
     return () => window.clearTimeout(timer)
@@ -5230,6 +5287,8 @@ export default function DS160IsraelForm({
   }, [activeSectionId])
 
   useEffect(() => {
+    translateDismissedRef.current = false
+    setTranslateUi((state) => (state.open ? { ...state, open: false } : state))
     if (guestMode) return undefined
     const formId = formUUIDRef.current || storageFormId
     if (!formId || formId === 'incomplete') return undefined
@@ -5594,6 +5653,10 @@ export default function DS160IsraelForm({
             event.preventDefault()
           }}
           onBlur={rememberTouchedField}
+          onInput={noteQuestionnaireActivity}
+          onChange={noteQuestionnaireActivity}
+          onPointerDown={noteQuestionnaireActivity}
+          onDrop={noteQuestionnaireActivity}
           className="jvisa-form space-y-10 p-4 pb-8 sm:p-8"
         >
 

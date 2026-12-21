@@ -294,12 +294,31 @@ export function recordSubmission(existing, { kind, snapshot, submittedAt } = {})
   ]
 }
 
-/** 1-based step on the client-facing journey. */
+/** Customer-facing journey. Embassy interview booking is not one of these. */
+export const CLIENT_JOURNEY_STEPS = [
+  { id: 'fill', label: 'מילוי ואימות מסמכים' },
+  { id: 'review', label: 'בדיקת צוות JVisa' },
+  { id: 'ds160', label: 'הפקת DS-160 רשמי' },
+]
+
+/**
+ * 1-based step on the client-facing journey.
+ * A value past the last step means the DS-160 is done and every stage is complete.
+ */
 export function clientJourneyStep(submissions) {
   const latest = Array.isArray(submissions) ? submissions[submissions.length - 1] : null
   if (!latest) return 1
-  if (latest.status === 'ds160_ready') return 4
+  if (latest.status === 'ds160_ready') return CLIENT_JOURNEY_STEPS.length + 1
   return 2
+}
+
+export function clientJourneyStates(step) {
+  const requested = Math.max(Number(step) || 1, 1)
+  return CLIENT_JOURNEY_STEPS.map((item, index) => {
+    const number = index + 1
+    const state = number < requested ? 'done' : number === requested ? 'current' : 'upcoming'
+    return { id: item.id, label: item.label, state }
+  })
 }
 
 export function readinessCopy({ missing = 0, unverified = 0 } = {}) {
