@@ -1,7 +1,7 @@
-import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { handleGrokFill, handleGrokI94, handleGrokI94Payload, handleGrokI94Result, handleGrokI94Status, handleGrokPayload, handleGrokResult, handleGrokSignup, handleGrokSignupStatus, handleGrokStatus, handleVisaAccount, handleVisaAccountPayload, handleVisaAccountStatus } from '../lib/grokBotRoutes.js'
 import { isDs160SubmittedPdfFileName, siblingDs160SubmittedPdfFileName } from '../lib/ds160SubmittedPdfs.js'
-import { stampDs160FilledAt } from '../lib/formStatusIndex.js'
+import { recordSubmittedPdf, stampDs160FilledAt } from '../lib/formStatusIndex.js'
 
 const DEFAULT_BUCKET = 'jvisa-us'
 const DEFAULT_REGION = 'eu-north-1'
@@ -357,6 +357,16 @@ export async function storeFormUpload({ formId, fileName, contentType, body }) {
     )
     console.log('[upload] PutObject success', { key, bucket, sizeBytes: body.length })
     if (isDs160SubmittedPdfFileName(safeName)) {
+      try {
+        const removed = await recordSubmittedPdf(safeFormId, { key, fileName: safeName, bucket })
+        for (const oldKey of removed) {
+          if (!oldKey || oldKey === key) continue
+          await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: oldKey }))
+          console.log('[upload] replaced previous DS-160 PDF', { key: oldKey })
+        }
+      } catch (err) {
+        console.warn('[upload] could not replace previous DS-160 PDF', err?.message || err)
+      }
       try {
         const sibling = siblingDs160SubmittedPdfFileName(safeName)
         if (sibling) {

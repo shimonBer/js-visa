@@ -11,6 +11,7 @@ import {
   hasDs160AutofillSuccess,
   isDs160SubmittedPdfFileName,
   pathnameMatchesFormId,
+  replaceSubmittedPdfDocument,
   siblingDs160SubmittedPdfFileName,
   resolveS3UploadApiUrl,
   submittedPdfsFromDocuments,
@@ -133,6 +134,30 @@ test('hasDs160AutofillSuccess requires confirmation and full application PDFs', 
   )
   assert.equal(isDs160SubmittedPdfFileName(DS160_CONFIRMATION_FILE), true)
   assert.equal(isDs160SubmittedPdfFileName('passportScan.jpg'), false)
+})
+
+test('a re-run replaces the previous confirmation file and keeps the application', () => {
+  const replaced = replaceSubmittedPdfDocument(
+    [
+      { field: 'passportScan', key: 'form-1/passport.jpg' },
+      { field: DS160_CONFIRMATION_FIELD, key: 'form-1/old_ds160-confirmation.pdf' },
+      { field: DS160_APPLICATION_FIELD, key: 'form-1/nira_biton_ds160-application.pdf' },
+    ],
+    {
+      field: DS160_CONFIRMATION_FIELD,
+      key: 'form-1/nira_biton_ds160-confirmation.pdf',
+      bucket: 'jvisa-us',
+    },
+  )
+  assert.deepEqual(replaced.removedKeys, ['form-1/old_ds160-confirmation.pdf'])
+  assert.deepEqual(
+    replaced.documents.map((doc) => doc.key),
+    [
+      'form-1/passport.jpg',
+      'form-1/nira_biton_ds160-application.pdf',
+      'form-1/nira_biton_ds160-confirmation.pdf',
+    ],
+  )
 })
 
 test('pathnameMatchesFormId matches readable blob keys', () => {

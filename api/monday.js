@@ -3,11 +3,11 @@
  * Creates a Monday.com board item and uploads the DS-160 translation PDF to the item's
  * built-in Updates/Files tab (via create_update + add_file_to_update).
  *
- * Safety — this integration never deletes or archives Monday data:
- * Mutations are only `create_item` (new row), `create_update` (text update on item),
- * and `add_file_to_update` (attach PDF to that update). No `delete_*`, `archive_*`,
- * column-clear, or board-structure mutations. Local `fs.unlink` only removes the
- * server temp file under /tmp.
+ * Safety — this integration does not archive items or change the board.
+ * Mutations are `create_item`, `create_update`, `add_file_to_update`, and
+ * `delete_update` only for a previous DS-160 confirmation or application file
+ * when a re-run uploads a new one of the same kind. Local `fs.unlink` only
+ * removes the server temp file under /tmp.
  *
  * Body (JSON):
  *   { applicantName, pdfBase64, phone?, email?, mondayItemId?, fileName?, updateBody?, status?, metadata? }
@@ -27,6 +27,7 @@
 
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { ds160SubmittedPdfKind } from '../lib/ds160SubmittedPdfs.js'
 import { gateStageDispatch } from '../lib/flowConfig.js'
 
 const MONDAY_GRAPHQL_URL = 'https://api.monday.com/v2'
@@ -267,8 +268,91 @@ export async function createMondayItem({ apiToken, boardId, applicantName, group
 }
 
 /**
+ * Updates whose only files are the same confirmation or application PDF.
+ * The update created for the new file is kept.
+ * @param {unknown} updates
+ * @param {string} fileName
+ * @param {string} [keepUpdateId]
+ * @returns {string[]}
+ */
+export function submittedPdfUpdateIdsToReplace(updates, fileName, keepUpdateId = '') {
+  const kind = ds160SubmittedPdfKind(fileName)
+  if (!kind) return []
+  const keep = String(keepUpdateId || '')
+  const ids = []
+  for (const update of Array.isArray(updates) ? updates : []) {
+    const id = update && update.id != null ? String(update.id) : ''
+    if (!id || id === keep) continue
+    const assets = Array.isArray(update.assets) ? update.assets : []
+    const onlyThisKind = assets.length > 0 && assets.every((asset) => (
+      ds160SubmittedPdfKind(asset?.name) === kind
+    ))
+    if (onlyThisKind) ids.push(id)
+  }
+  return ids
+}
+
+async function listItemUpdates(apiToken, itemId) {
+  const query = `
+    query ($ids: [ID!]) {
+      items(ids: $ids) {
+        updates(limit: 100) {
+          id
+          assets { id name }
+        }
+      }
+    }
+  `
+  const json = await mondayGraphqlRequest({
+    apiToken,
+    query,
+    variables: { ids: [String(itemId)] },
+  })
+  const items = /** @type {{ updates?: unknown }[] | undefined} */ (json.data?.items)
+  const updates = items?.[0]?.updates
+  return Array.isArray(updates) ? updates : []
+}
+
+async function deleteMondayUpdate(apiToken, updateId) {
+  const query = `
+    mutation ($id: ID!) {
+      delete_update(id: $id) { id }
+    }
+  `
+  await mondayGraphqlRequest({
+    apiToken,
+    query,
+    variables: { id: String(updateId) },
+  })
+}
+
+/**
+ * After the new file is attached, drop earlier updates that hold the previous
+ * confirmation or application PDF of the same kind.
+ */
+async function replacePreviousSubmittedPdf(apiToken, itemId, fileName, keepUpdateId) {
+  if (!ds160SubmittedPdfKind(fileName)) return
+  let updates = []
+  try {
+    updates = await listItemUpdates(apiToken, itemId)
+  } catch (err) {
+    console.warn('[monday] could not list updates to replace', err?.message || err)
+    return
+  }
+  const stale = submittedPdfUpdateIdsToReplace(updates, fileName, keepUpdateId)
+  for (const updateId of stale) {
+    try {
+      await deleteMondayUpdate(apiToken, updateId)
+    } catch (err) {
+      console.warn('[monday] could not replace previous PDF update', updateId, err?.message || err)
+    }
+  }
+}
+
+/**
  * Create an item update (text body) and attach a PDF file to it via `add_file_to_update`.
  * The attached file appears in the item's built-in Files tab and Updates feed.
+ * A new confirmation or application file replaces the previous one of that kind.
  *
  * @param {object} opts
  * @param {string} opts.apiToken
@@ -362,6 +446,7 @@ export async function createUpdateAndUploadPdf({
     throw new Error('createUpdateAndUploadPdf: missing add_file_to_update in response')
   }
 
+  await replacePreviousSubmittedPdf(apiToken, itemId, fileName, updateId)
   return { updateId, asset }
 }
 

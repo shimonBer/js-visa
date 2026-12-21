@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { submittedPdfUpdateIdsToReplace } from '../api/monday.js'
 import {
   contactFromFormData,
   contactFromReview,
@@ -240,7 +241,52 @@ test('the filler package is given the portal card, not a caller-supplied id', as
   assert.equal(built.post.mondayItemId === 'from-the-bot', false)
 })
 
+test('a re-run uploads the confirmation again when that file was already sent', async () => {
+  const { form, index } = formRecord({
+    firstNameEnglish: 'Nira',
+    lastNameEnglish: 'Biton',
+    mondayItemId: '555001',
+    mondayDs160PdfKeys: 'form-1/nira_biton_ds160-confirmation.pdf',
+  }, { mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/555001' })
+  const sent = []
+  const result = await uploadGrokPdfToMonday({
+    formId: 'form-1',
+    fileName: 'nira_biton_ds160-confirmation.pdf',
+    pdf: Buffer.from('%PDF-new'),
+    readFormUpload: async () => ({ ok: false }),
+    loadForm: async () => form,
+    readStatus: async () => index,
+    savePayload: async () => {},
+    writeStatus: async () => {},
+    sendPdf: async (body) => {
+      sent.push(body.fileName)
+      return { itemId: body.mondayItemId }
+    },
+    mondayEnv: { apiToken: 't', boardId: '9' },
+  })
+  assert.equal(result.uploaded, true)
+  assert.equal(result.replaced, true)
+  assert.deepEqual(sent, ['nira_biton_ds160-confirmation.pdf'])
+})
+
 test('each submitted pdf gets its own Monday update label', () => {
   assert.equal(submittedPdfUpdateBody('nira_biton_ds160-confirmation.pdf'), '📄 DS-160 Confirmation')
   assert.equal(submittedPdfUpdateBody('nira_biton_ds160-application.pdf'), '📄 DS-160 Print Application')
+})
+
+test('a new confirmation replaces only the previous confirmation update', () => {
+  const ids = submittedPdfUpdateIdsToReplace([
+    { id: 'new', assets: [{ name: 'nira_biton_ds160-confirmation.pdf' }] },
+    { id: 'old-confirmation', assets: [{ name: 'nira_biton_ds160-confirmation.pdf' }] },
+    { id: 'application', assets: [{ name: 'nira_biton_ds160-application.pdf' }] },
+    { id: 'translation', assets: [{ name: 'ds160-english-summary.pdf' }] },
+    {
+      id: 'mixed',
+      assets: [
+        { name: 'nira_biton_ds160-confirmation.pdf' },
+        { name: 'notes.pdf' },
+      ],
+    },
+  ], 'nira_biton_ds160-confirmation.pdf', 'new')
+  assert.deepEqual(ids, ['old-confirmation'])
 })
