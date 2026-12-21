@@ -75,8 +75,18 @@ export function translationJobNeedsPoll(status) {
   return status.mondayUpload === 'pending'
 }
 
-export function translationReviewShouldOpen(status) {
-  if (!status || typeof status !== 'object') return false
-  if (translationJobIsRunning(status.status)) return true
-  return status.status === 'valid' && status.pdfStatus === 'pending'
+/**
+ * Opening or switching to a form must not pop the translation review.
+ * A stored, running, or finished translation stays closed until the user
+ * opens it in that session.
+ */
+export function translationReviewShouldOpen() {
+  return false
+}
+
+/** Keep a review the user opened; never reopen one they closed or never opened. */
+export function reviewDialogVisible({ open = false, dismissed = false, reveal = false } = {}) {
+  if (dismissed) return false
+  if (reveal) return true
+  return Boolean(open)
 }

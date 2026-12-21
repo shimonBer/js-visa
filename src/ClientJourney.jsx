@@ -1,9 +1,10 @@
-const STEPS = [
-  { id: 'fill', label: 'מילוי ואימות מסמכים' },
-  { id: 'review', label: 'בדיקת צוות JVisa' },
-  { id: 'ds160', label: 'הפקת DS-160 רשמי' },
-  { id: 'interview', label: 'קביעת ראיון בשגרירות' },
-]
+import { CLIENT_JOURNEY_STEPS, clientJourneyStates } from './lib/submissionRounds.js'
+
+const STEP_DETAIL = {
+  fill: 'ממלאים את השאלון ומאשרים את פרטי המסמכים.',
+  review: 'צוות JVisa בודק ומתרגם.',
+  ds160: 'מופק טופס DS-160 רשמי, עם מספר אישור וקובצי PDF.',
+}
 
 function StepMark({ index, state }) {
   const base = 'relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold'
@@ -13,29 +14,29 @@ function StepMark({ index, state }) {
 }
 
 export default function ClientJourney({ step = 1, compact = false }) {
-  const current = Math.min(Math.max(Number(step) || 1, 1), STEPS.length)
+  const states = clientJourneyStates(step)
   return (
     <div className="overflow-x-auto">
-    <ol className={`flex items-start ${compact ? 'min-w-[36rem]' : 'min-w-[44rem]'}`} aria-label="מה קורה אחר כך" dir="rtl">
-      {STEPS.map((item, index) => {
+    <ol className={`flex items-start ${compact ? 'min-w-[28rem]' : 'min-w-[34rem]'}`} aria-label="מה קורה אחר כך" dir="rtl">
+      {states.map((item, index) => {
         const number = index + 1
-        const state = number < current ? 'done' : number === current ? 'current' : 'upcoming'
-        const quiet = state === 'upcoming'
+        const quiet = item.state === 'upcoming'
+        const lineReached = item.state === 'done' || item.state === 'current'
         return (
           <li
             key={item.id}
             className={`flex min-w-0 items-start ${index > 0 ? 'flex-1' : 'shrink-0'}`}
-            aria-current={state === 'current' ? 'step' : undefined}
+            aria-current={item.state === 'current' ? 'step' : undefined}
           >
             {index > 0 && (
               <span
                 aria-hidden="true"
-                className={`mx-1.5 mt-3 h-px min-w-3 flex-1 ${number <= current ? 'bg-brand/60' : 'bg-slate-200'}`}
+                className={`mx-1.5 mt-3 h-px min-w-3 flex-1 ${lineReached ? 'bg-brand/60' : 'bg-slate-200'}`}
               />
             )}
             <span className="flex shrink-0 flex-col items-center gap-1">
               <span className="flex items-center gap-1.5">
-                <StepMark index={number} state={state} />
+                <StepMark index={number} state={item.state} />
                 {!compact && (
                   <span className={`max-w-[7.5rem] text-xs leading-4 ${quiet ? 'font-medium text-slate-400' : 'font-semibold text-ink'}`}>
                     {item.label}
@@ -43,7 +44,7 @@ export default function ClientJourney({ step = 1, compact = false }) {
                 )}
               </span>
               {compact && (
-                <span className={`max-w-[5.5rem] text-center text-[11px] leading-4 ${quiet ? 'font-medium text-slate-400' : 'font-semibold text-ink'}`}>
+                <span className={`max-w-[6.5rem] text-center text-[11px] leading-4 ${quiet ? 'font-medium text-slate-400' : 'font-semibold text-ink'}`}>
                   {item.label}
                 </span>
               )}
@@ -61,10 +62,9 @@ export function JourneyDetails({ step = 1 }) {
     <div className="space-y-3">
       <ClientJourney step={step} />
       <ol className="space-y-1.5 text-sm leading-6 text-slate-700">
-        <li>1. ממלאים את השאלון ומאשרים את פרטי המסמכים.</li>
-        <li>2. צוות JVisa בודק ומתרגם.</li>
-        <li>3. מופק טופס DS-160 רשמי, עם מספר אישור וקובצי PDF.</li>
-        <li>4. נקבע ראיון בשגרירות.</li>
+        {CLIENT_JOURNEY_STEPS.map((item, index) => (
+          <li key={item.id}>{index + 1}. {STEP_DETAIL[item.id]}</li>
+        ))}
       </ol>
     </div>
   )
@@ -86,7 +86,6 @@ export function PostSubmitCard({ kind = 'initial' }) {
         <li>בדיקה ותרגום על ידי צוות JVisa</li>
         <li>הפקת טופס DS-160 רשמי</li>
         <li>עדכון עם מספר אישור וקובצי PDF</li>
-        <li>קביעת ראיון בשגרירות</li>
       </ol>
       <p className="mt-3 rounded-xl bg-brand-soft px-3 py-2 text-sm leading-6 text-brand-dark">
         אין צורך בפעולה כרגע — נעדכן אותך אם חסר פרט.

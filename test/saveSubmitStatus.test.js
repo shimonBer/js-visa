@@ -5,7 +5,9 @@ import { mergeGuestPayload } from '../lib/guestFormSave.js'
 import {
   formatClock,
   hasUnsubmittedExecution,
+  questionnaireEditAction,
   saveStatusLabel,
+  snapshotChangeKind,
 } from '../lib/saveSubmitStatus.js'
 
 const at = new Date(2026, 11, 21, 14, 5, 0)
@@ -23,13 +25,66 @@ test('a new form is not pending until something changes', () => {
   }), true)
 })
 
-test('an opened draft that was never sent stays pending', () => {
+test('opening a stored or already-submitted form does not mark it unsent', () => {
   assert.equal(hasUnsubmittedExecution({
     savedSnapshot: 'draft',
     baselineSnapshot: 'draft',
     currentSnapshot: 'draft',
-    hasStoredDraft: true,
+    edited: false,
+  }), false)
+  assert.equal(hasUnsubmittedExecution({
+    savedSnapshot: 'hydrated',
+    baselineSnapshot: 'hydrated',
+    submittedSnapshot: 'stored-before-hydration',
+    currentSnapshot: 'hydrated',
+    edited: false,
+  }), false)
+  assert.equal(snapshotChangeKind({
+    baseline: 'stored',
+    current: 'hydrated',
+    edited: false,
+  }), 'automatic')
+})
+
+test('the unsent banner and leave prompt wait for a real edit', () => {
+  assert.equal(questionnaireEditAction('input', 'input'), 'edited')
+  assert.equal(questionnaireEditAction('change', 'select'), 'edited')
+  assert.equal(questionnaireEditAction('drop', ''), 'edited')
+  assert.equal(questionnaireEditAction('pointerdown', 'button'), 'gesture')
+  assert.equal(questionnaireEditAction('pointerdown', 'option'), 'gesture')
+  assert.equal(questionnaireEditAction('pointerdown', 'input'), 'ignore')
+  assert.equal(snapshotChangeKind({
+    baseline: 'opened',
+    current: 'opened',
+    edited: false,
+    gestureAt: 1000,
+    now: 1200,
+  }), 'same')
+  assert.equal(snapshotChangeKind({
+    baseline: 'opened',
+    current: 'row-added',
+    edited: false,
+    gestureAt: 1000,
+    now: 1200,
+  }), 'user')
+  assert.equal(snapshotChangeKind({
+    baseline: 'opened',
+    current: 'hydrated',
+    edited: false,
+    gestureAt: 1000,
+    now: 5000,
+  }), 'automatic')
+  assert.equal(hasUnsubmittedExecution({
+    baselineSnapshot: 'opened',
+    currentSnapshot: 'row-added',
+    edited: true,
   }), true)
+  assert.equal(hasUnsubmittedExecution({
+    baselineSnapshot: 'opened',
+    submittedSnapshot: 'opened',
+    currentSnapshot: 'opened',
+    edited: true,
+  }), false)
 })
 
 test('edits after a submission are pending until they are sent again', () => {
@@ -38,14 +93,14 @@ test('edits after a submission are pending until they are sent again', () => {
     baselineSnapshot: 'sent',
     submittedSnapshot: 'sent',
     currentSnapshot: 'sent',
-    hasStoredDraft: true,
+    edited: true,
   }), false)
   assert.equal(hasUnsubmittedExecution({
     savedSnapshot: 'sent',
     baselineSnapshot: 'sent',
     submittedSnapshot: 'sent',
     currentSnapshot: 'edited',
-    hasStoredDraft: true,
+    edited: true,
   }), true)
 })
 
