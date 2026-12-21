@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import ClientJourney from './ClientJourney.jsx'
+import { scrollElementIntoView } from './lib/missingFieldJump.js'
 import { clientJourneyStep, describeChangedFields, formatSubmissionDate, submissionStatusLabel } from './lib/submissionRounds.js'
 
 const CHECKS = [
@@ -9,9 +10,7 @@ const CHECKS = [
 ]
 
 function scrollToTarget(id) {
-  const node = document.getElementById(id)
-  if (!node) return
-  node.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  scrollElementIntoView(document.getElementById(id), { block: 'center', mark: true, focus: true })
 }
 
 function StatusPill({ status }) {

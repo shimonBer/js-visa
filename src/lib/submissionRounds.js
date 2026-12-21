@@ -5,6 +5,7 @@
  * Older forms have no array: one round is derived from the translation,
  * the DS-160 files, or the fill status.
  */
+import { normalizeFillStatus } from '../../lib/applicantFillStatus.js'
 import { FIELD_META } from './formCompleteness.js'
 import { DS160_APPLICATION_FIELD, DS160_CONFIRMATION_FIELD, submittedPdfsFromDocuments } from './ds160SubmittedPdfs.js'
 
@@ -62,7 +63,27 @@ const EXTRA_LABELS = {
 export const SUBMISSION_STATUS_LABEL = {
   in_review: 'בבדיקה',
   received: 'התקבל לבדיקה',
-  ds160_ready: 'הופק DS-160',
+  ds160_ready: 'הפקת DS-160 רשמי הושלמה',
+}
+
+/**
+ * Same completion signal as the staff pipeline's "מילוי רשמי" checkmark:
+ * a successful or Monday-sent fill, or a CEAC stamp on an older row.
+ */
+export function officialDs160Complete(record = {}) {
+  const status = normalizeFillStatus(record?.fillStatus)
+  if (status === 'finished_success' || status === 'sent_to_monday') return true
+  if (!status && String(record?.ds160FilledAt || '').trim()) return true
+  return false
+}
+
+export function markLatestOfficialDs160(submissions) {
+  if (!Array.isArray(submissions) || !submissions.length) return submissions || []
+  const last = submissions.length - 1
+  if (submissions[last]?.status === 'ds160_ready') return submissions
+  return submissions.map((row, index) => (
+    index === last ? { ...row, status: 'ds160_ready' } : row
+  ))
 }
 
 export function submissionStatusLabel(status) {
@@ -247,9 +268,13 @@ function synthesizeLegacy(payload, extras, pdfs, applicationId) {
   const guestAt = String(payload?.guestSubmittedAt || payload?.data?.guestSubmittedAt || '').trim()
   const hasPdfs = pdfs.length > 0
   const hasAppId = Boolean(applicationId)
-  if (!hasTranslation && !pastDraft(extras.fillStatus) && !guestAt && !hasPdfs && !hasAppId) return null
+  const officialDone = officialDs160Complete({
+    fillStatus: extras.fillStatus || payload?.fillStatus,
+    ds160FilledAt: extras.ds160FilledAt || payload?.ds160FilledAt,
+  })
+  if (!hasTranslation && !pastDraft(extras.fillStatus) && !guestAt && !hasPdfs && !hasAppId && !officialDone) return null
   const submittedAt = String(translation?.savedAt || guestAt || payload?.updatedAt || payload?.createdAt || '').trim()
-  const ready = hasPdfs || hasAppId
+  const ready = hasPdfs || hasAppId || officialDone
   return {
     round: 1,
     submittedAt,
@@ -270,9 +295,19 @@ export function deriveSubmissions(payload, extras = {}) {
   const stored = Array.isArray(source.submissions)
     ? source.submissions.filter((item) => item && typeof item === 'object')
     : []
-  if (stored.length) return attachFreshArtifacts(stored.map(normalizeSubmission), pdfs, applicationId)
-  const legacy = synthesizeLegacy(source, extras, pdfs, applicationId)
-  return legacy ? [legacy] : []
+  const rounds = stored.length
+    ? attachFreshArtifacts(stored.map(normalizeSubmission), pdfs, applicationId)
+    : (() => {
+      const legacy = synthesizeLegacy(source, extras, pdfs, applicationId)
+      return legacy ? [legacy] : []
+    })()
+  if (officialDs160Complete({
+    fillStatus: extras.fillStatus || source.fillStatus,
+    ds160FilledAt: extras.ds160FilledAt || source.ds160FilledAt,
+  })) {
+    return markLatestOfficialDs160(rounds)
+  }
+  return rounds
 }
 
 export function recordSubmission(existing, { kind, snapshot, submittedAt } = {}) {

@@ -24,7 +24,7 @@ import { findStaffUser, verifyPassword } from '../lib/staffAuth.js'
 import { calculateCompleteness } from '../src/lib/formCompleteness.js'
 import { resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
 import { nextStoredName } from '../lib/applicantListName.js'
-import { fillStatusOnSave, i94StatusFields, signupStatusFields } from '../lib/applicantFillStatus.js'
+import { fillStatusOnSave, i94StatusFields, resolveShownFillStatus, signupStatusFields } from '../lib/applicantFillStatus.js'
 import { mondayIndexFields } from '../lib/mondayFormLink.js'
 import { mergeGuestPayload } from '../lib/guestFormSave.js'
 
@@ -273,12 +273,18 @@ export default async function handler(req, res) {
         return { ...f, currentValue, isFilled }
       })
 
+      const statusRow = (await readStatusIndex())[found.pathname] || {}
+      const fillStatus = resolveShownFillStatus(statusRow)
       return res.status(200).json({
         formContext: { name: name || 'לקוח' },
         missingFields: currentMissing,
         guestFields,
         pathname: found.pathname,
-        payload,
+        payload: {
+          ...payload,
+          fillStatus,
+          ds160FilledAt: statusRow.ds160FilledAt || statusRow.fillStatusAt || payload.ds160FilledAt || '',
+        },
       })
     }
 
