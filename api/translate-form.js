@@ -24,6 +24,7 @@ import {
   shortenCitiesInAnswerSheet,
   shortenCitiesInTranslatedText,
 } from '../lib/ds160CityLength.js'
+import { appendConfirmedLogicalWarnings } from '../lib/ds160LogicalWarnings.js'
 import { translateMode } from '../lib/ds160TranslateJob.js'
 import {
   stripMoneyFields,
@@ -958,7 +959,8 @@ deceased spouse on its own page.
     * Date of Birth → formerSpouses[i].birthDate; if absent → N/A
     * Nationality → formerSpouses[i].nationality; if absent → ❗ MISSING
     * City of Birth → formerSpouses[i].birthCity; if formerSpouses[i].birthCityDoNotKnow is true → DO NOT KNOW; if absent → N/A
-    * Country of Birth → formerSpouses[i].birthCountry; if absent → N/A
+    * Former Spouse Country of Birth → formerSpouses[i].birthCountry. Required by CEAC. Never N/A.
+      birthCountryNA does not waive it. If birthCountry is absent or empty → ❗ MISSING
     * Date of Marriage → formerSpouses[i].marriageDate; if absent → ❗ MISSING
     * Date Marriage Ended → formerSpouses[i].marriageEndDate; if absent → ❗ MISSING
     * How Marriage Ended → formerSpouses[i].howEnded; translate to English; if absent → ❗ MISSING
@@ -1026,8 +1028,9 @@ deceased spouse on its own page.
 
 * Employer Address
   Rule:
-  - If currentOccupation is 'STUDENT' → use studentInstitutionStreet; if absent → N/A
-  - Otherwise → combine employerStreet + employerStreet2; if absent → N/A
+  - A town or campus with no street name is valid. If the street is absent and the city is present, output the city. Never output ❗ MISSING for that street when the city is known.
+  - If currentOccupation is 'STUDENT' → use studentInstitutionStreet; if absent and studentInstitutionCity is present → studentInstitutionCity; if both absent → ❗ MISSING
+  - Otherwise → combine employerStreet + employerStreet2; if absent and employerCity is present → employerCity; if both absent → ❗ MISSING
 
 * Employer City
   Rule:
@@ -1069,7 +1072,7 @@ deceased spouse on its own page.
 
     * Employer Name → previousEmployments[i].employerName; if absent → ❗ MISSING. Hebrew is present, not absent: output the official English name.
     * Job Title → previousEmployments[i].jobTitle; if absent → ❗ MISSING. A Hebrew title is present: translate it to English.
-    * Employer Address → previousEmployments[i].street + previousEmployments[i].street2; if absent → N/A
+    * Employer Address → previousEmployments[i].street + previousEmployments[i].street2. If the street is absent and the city is present, output the city (a town without a street name). If both are absent → N/A
     * Employer City → previousEmployments[i].city; if absent → N/A
     * State / Province → previousEmployments[i].state; if previousEmployments[i].stateDoesNotApply is true or absent → DOES NOT APPLY
     * ZIP Code → previousEmployments[i].zip; if previousEmployments[i].zipDoesNotApply is true or absent → DOES NOT APPLY
@@ -1093,7 +1096,7 @@ deceased spouse on its own page.
   * IF YES: iterate over the educationRecords array. For each entry output:
 
     * School / Institution Name → educationRecords[i].institutionName; if absent → ❗ MISSING. Hebrew is present, not absent: output the official English name.
-    * Address → educationRecords[i].street + educationRecords[i].street2; if absent → N/A
+    * Address → educationRecords[i].street + educationRecords[i].street2. If the street is absent and the city is present, output the city (a town without a street name). If both are absent → N/A
     * City → educationRecords[i].city; if absent → N/A
     * State / Province → educationRecords[i].state; if educationRecords[i].stateDoesNotApply is true or absent → DOES NOT APPLY
     * ZIP Code → educationRecords[i].zip; if educationRecords[i].zipDoesNotApply is true or absent → DOES NOT APPLY
@@ -1833,8 +1836,14 @@ Output ONLY valid JSON with no extra explanation.`
         console.warn('[translate-form] institution address lookup skipped:', addrErr.message)
       }
     }
-    const pdfText = fillMissingInstitutionAddressesInText(reviewForPdf, lookedUpStreets)
-    const autofillText = fillMissingInstitutionAddressesInText(reviewForAutofill, lookedUpStreets)
+    const pdfText = appendConfirmedLogicalWarnings(
+      fillMissingInstitutionAddressesInText(reviewForPdf, lookedUpStreets),
+      data,
+    )
+    const autofillText = appendConfirmedLogicalWarnings(
+      fillMissingInstitutionAddressesInText(reviewForAutofill, lookedUpStreets),
+      data,
+    )
     // The PDF keeps money commas. The answer sheet and the filler text do not.
     if (answerSheet) {
       answerSheet = lockAnswerSheetToReview(answerSheet, autofillText)
