@@ -4,7 +4,11 @@ import test from 'node:test'
 import { signGrokStatusToken } from '../lib/grokBotFill.js'
 import { nextSignupStatus } from '../lib/applicantFillStatus.js'
 import { handleVisaAccount, handleVisaAccountPayload, handleVisaAccountStatus } from '../lib/grokBotRoutes.js'
-import { buildVisaAccountPost, reportVisaAccountUsername } from '../lib/visaAccount.js'
+import {
+  buildVisaAccountMondayBody,
+  buildVisaAccountPost,
+  reportVisaAccountUsername,
+} from '../lib/visaAccount.js'
 
 const SECRET = 'visa-account-test-key'
 
@@ -392,4 +396,269 @@ test('a visa username comment is a Monday text update and never includes a passw
   assert.match(calls[0].query, /create_update/)
   assert.equal(calls[0].variables.body, 'שם משתמש באתר הוויזה: usvisa-dana-cohen-AA00FNI7C7')
   assert.doesNotMatch(calls[0].variables.body, /password/i)
+})
+
+const CREDENTIALS = {
+  username: 'UsVisa-Dana',
+  password: 'AbC #12<x>',
+  securityQuestions: [
+    { question: 'What City Were You Born In?', answer: 'Tel Aviv' },
+    { question: 'Favorite Color?', answer: 'Deep Blue' },
+    { question: 'First School?', answer: 'Ort Singalovsky' },
+  ],
+}
+
+test('credentials comment keeps capitalization and organizes password and security answers', () => {
+  const body = buildVisaAccountMondayBody(CREDENTIALS)
+  assert.equal(
+    body,
+    [
+      'פרטי כניסה לאתר הוויזה',
+      'שם משתמש: UsVisa-Dana',
+      'סיסמה: AbC #12&lt;x&gt;',
+      'שאלות אבטחה:',
+      '1. What City Were You Born In?',
+      'תשובה: Tel Aviv',
+      '2. Favorite Color?',
+      'תשובה: Deep Blue',
+      '3. First School?',
+      'תשובה: Ort Singalovsky',
+    ].join('<br>'),
+  )
+  assert.match(body, /AbC #12&lt;x&gt;/)
+  assert.doesNotMatch(body, /abc #12/)
+  assert.equal(buildVisaAccountMondayBody({ username: 'UsVisa-Dana' }), 'שם משתמש באתר הוויזה: UsVisa-Dana')
+})
+
+test('security questions can arrive as a question-to-answer object', () => {
+  const body = buildVisaAccountMondayBody({
+    username: 'UsVisa-Dana',
+    password: 'Keep Me',
+    securityQuestions: {
+      'Mother Maiden Name?': 'Levi',
+      'First Pet?': 'Rex',
+    },
+  })
+  assert.match(body, /1\. Mother Maiden Name\?/)
+  assert.match(body, /תשובה: Levi/)
+  assert.match(body, /2\. First Pet\?/)
+  assert.match(body, /תשובה: Rex/)
+  assert.match(body, /סיסמה: Keep Me/)
+})
+
+test('finished_success with credentials posts the organized Monday comment and hides the password', async () => {
+  process.env.GROK_BOT_WEBHOOK_KEY = SECRET
+  const built = buildVisaAccountPost({
+    formId: 'form-1',
+    data: FORM,
+    publicOrigin: 'https://portal.example',
+    secret: SECRET,
+  })
+  const writes = []
+  const reports = []
+  const logs = []
+  const original = { log: console.log, error: console.error, warn: console.warn }
+  console.log = (...args) => { logs.push(args.map(String).join(' ')) }
+  console.error = (...args) => { logs.push(args.map(String).join(' ')) }
+  console.warn = (...args) => { logs.push(args.map(String).join(' ')) }
+  try {
+    const res = response()
+    await handleVisaAccountStatus(request({
+      token: built.post.statusUpdate.token,
+      body: {
+        formId: 'form-1',
+        status: 'finished_success',
+        ...CREDENTIALS,
+      },
+    }), res, {
+      setStatus: async () => ({ ok: true, signupStatus: 'finished_success', unchanged: false, statusUnchanged: false }),
+      loadForm: async () => ({ pathname: 'forms/form-1.json', payload: { data: FORM } }),
+      saveForm: async (pathname, payload) => {
+        writes.push(payload)
+        return true
+      },
+      reportUsername: async (input) => {
+        reports.push(input)
+        return { posted: true, credentialsIncluded: true }
+      },
+    })
+    const body = JSON.parse(res.body)
+    assert.equal(res.statusCode, 200)
+    assert.equal(body.mondayPosted, true)
+    assert.equal(body.credentialsIncluded, true)
+    assert.equal(body.password, undefined)
+    assert.doesNotMatch(res.body, /AbC #12/)
+    assert.equal(reports[0].username, 'UsVisa-Dana')
+    assert.equal(reports[0].password, 'AbC #12<x>')
+    assert.deepEqual(reports[0].securityQuestions, CREDENTIALS.securityQuestions)
+    assert.equal(writes[0].data.visaAccountUsername, 'UsVisa-Dana')
+    assert.equal('password' in writes[0].data, false)
+    assert.equal('securityQuestions' in writes[0].data, false)
+    assert.doesNotMatch(JSON.stringify(writes), /AbC #12/)
+    assert.doesNotMatch(logs.join('\n'), /AbC #12/)
+  } finally {
+    console.log = original.log
+    console.error = original.error
+    console.warn = original.warn
+  }
+})
+
+test('finished_success without password or security questions still posts the username-only comment', async () => {
+  process.env.GROK_BOT_WEBHOOK_KEY = SECRET
+  const built = buildVisaAccountPost({
+    formId: 'form-1',
+    data: FORM,
+    publicOrigin: 'https://portal.example',
+    secret: SECRET,
+  })
+  const reports = []
+  const res = response()
+  await handleVisaAccountStatus(request({
+    token: built.post.statusUpdate.token,
+    body: { formId: 'form-1', status: 'finished_success', username: 'usvisa-dana' },
+  }), res, {
+    setStatus: async () => ({ ok: true, signupStatus: 'finished_success', unchanged: false, statusUnchanged: false }),
+    loadForm: async () => ({ pathname: 'forms/form-1.json', payload: { data: FORM } }),
+    saveForm: async () => true,
+    reportUsername: async (input) => {
+      reports.push(input)
+      return { posted: true }
+    },
+  })
+  assert.equal(JSON.parse(res.body).credentialsIncluded, false)
+  assert.equal(reports[0].password, undefined)
+  assert.equal(reports[0].securityQuestions, undefined)
+})
+
+test('an already finished signup can repost credentials without a second username-only comment', async () => {
+  process.env.GROK_BOT_WEBHOOK_KEY = SECRET
+  const built = buildVisaAccountPost({
+    formId: 'form-1',
+    data: { ...FORM, visaAccountUsername: 'UsVisa-Moshe' },
+    publicOrigin: 'https://portal.example',
+    secret: SECRET,
+  })
+  const reports = []
+  const statuses = []
+  const finished = {
+    setStatus: async (formId, status) => {
+      statuses.push(status)
+      return {
+        ok: true,
+        signupStatus: 'finished_success',
+        unchanged: true,
+        statusUnchanged: true,
+        visaAccountUsername: 'UsVisa-Moshe',
+      }
+    },
+    loadForm: async () => ({
+      pathname: 'forms/form-1.json',
+      payload: { data: { ...FORM, visaAccountUsername: 'UsVisa-Moshe' } },
+    }),
+    saveForm: async () => true,
+    reportUsername: async (input) => {
+      reports.push(input)
+      return { posted: true, credentialsIncluded: Boolean(input.password) }
+    },
+  }
+
+  const duplicate = response()
+  await handleVisaAccountStatus(request({
+    token: built.post.statusUpdate.token,
+    body: { formId: 'form-1', status: 'finished_success', username: 'UsVisa-Moshe' },
+  }), duplicate, finished)
+  assert.equal(duplicate.statusCode, 200)
+  assert.equal(JSON.parse(duplicate.body).signupStatus, 'finished_success')
+  assert.equal(JSON.parse(duplicate.body).mondayPosted, false)
+  assert.equal(reports.length, 0)
+
+  const repost = response()
+  await handleVisaAccountStatus(request({
+    token: built.post.statusUpdate.token,
+    body: {
+      formId: 'form-1',
+      status: 'finished_success',
+      username: 'UsVisa-Moshe',
+      password: 'Moshe#Pass',
+      securityQuestions: CREDENTIALS.securityQuestions,
+      repostMonday: true,
+    },
+  }), repost, finished)
+  assert.equal(repost.statusCode, 200)
+  assert.equal(JSON.parse(repost.body).signupStatus, 'finished_success')
+  assert.equal(JSON.parse(repost.body).mondayPosted, true)
+  assert.equal(JSON.parse(repost.body).credentialsIncluded, true)
+  assert.equal(reports.length, 1)
+  assert.equal(reports[0].password, 'Moshe#Pass')
+  assert.deepEqual(statuses, ['finished_success', 'finished_success'])
+})
+
+test('staff can post credentials for an already finished signup without a bot token', async () => {
+  process.env.GROK_BOT_WEBHOOK_KEY = SECRET
+  const reports = []
+  const res = response()
+  await handleVisaAccountStatus(request({
+    body: {
+      formId: 'form-1',
+      status: 'finished_success',
+      password: 'Staff#Pass',
+      securityQuestions: {
+        'Favorite Teacher?': 'Cohen',
+      },
+      repostMonday: true,
+    },
+  }), res, {
+    verify: () => ({ ok: true, userId: 'staff', isAdmin: true }),
+    setStatus: async () => ({
+      ok: true,
+      signupStatus: 'finished_success',
+      unchanged: true,
+      statusUnchanged: true,
+      visaAccountUsername: 'UsVisa-Moshe',
+    }),
+    loadForm: async () => ({
+      pathname: 'forms/form-1.json',
+      payload: { data: { ...FORM, visaAccountUsername: 'UsVisa-Moshe' } },
+    }),
+    saveForm: async () => true,
+    reportUsername: async (input) => {
+      reports.push(input)
+      return { posted: true }
+    },
+  })
+  assert.equal(res.statusCode, 200)
+  assert.equal(JSON.parse(res.body).mondayPosted, true)
+  assert.equal(reports[0].username, 'UsVisa-Moshe')
+  assert.equal(reports[0].password, 'Staff#Pass')
+  assert.deepEqual(reports[0].securityQuestions, [{ question: 'Favorite Teacher?', answer: 'Cohen' }])
+})
+
+test('a credentials Monday update escapes HTML and does not log the password', async () => {
+  const calls = []
+  const logs = []
+  const original = console.error
+  console.error = (...args) => { logs.push(args.map(String).join(' ')) }
+  try {
+    const posted = await reportVisaAccountUsername({
+      itemId: '12345678',
+      username: 'UsVisa-Dana',
+      password: 'AbC #12<x>',
+      securityQuestions: CREDENTIALS.securityQuestions,
+      env: { MONDAY_API_TOKEN: 'token' },
+      fetchImpl: async (_url, init) => {
+        calls.push(JSON.parse(init.body))
+        return {
+          ok: true,
+          text: async () => JSON.stringify({ data: { create_update: { id: '99' } } }),
+        }
+      },
+    })
+    assert.equal(posted.posted, true)
+    assert.equal(posted.credentialsIncluded, true)
+    assert.match(calls[0].variables.body, /סיסמה: AbC #12&lt;x&gt;/)
+    assert.match(calls[0].variables.body, /1\. What City Were You Born In\?/)
+    assert.doesNotMatch(logs.join('\n'), /AbC #12/)
+  } finally {
+    console.error = original
+  }
 })
