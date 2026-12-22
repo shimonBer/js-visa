@@ -183,6 +183,13 @@ test('review text missing fields block the fill package, except a street with a 
   ].join('\n'))
   assert.deepEqual(streetAndCityMissing, ['Employer Address', 'Employer City'])
 
+  const missingZip = missingFieldsInReviewText([
+    'Postal Zone/ZIP Code: Does not apply',
+    'Mailing Postal Zone/ZIP Code: ❗ MISSING',
+    'Previous Employer Postal Zone/ZIP Code: Does not apply',
+  ].join('\n'))
+  assert.deepEqual(missingZip, ['Postal Zone/ZIP Code', 'Mailing Postal Zone/ZIP Code'])
+
   const townWithoutStreet = buildGrokFillPackage({
     formId: 'form-1',
     reviewText: 'Street Address (Line 1): ❗ MISSING\nCity: Yeruham\nSurname: COHEN',

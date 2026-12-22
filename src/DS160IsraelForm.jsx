@@ -9,6 +9,7 @@ import { fetchFillStatus, fetchFormBlobPayload, listFormBlobsFromApi, saveFormBl
 import { calculateCompleteness, dateSanityFields, institutionStreetMissing, isCompanyTripPayer } from './lib/formCompleteness.js'
 import { detectLogicalWarnings, logicalWarningsConfirmed } from '../lib/ds160LogicalWarnings.js'
 import { missingFieldsInReviewText } from '../lib/ds160ReviewGate.js'
+import { isMissingPostalCode } from '../lib/postalCode.js'
 import {
   hasUnsubmittedExecution,
   questionnaireEditAction,
@@ -1160,7 +1161,7 @@ function DateSelectInput({
 
 const SECTION_ROOTS = {
   'section-personal': ['passportId', 'passportIssuingCountry', 'passportIssuingCity', 'passportType', 'passportIssueDate', 'passportExpirationDate', 'firstName', 'lastName', 'firstNameEnglish', 'lastNameEnglish', 'hadPreviousName', 'hasTelecode', 'sex', 'maritalStatus', 'birthDateDay', 'birthDateMonth', 'birthDateYear', 'birthCity', 'birthCountry', 'nationality', 'idNumber', 'hasForeignCitizenship', 'isPermanentResidentElsewhere', 'formerSpouses', 'deceasedSpouseName', 'deceasedSpouseBirthDate', 'deceasedSpouseCitizenship', 'deceasedSpouseBirthCityCountry', 'spouseSurnames', 'spouseGivenNames', 'spouseNationality', 'spouseBirthDateDay', 'spouseBirthDateMonth', 'spouseBirthDateYear', 'spouseBirthCity', 'spouseBirthCountry', 'spouseAddressType', 'previousNames', 'foreignNationalities', 'permanentResidencies', 'hasSocialSecurityNumber', 'socialSecurityNumber', 'hasTaxpayerID', 'taxpayerIDNumber', 'lostPassports', 'numberOfFormerSpouses'],
-  'section-address': ['addressStreet', 'addressCity', 'addressCountry', 'addressStreet2', 'mailingStreet', 'mailingCity', 'mailingCountry', 'mailingAddressSame'],
+  'section-address': ['addressStreet', 'addressCity', 'addressZip', 'addressCountry', 'addressStreet2', 'mailingStreet', 'mailingCity', 'mailingZip', 'mailingCountry', 'mailingAddressSame'],
   'section-contact': ['phoneCountryCode', 'phoneNumber', 'email', 'otherPhonesLastFiveYears', 'otherEmailsLastFiveYears'],
   'section-travel': ['specificTravelPlans', 'plannedArrivalDate', 'plannedStayValue', 'plannedStayUnit', 'departureDateUS', 'arrivalCity', 'departureCity', 'accommodationStreet1', 'accommodationCity', 'tripPayerType', 'tripPayerSurname', 'tripPayerGivenName', 'tripPayerPhone', 'tripPayerRelationship', 'tripPayerOrgName', 'tripPayerOrgRelationship', 'tripPayerAddressStreet1', 'tripPayerAddressCity', 'tripPayerAddressCountry', 'locationsToVisit', 'travelingAsGroup', 'visaClass'],
   'section-prior-visits': ['visitedUSBefore', 'previousUSVisits', 'hasUSDriversLicense', 'usDriversLicenses', 'hadUSVisa', 'visaNumber', 'lastVisaIssueDate', 'sameVisaType', 'tenPrinted'],
@@ -3633,6 +3634,7 @@ export default function DS160IsraelForm({
     req('passportExpirationDate')
     req('addressStreet')
     req('addressCity')
+    if (isMissingPostalCode(values.addressZip)) missing.add('addressZip')
     req('addressCountry')
     req('phoneCountryCode')
     req('phoneNumber')
@@ -3766,6 +3768,7 @@ export default function DS160IsraelForm({
     if (values.mailingAddressSame === 'no') {
       req('mailingStreet')
       req('mailingCity')
+      if (isMissingPostalCode(values.mailingZip)) missing.add('mailingZip')
     }
     if (values.otherPhonesLastFiveYears === 'yes') {
       const phones = values.otherPhones || []
@@ -4742,6 +4745,12 @@ export default function DS160IsraelForm({
           translated = result.translated
           attachmentLabels = result.attachmentLabels
           pdfBase64 = result.pdfBase64
+          if (result.resolvedPostalCodes?.addressZip) {
+            setValue('addressZip', result.resolvedPostalCodes.addressZip, { shouldDirty: true })
+          }
+          if (result.resolvedPostalCodes?.mailingZip) {
+            setValue('mailingZip', result.resolvedPostalCodes.mailingZip, { shouldDirty: true })
+          }
         } catch (e) {
           setTranslateUi((s) => ({
             ...s,
@@ -6294,18 +6303,21 @@ export default function DS160IsraelForm({
                       <span className="text-red-500 text-sm">{fieldTooLongMessage('addressState', watch('addressState'))}</span>
                     )}
                   </div>
-                  <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">מיקוד<OptionalBadge /></label>
+                  <div id="field-addressZip">
+                    <label className="block text-sm font-medium text-slate-700 mb-1">מיקוד</label>
                     <input
                       {...register('addressZip')}
                       autoComplete="postal-code"
                       inputMode="numeric"
                       placeholder="לדוגמה: 6473214"
                       dir="ltr"
-                      className={`w-full rounded-xl p-2 border text-sm ${fieldTooLongMessage('addressZip', watch('addressZip')) ? 'border-red-400 bg-red-50' : 'border-slate-200'}`}
+                      className={`w-full rounded-xl p-2 border text-sm ${fieldTooLongMessage('addressZip', watch('addressZip')) || translationErrors.has('addressZip') ? 'border-red-400 bg-red-50' : 'border-slate-200'}`}
                     />
                     {fieldTooLongMessage('addressZip', watch('addressZip')) && (
                       <span className="text-red-500 text-sm">{fieldTooLongMessage('addressZip', watch('addressZip'))}</span>
+                    )}
+                    {translationErrors.has('addressZip') && !fieldTooLongMessage('addressZip', watch('addressZip')) && (
+                      <span className="text-red-500 text-sm">יש למלא מיקוד</span>
                     )}
                   </div>
                   <div>
@@ -6336,16 +6348,19 @@ export default function DS160IsraelForm({
                             className="w-full rounded-xl p-2 border border-slate-200 text-sm"
                           />
                         </div>
-                        <div>
-                          <label className="block text-sm font-medium text-slate-700 mb-1">מיקוד<OptionalBadge /></label>
+                        <div id="field-mailingZip">
+                          <label className="block text-sm font-medium text-slate-700 mb-1">מיקוד</label>
                           <input
                             {...register('mailingZip')}
                             autoComplete="postal-code"
                             inputMode="numeric"
                             placeholder="לדוגמה: 10001"
                             dir="ltr"
-                            className="w-full rounded-xl p-2 border border-slate-200 text-sm"
+                            className={`w-full rounded-xl p-2 border text-sm ${translationErrors.has('mailingZip') ? 'border-red-400 bg-red-50' : 'border-slate-200'}`}
                           />
+                          {translationErrors.has('mailingZip') && (
+                            <span className="text-red-500 text-sm">יש למלא מיקוד דואר</span>
+                          )}
                         </div>
                         <FormInput register={register} getFieldError={getFieldError} label="מדינה / ארץ" name="mailingCountry" hint="לדוגמה: Israel" />
                       </div>

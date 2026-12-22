@@ -4,6 +4,7 @@
  */
 
 import { collectOverlongFieldPaths, limitForPortalField } from '../../lib/ds160CityLength.js'
+import { isMissingPostalCode } from '../../lib/postalCode.js'
 
 export const FIELD_META = {
   // Personal
@@ -33,6 +34,8 @@ export const FIELD_META = {
   // Address
   addressStreet:            { label: 'רחוב מגורים' },
   addressCity:              { label: 'עיר מגורים' },
+  addressZip:               { label: 'מיקוד מגורים' },
+  mailingZip:               { label: 'מיקוד דואר' },
   addressCountry:           { label: 'מדינת מגורים' },
   phoneCountryCode:         { label: 'קידומת טלפון' },
   phoneNumber:              { label: 'מספר טלפון' },
@@ -254,6 +257,9 @@ export function calculateCompleteness(data) {
   // ── Address / Contact ──
   req('addressStreet')
   req('addressCity')
+  if (isMissingPostalCode(d.addressZip)) {
+    list.push({ field: 'addressZip', label: FIELD_META.addressZip.label })
+  }
   req('addressCountry')
   req('phoneCountryCode')
   req('phoneNumber')
@@ -311,6 +317,9 @@ export function calculateCompleteness(data) {
   if (d.mailingAddressSame === 'no') {
     req('mailingStreet')
     req('mailingCity')
+    if (isMissingPostalCode(d.mailingZip)) {
+      list.push({ field: 'mailingZip', label: FIELD_META.mailingZip.label })
+    }
   }
   if (d.otherPhonesLastFiveYears === 'yes') {
     const phones = d.otherPhones || []

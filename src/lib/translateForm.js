@@ -92,6 +92,17 @@ export async function translateFormToEnglish(values, opts = {}) {
     .filter(Boolean)
 
   const pdfBase64 = typeof json.pdfBase64 === 'string' ? json.pdfBase64 : ''
+  const resolved = json.resolvedPostalCodes && typeof json.resolvedPostalCodes === 'object'
+    ? json.resolvedPostalCodes
+    : {}
 
-  return { translated, attachmentLabels, pdfBase64 }
+  return {
+    translated,
+    attachmentLabels,
+    pdfBase64,
+    resolvedPostalCodes: {
+      addressZip: String(resolved.addressZip || '').trim(),
+      mailingZip: String(resolved.mailingZip || '').trim(),
+    },
+  }
 }

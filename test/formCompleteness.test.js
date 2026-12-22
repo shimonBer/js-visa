@@ -106,6 +106,7 @@ test('yes toggles require their sub-fields', () => {
   for (const field of [
     'mailingStreet',
     'mailingCity',
+    'mailingZip',
     'otherPhones.0.number',
     'otherEmails.0.address',
     'specializedSkillsDescription',
@@ -115,6 +116,14 @@ test('yes toggles require their sub-fields', () => {
   ]) {
     assert.equal(fields.includes(field), true, field)
   }
+})
+
+test('home and mailing postal codes are required and Does Not Apply does not count', () => {
+  assert.equal(missing({}).includes('addressZip'), true)
+  assert.equal(missing({ addressZip: 'Does Not Apply' }).includes('addressZip'), true)
+  assert.equal(missing({ addressZip: '6473214' }).includes('addressZip'), false)
+  assert.equal(missing({ mailingAddressSame: 'yes', mailingZip: '' }).includes('mailingZip'), false)
+  assert.equal(missing({ mailingAddressSame: 'no', mailingZip: '' }).includes('mailingZip'), true)
 })
 
 test('arrival, departure, and passport dates follow CEAC order', () => {

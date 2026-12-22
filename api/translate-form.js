@@ -12,6 +12,7 @@ import {
   fillMissingInstitutionAddressesInText,
   resolveMissingInstitutionAddresses,
 } from '../lib/institutionAddresses.js'
+import { resolveApplicantPostalCodes } from '../lib/applicantPostalCode.js'
 import { lockAnswerSheetToReview } from '../lib/alignReviewValues.js'
 import { gateStageDispatch } from '../lib/flowConfig.js'
 import { OPENAI_MODELS } from '../lib/openaiModels.js'
@@ -668,7 +669,7 @@ HOME ADDRESS
 * State/Province (can check Does not apply)
   Rule: Israel has no states → Does not apply
 * Postal Zone/ZIP Code
-  Rule: use addressZip if present; otherwise → Does not apply
+  Rule: use addressZip. A home postal code is required. Never write Does not apply for this field. If it is still empty after lookup, write ❗ MISSING.
 * Country
   Rule: always Israel (unless another country of residence is specified)
 
@@ -681,7 +682,7 @@ HOME ADDRESS
     * City: mailingCity
     * State/Province (can check Does not apply)
       Rule: Does not apply (Israeli address has no state)
-    * Postal Zone/ZIP Code: mailingZip (if empty → Does not apply)
+    * Postal Zone/ZIP Code: mailingZip. A mailing postal code is required. Never write Does not apply for this field. If it is still empty after lookup, write ❗ MISSING.
     * Country: mailingCountry
   * IF YES:
     Mailing Address: SAME AS HOME ADDRESS
@@ -1538,6 +1539,13 @@ export default async function handler(req, res) {
       return jsonResponse(res, 400, { error: 'Missing data object' })
     }
     const data = normalizeDs160SourceData(sourceData)
+    const postal = await resolveApplicantPostalCodes(data, apiKey, {
+      log: (message) => console.log('[translate-form]', message),
+    })
+    if (postal?.data && typeof postal.data === 'object') {
+      if (postal.data.addressZip) data.addressZip = postal.data.addressZip
+      if (postal.data.mailingZip) data.mailingZip = postal.data.mailingZip
+    }
 
     if (body?.force === true) {
       const retryGate = await gateStageDispatch('translation', { retry: true })
@@ -1870,7 +1878,15 @@ Output ONLY valid JSON with no extra explanation.`
       ? autofillText + '\n\n━━━ DS160_ANSWER_SHEET ━━━\n' + JSON.stringify(answerSheet)
       : autofillText
 
-    return jsonResponse(res, 200, { translated: translatedWithSheet, analyzedAttachments, pdfBase64 })
+    return jsonResponse(res, 200, {
+      translated: translatedWithSheet,
+      analyzedAttachments,
+      pdfBase64,
+      resolvedPostalCodes: {
+        addressZip: data.addressZip || '',
+        mailingZip: data.mailingZip || '',
+      },
+    })
   } catch (e) {
     const msg = e?.name === 'AbortError' ? 'OpenAI request timed out' : e?.message || 'translate-form error'
     console.error('[translate-form]', e)

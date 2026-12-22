@@ -60,7 +60,7 @@ export async function translateAndSubmitForm(form, overrides = {}) {
 
   const loaded = await deps.fetchFormBlobPayload(pathname)
   const payload = loaded?.payload && typeof loaded.payload === 'object' ? loaded.payload : {}
-  const data = payload.data && typeof payload.data === 'object' ? payload.data : null
+  let data = payload.data && typeof payload.data === 'object' ? payload.data : null
   if (!data) throw new Error('לא נמצאו נתוני הטופס')
 
   const s3Documents = Array.isArray(payload.s3Documents) ? payload.s3Documents : []
@@ -82,6 +82,13 @@ export async function translateAndSubmitForm(form, overrides = {}) {
     translated = String(result?.translated || '').trim()
     if (!translated) throw new Error('התרגום חזר ריק')
     attachmentLabels = Array.isArray(result.attachmentLabels) ? result.attachmentLabels : []
+    if (result?.resolvedPostalCodes?.addressZip || result?.resolvedPostalCodes?.mailingZip) {
+      data = {
+        ...data,
+        ...(result.resolvedPostalCodes.addressZip ? { addressZip: result.resolvedPostalCodes.addressZip } : {}),
+        ...(result.resolvedPostalCodes.mailingZip ? { mailingZip: result.resolvedPostalCodes.mailingZip } : {}),
+      }
+    }
     const pdfBase64 = String(result?.pdfBase64 || '').trim()
     if (pdfBase64) {
       try {

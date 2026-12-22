@@ -4,6 +4,7 @@ import test from 'node:test'
 import {
   fillStatusOnSave,
   nextFillStatus,
+  nextSignupStatus,
   normalizeFillStatus,
   resolveShownFillStatus,
   signupStatusFields,
@@ -46,6 +47,29 @@ test('status only moves forward, except a failure and a re-run', () => {
     unchanged: false,
   })
   assert.equal(nextFillStatus('draft', 'banana').ok, false)
+})
+
+test('visa-account signup can leave finished_failure for a later run', () => {
+  assert.deepEqual(nextSignupStatus('finished_failure', 'starting_request'), {
+    ok: true,
+    status: 'starting_request',
+    unchanged: false,
+  })
+  assert.deepEqual(nextSignupStatus('finished_failure', 'querying_request'), {
+    ok: true,
+    status: 'querying_request',
+    unchanged: false,
+  })
+  assert.deepEqual(nextSignupStatus('finished_failure', 'finished_success'), {
+    ok: true,
+    status: 'finished_success',
+    unchanged: false,
+  })
+  assert.deepEqual(nextFillStatus('finished_failure', 'starting_request'), {
+    ok: true,
+    status: 'finished_failure',
+    unchanged: true,
+  })
 })
 
 test('legacy CEAC stamp displays as a successful finish until a newer status is stored', () => {

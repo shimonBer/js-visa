@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { signGrokStatusToken } from '../lib/grokBotFill.js'
+import { nextSignupStatus } from '../lib/applicantFillStatus.js'
 import { handleVisaAccount, handleVisaAccountPayload, handleVisaAccountStatus } from '../lib/grokBotRoutes.js'
 import { buildVisaAccountPost, reportVisaAccountUsername } from '../lib/visaAccount.js'
 
@@ -94,6 +95,7 @@ test('visa account start posts that body and marks the stage as querying', async
       posted.push(post)
       return { ok: true, status: 200 }
     },
+    resolvePostal: async (data) => ({ data, resolved: [], unresolved: [], changed: false }),
     setStatus: async (formId, status, opts) => {
       statuses.push({ formId, status, opts })
       return { ok: true, signupStatus: status }
@@ -241,6 +243,133 @@ test('finished_success without a username is logged and does not post a Monday u
   } finally {
     console.error = original
   }
+})
+
+test('visa-account status can move a failed signup to starting_request and finished_success', async () => {
+  process.env.GROK_BOT_WEBHOOK_KEY = SECRET
+  const built = buildVisaAccountPost({
+    formId: 'form-1',
+    data: FORM,
+    publicOrigin: 'https://portal.example',
+    secret: SECRET,
+  })
+  let current = 'finished_failure'
+  const setStatus = async (_formId, status) => {
+    const applied = nextSignupStatus(current, status)
+    current = applied.status
+    return { ok: true, signupStatus: applied.status, unchanged: applied.unchanged }
+  }
+
+  const starting = response()
+  await handleVisaAccountStatus(request({
+    token: built.post.statusUpdate.token,
+    body: { formId: 'form-1', status: 'starting_request' },
+  }), starting, { setStatus })
+  assert.equal(starting.statusCode, 200)
+  assert.deepEqual(JSON.parse(starting.body), {
+    ok: true,
+    signupStatus: 'starting_request',
+    unchanged: false,
+  })
+
+  current = 'finished_failure'
+  const success = response()
+  await handleVisaAccountStatus(request({
+    token: built.post.statusUpdate.token,
+    body: { formId: 'form-1', status: 'finished_success', username: 'usvisa-dana' },
+  }), success, {
+    setStatus,
+    loadForm: async () => ({ pathname: 'forms/form-1.json', payload: { data: FORM } }),
+    saveForm: async () => true,
+    reportUsername: async () => ({ posted: true }),
+  })
+  assert.equal(success.statusCode, 200)
+  assert.equal(JSON.parse(success.body).signupStatus, 'finished_success')
+})
+
+test('visa-account status still rejects a missing or foreign token', async () => {
+  process.env.GROK_BOT_WEBHOOK_KEY = SECRET
+  const res = response()
+  await handleVisaAccountStatus(request({
+    body: { formId: 'form-1', status: 'starting_request' },
+  }), res, {
+    setStatus: async () => {
+      throw new Error('status must not be written without a token')
+    },
+  })
+  assert.equal(res.statusCode, 401)
+})
+
+test('visa-account dispatch stops when the applicant zip is missing and lookup cannot verify one', async () => {
+  process.env.GROK_BOT_WEBHOOK_KEY = SECRET
+  process.env.JVISA_WEBHOOK_URL = 'https://bot.example/hook'
+  process.env.JVISA_WEBHOOK_SECRET = 'webhook-secret'
+  const posted = []
+  const statuses = []
+  const res = response()
+  await handleVisaAccount(request({
+    headers: { host: 'portal.example', 'x-forwarded-proto': 'https' },
+    body: { formId: 'form-1' },
+  }), res, {
+    verify: () => ({ ok: true, userId: 'staff', isAdmin: true }),
+    loadForm: async () => ({
+      pathname: 'forms/form-1.json',
+      payload: { data: { ...FORM, addressZip: '' } },
+    }),
+    saveForm: async () => true,
+    gate: async () => ({ ok: true }),
+    resolvePostal: async (data) => ({
+      data,
+      resolved: [],
+      unresolved: [{ field: 'addressZip', reason: 'לא נמצא מיקוד מאומת לכתובת המבקש 12 Herzl St, Tel Aviv' }],
+      changed: false,
+    }),
+    postWebhook: async (post) => {
+      posted.push(post)
+      return { ok: true, status: 200 }
+    },
+    setStatus: async (formId, status, opts) => {
+      statuses.push({ formId, status, opts })
+      return { ok: true, signupStatus: status }
+    },
+  })
+  assert.equal(res.statusCode, 400)
+  assert.equal(posted.length, 0)
+  assert.match(JSON.parse(res.body).error, /לא נמצא מיקוד מאומת/)
+  assert.equal(statuses[0].status, 'finished_failure')
+})
+
+test('visa-account dispatch uses a looked-up applicant zip and does not send an empty code', async () => {
+  process.env.GROK_BOT_WEBHOOK_KEY = SECRET
+  process.env.JVISA_WEBHOOK_URL = 'https://bot.example/hook'
+  process.env.JVISA_WEBHOOK_SECRET = 'webhook-secret'
+  const saved = []
+  const res = response()
+  await handleVisaAccount(request({
+    headers: { host: 'portal.example', 'x-forwarded-proto': 'https' },
+    body: { formId: 'form-1' },
+  }), res, {
+    verify: () => ({ ok: true, userId: 'staff', isAdmin: true }),
+    loadForm: async () => ({
+      pathname: 'forms/form-1.json',
+      payload: { data: { ...FORM, addressZip: '' } },
+    }),
+    saveForm: async (pathname, payload) => {
+      saved.push({ pathname, zip: payload.data.addressZip })
+      return true
+    },
+    gate: async () => ({ ok: true }),
+    resolvePostal: async (data) => ({
+      data: { ...data, addressZip: '6100000' },
+      resolved: [{ field: 'addressZip', postalCode: '6100000' }],
+      unresolved: [],
+      changed: true,
+    }),
+    postWebhook: async () => ({ ok: true, status: 200 }),
+    setStatus: async (_formId, status) => ({ ok: true, signupStatus: status }),
+  })
+  assert.equal(res.statusCode, 200)
+  assert.equal(saved[0].zip, '6100000')
 })
 
 test('a visa username comment is a Monday text update and never includes a password', async () => {
