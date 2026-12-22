@@ -168,7 +168,7 @@ test('stage order and numbering follow a custom config and keep ds-160', () => {
   assert.deepEqual(ids(flow.stages), ['signup', 'i94', 'ds-160', 'filling', 'translation', 'monday'])
   assert.equal(flow.stages.find((stage) => stage.id === 'i94').state, 'disabled')
   assert.equal(flow.stages.find((stage) => stage.id === 'ds-160').state, 'done')
-  assert.equal(flow.stages.find((stage) => stage.id === 'signup').state, 'upcoming')
+  assert.equal(flow.stages.find((stage) => stage.id === 'signup').state, 'current')
   assert.equal(flow.currentId, null)
 })
 

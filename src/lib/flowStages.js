@@ -371,7 +371,7 @@ function assemble(record, plan, config) {
     if (item.id === 'i94') return { ...stage, state: i94StageState(record) }
     if (item.id === 'signup') {
       const started = Boolean(normalizeFillStatus(record?.signupStatus))
-      if (plan.states.monday === 'done' && !started) return { ...stage, state: 'current' }
+      if (plan.states['ds-160'] === 'done' && !started) return { ...stage, state: 'current' }
       return { ...stage, state: 'upcoming' }
     }
     return { ...stage, state: plan.states[item.id] || 'upcoming' }

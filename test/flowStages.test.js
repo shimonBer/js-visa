@@ -140,7 +140,7 @@ test('US Sign-up stays off until it is switched on', () => {
   assert.equal(flow.stages.filter((stage) => stage.state !== 'disabled').length, 5)
 })
 
-test('an enabled embassy sign-up stays upcoming until Monday is done, then becomes the open step', () => {
+test('an enabled embassy sign-up opens once the official filing is done, without waiting for Monday', () => {
   const config = normalizeFlowStages([
     { id: 'signup', enabled: true, mode: 'manual', retryable: true },
   ])
@@ -149,10 +149,21 @@ test('an enabled embassy sign-up stays upcoming until Monday is done, then becom
   assert.equal(early.stages.find((stage) => stage.id === 'signup').label, 'הרשמה לשגרירות')
   assert.equal(signupAwaitingStart({ fillStatus: 'starting_request', isComplete: true }, config), false)
 
-  const ready = { fillStatus: 'sent_to_monday' }
-  const flow = describeApplicationFlow(ready, { config })
-  assert.equal(flow.stages.find((stage) => stage.id === 'signup').state, 'current')
-  assert.equal(signupAwaitingStart(ready, config), true)
+  const filed = { fillStatus: 'finished_success' }
+  const open = describeApplicationFlow(filed, { config })
+  assert.equal(open.stages.find((stage) => stage.id === 'monday').state, 'upcoming')
+  assert.equal(open.stages.find((stage) => stage.id === 'signup').state, 'current')
+  assert.equal(signupAwaitingStart(filed, config), true)
+
+  const mondayFailed = { fillStatus: 'finished_success', mondayFailed: true, mondayDetail: 'לא נמצא כרטיס' }
+  const blocked = describeApplicationFlow(mondayFailed, { config })
+  assert.equal(blocked.stages.find((stage) => stage.id === 'monday').state, 'failed')
+  assert.equal(blocked.stages.find((stage) => stage.id === 'signup').state, 'current')
+  assert.equal(signupAwaitingStart(mondayFailed, config), true)
+
+  const sent = { fillStatus: 'sent_to_monday' }
+  assert.equal(describeApplicationFlow(sent, { config }).stages.find((stage) => stage.id === 'signup').state, 'current')
+  assert.equal(signupAwaitingStart(sent, config), true)
 })
 
 test('a failed translation, Monday upload, or sign-up can be rerun on its own stage', () => {
