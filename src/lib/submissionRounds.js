@@ -378,7 +378,7 @@ export function readinessCopy({ missing = 0, unverified = 0 } = {}) {
 
 export function primarySubmitLabel({ guest = false, mode = 'edit', busy = false } = {}) {
   if (busy) return guest ? 'שולח…' : 'מתרגם…'
-  if (mode === 'correction') return 'הגש לבדיקה מחדש'
+  if (mode === 'correction') return 'המשך לתרגום'
   if (mode === 'refusal') return 'הגש מחדש אחרי סירוב'
-  return guest ? 'שליחה לבדיקה' : 'הגש לבדיקה'
+  return guest ? 'שליחה לבדיקה' : 'המשך לתרגום'
 }
