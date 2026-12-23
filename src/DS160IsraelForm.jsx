@@ -5,7 +5,8 @@ import { saveFormDraftToBrowser, loadFormDraftFromBrowser } from './lib/formStor
 import { serializeFormValuesForJson } from './lib/serializeFormPayload.js'
 import { firstFile, uploadFormDocumentsToS3 } from './lib/uploadFormDocuments.js'
 import { buildFormId } from './lib/formId.js'
-import { fetchFillStatus, fetchFormBlobPayload, listFormBlobsFromApi, saveFormBlobPayload, setApplicantStatus } from './lib/formBlob.js'
+import { fetchFillStatus, fetchFormBlobPayload, listFormBlobsFromApi, resetApplicantSteps, saveFormBlobPayload, setApplicantStatus } from './lib/formBlob.js'
+import { effectiveDs160FilledAt } from '../lib/applicantFillStatus.js'
 import { calculateCompleteness, dateSanityFields, institutionStreetMissing, isCompanyTripPayer } from './lib/formCompleteness.js'
 import { detectLogicalWarnings, logicalWarningsConfirmed } from '../lib/ds160LogicalWarnings.js'
 import { missingFieldsInReviewText } from '../lib/ds160ReviewGate.js'
@@ -48,6 +49,7 @@ import TranslateJobPanel from './TranslateJobPanel.jsx'
 import {
   buildTranslationFingerprint,
   cleanSignaturesForFiles,
+  clearTranslationCache,
   loadTranslationCache,
   normalizeStoredTranslation,
   saveTranslationCache,
@@ -87,6 +89,7 @@ import {
   changedFieldPaths,
   comparableSnapshot,
   deriveSubmissions,
+  officialSubmissions,
   markLatestOfficialDs160,
   officialDs160Complete,
   primarySubmitLabel,
@@ -2095,14 +2098,22 @@ export default function DS160IsraelForm({
   const [previousVisaOcr, setPreviousVisaOcr] = useState({ status: 'idle', message: '' })
   const [docPanels, setDocPanels] = useState({})
   const docApplyRef = useRef({})
+  const roundStartedAtRef = useRef(String(initialBlob?.roundStartedAt || ''))
   const [submissions, setSubmissions] = useState(() => deriveSubmissions(initialBlob, {
     fillStatus: initialBlob?.fillStatus,
-    ds160FilledAt: initialBlob?.ds160FilledAt,
+    ds160FilledAt: effectiveDs160FilledAt({
+      ds160FilledAt: initialBlob?.ds160FilledAt,
+      roundStartedAt: roundStartedAtRef.current,
+    }),
   }))
   const submissionsRef = useRef(submissions)
   submissionsRef.current = submissions
   const submissionBaselineRef = useRef(submissions.length ? (submissions[submissions.length - 1].snapshot || null) : null)
-  const [returnMode, setReturnMode] = useState(submissions.length ? 'choose' : 'edit')
+  const [returnMode, setReturnMode] = useState(
+    officialSubmissions(submissions).length && !roundStartedAtRef.current ? 'choose' : 'edit',
+  )
+  const [previousSubmissionsOpen, setPreviousSubmissionsOpen] = useState(false)
+  const [newSubmissionBusy, setNewSubmissionBusy] = useState(false)
   const [postSubmitKind, setPostSubmitKind] = useState('')
   const [baselineVersion, setBaselineVersion] = useState(0)
   const [formReadyTick, setFormReadyTick] = useState(0)
@@ -2313,17 +2324,35 @@ export default function DS160IsraelForm({
     if (submissionsRef.current.length) return
     const derived = deriveSubmissions(initialBlob, {
       fillStatus: applicantStatus || initialBlob?.fillStatus,
-      ds160FilledAt: initialBlob?.ds160FilledAt,
+      ds160FilledAt: effectiveDs160FilledAt({
+        ds160FilledAt: initialBlob?.ds160FilledAt,
+        roundStartedAt: roundStartedAtRef.current || initialBlob?.roundStartedAt,
+      }),
       hasTranslation: translationReady,
     })
     if (!derived.length) return
     submissionsRef.current = derived
     setSubmissions(derived)
-    setReturnMode((mode) => (mode === 'edit' ? 'choose' : mode))
+    setReturnMode((mode) => (mode === 'edit' && officialSubmissions(derived).length ? 'choose' : mode))
   }, [initialBlob, applicantStatus, translationReady])
 
   useEffect(() => {
-    if (!officialDs160Complete({ fillStatus: applicantStatus, ds160FilledAt: initialBlob?.ds160FilledAt })) return
+    if (!previousSubmissionsOpen) return undefined
+    function onKey(event) {
+      if (event.key === 'Escape') setPreviousSubmissionsOpen(false)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [previousSubmissionsOpen])
+
+  useEffect(() => {
+    if (!officialDs160Complete({
+      fillStatus: applicantStatus,
+      ds160FilledAt: effectiveDs160FilledAt({
+        ds160FilledAt: initialBlob?.ds160FilledAt,
+        roundStartedAt: roundStartedAtRef.current || initialBlob?.roundStartedAt,
+      }),
+    })) return
     setSubmissions((current) => {
       const next = markLatestOfficialDs160(current)
       if (next === current) return current
@@ -2715,6 +2744,7 @@ export default function DS160IsraelForm({
       fileMeta,
       s3Documents,
       ...(translation ? { translation } : {}),
+      ...(roundStartedAtRef.current ? { roundStartedAt: roundStartedAtRef.current } : {}),
       ...(submissionsRef.current.length ? { submissions: submissionsRef.current } : {}),
       ...(executionRef.current ? { execution: executionRef.current } : {}),
     }
@@ -5201,8 +5231,22 @@ export default function DS160IsraelForm({
   const contactGivenNamesError = getFieldError('contactGivenNames')
   const contactOrganizationError = getFieldError('contactOrganization')
   const completeness = calculateCompleteness(allFormValues)
+  const hasTranslation = translationReady || Boolean(String(translateUi.text || '').trim())
+  const liveDs160FilledAt = effectiveDs160FilledAt({
+    ds160FilledAt: initialBlob?.ds160FilledAt,
+    roundStartedAt: roundStartedAtRef.current || initialBlob?.roundStartedAt,
+  })
+  const roundStillFresh = Boolean(roundStartedAtRef.current || initialBlob?.roundStartedAt)
+    && !hasTranslation
+    && (applicantStatus === 'draft' || !applicantStatus)
+    && !officialDs160Complete({ fillStatus: applicantStatus, ds160FilledAt: liveDs160FilledAt })
+  const stepsSettled = !roundStillFresh && officialDs160Complete({
+    fillStatus: applicantStatus,
+    ds160FilledAt: liveDs160FilledAt,
+  })
   const flowRecord = {
     fillStatus: applicantStatus,
+    pipeline: roundStillFresh ? 'fresh' : stepsSettled ? 'settled' : '',
     fillDetail: applicantDetail,
     isComplete: completeness.isComplete,
     missingCount: completeness.missingFields.length,
@@ -5220,7 +5264,6 @@ export default function DS160IsraelForm({
     signupStatus,
     signupDetail,
   }
-  const hasTranslation = translationReady || Boolean(String(translateUi.text || '').trim())
   const sectionNav = [
     { label: 'מידע אישי', id: 'section-personal' },
     { label: 'כתובות', id: 'section-address' },
@@ -5479,33 +5522,61 @@ export default function DS160IsraelForm({
     return true
   }
 
-  function enterCorrectionMode() {
-    setPostSubmitKind('')
-    if (!submissionBaselineRef.current) {
-      const last = submissions[submissions.length - 1]
-      const { data } = serializeFormValuesForJson(getValues())
-      submissionBaselineRef.current = last?.snapshot || comparableSnapshot(data)
+  async function startNewSubmission() {
+    if (newSubmissionBusy) return
+    const formKey = formUUIDRef.current || storageFormId
+    setNewSubmissionBusy(true)
+    try {
+      let stamp = new Date().toISOString()
+      if (!guestMode) {
+        const saved = await resetApplicantSteps(formKey)
+        stamp = saved.roundStartedAt || stamp
+      }
+      roundStartedAtRef.current = stamp
+      translationRef.current = null
+      setTranslationReady(false)
+      stopTranslatePoll()
+      translateDismissedRef.current = true
+      rememberedTranslateJobRef.current = ''
+      officialFillSentRef.current = false
+      setTranslateUi({
+        open: false,
+        text: '',
+        loading: false,
+        error: '',
+        attachmentLabels: [],
+        pdfBase64: '',
+        phase: '',
+        issues: [],
+        warnings: [],
+        jobId: '',
+        pdfUrl: '',
+        fileName: '',
+        pdfStatus: '',
+        mondayUpload: '',
+        mondayUploadError: '',
+        detail: '',
+      })
+      signupStatusAtRef.current = stamp
+      setSignupStatus('')
+      setSignupDetail('')
+      applyApplicantStatus('draft', stamp, '')
+      setReturnMode('edit')
+      setPostSubmitKind('')
+      setSubmittedPdfMonday({ status: '', itemId: '', message: '' })
+      setGrokFillNote('')
+      setGrokFillFailed(false)
+      try {
+        await clearTranslationCache(storageFormId)
+      } catch {
+        /* the saved form no longer carries the translation */
+      }
+      await onSaveDraft({ quiet: true })
+    } catch (error) {
+      setAsyncFlow({ phase: 'error', message: error?.message || 'לא הצלחנו לפתוח הגשה חדשה.' })
+    } finally {
+      setNewSubmissionBusy(false)
     }
-    setReturnMode('correction')
-    setBaselineVersion((version) => version + 1)
-  }
-
-  function enterRefusalMode() {
-    setPostSubmitKind('')
-    if (!submissionBaselineRef.current) {
-      const last = submissions[submissions.length - 1]
-      const { data } = serializeFormValuesForJson(getValues())
-      submissionBaselineRef.current = last?.snapshot || comparableSnapshot(data)
-    }
-    setValue('refusedOrDeniedUS', 'yes', { shouldDirty: true })
-    setReturnMode('refusal')
-    setBaselineVersion((version) => version + 1)
-    window.setTimeout(() => {
-      scrollWithinForm(
-        document.getElementById('field-refusedOrDeniedExplanation') || document.getElementById('field-refusedOrDeniedUS'),
-        'center',
-      )
-    }, 180)
   }
 
   function finishLeave(allowed) {
@@ -5586,6 +5657,25 @@ export default function DS160IsraelForm({
             >
               {guestMode ? 'שמירה' : 'שמור טיוטה'}
             </button>
+            {officialSubmissions(submissions).length > 0 && (
+              <button
+                type="button"
+                onClick={() => setPreviousSubmissionsOpen(true)}
+                className="rounded-lg border border-line bg-white px-3.5 py-2 text-sm font-semibold leading-none text-slate-700 hover:bg-paper"
+              >
+                הגשות קודמות
+              </button>
+            )}
+            {officialSubmissions(submissions).length > 0 && (
+              <button
+                type="button"
+                disabled={newSubmissionBusy}
+                onClick={() => { void startNewSubmission() }}
+                className="rounded-lg border border-line bg-white px-3.5 py-2 text-sm font-semibold leading-none text-slate-700 hover:bg-paper disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {newSubmissionBusy ? 'פותח…' : 'הגשה חדשה (המידע לא ימחק)'}
+              </button>
+            )}
             {!guestMode && onExitToHome && !exitInShell && (
               <button
                 type="button"
@@ -5723,20 +5813,9 @@ export default function DS160IsraelForm({
           </div>
         </div>
 
-      {(postSubmitKind || submissions.length > 0) && (
+      {postSubmitKind && (
         <div className="mx-auto mt-3 w-full max-w-4xl space-y-3 px-4 md:px-6">
-          {postSubmitKind && <PostSubmitCard kind={postSubmitKind} />}
-          {submissions.length > 0 && (
-            <ReturningClientCard
-              submissions={submissions}
-              mode={returnMode}
-              changedPaths={changedPathList}
-              downloadingField={downloadingPdfField}
-              onCorrect={enterCorrectionMode}
-              onRefusal={enterRefusalMode}
-              onDownload={(doc) => { void handleDownloadSubmittedPdf(doc) }}
-            />
-          )}
+          <PostSubmitCard kind={postSubmitKind} />
         </div>
       )}
 
@@ -7564,6 +7643,7 @@ export default function DS160IsraelForm({
                         לא רלוונטי
                       </label>
                     </div>
+                    <AddressLookupHint hints={addressLookupHints} name="employerZip" />
                   </div>
                   <FormInput register={register} getFieldError={getFieldError} label="טלפון" name="employerPhone" type="tel" digitsOnly />
                   <CountrySelect register={register} setValue={setValue} watch={watch} getFieldError={getFieldError} label="מדינה" name="employerCountry" />
@@ -7667,6 +7747,7 @@ export default function DS160IsraelForm({
                             לא רלוונטי
                           </label>
                         </div>
+                        <AddressLookupHint hints={addressLookupHints} name={`previousEmployments.${i}.zip`} />
                       </div>
                       <CountrySelect register={register} setValue={setValue} watch={watch} getFieldError={getFieldError} label="מדינה" name={`previousEmployments.${i}.country`} />
                       <FormInput register={register} getFieldError={getFieldError} label="טלפון" name={`previousEmployments.${i}.phone`} type="tel" digitsOnly />
@@ -7773,6 +7854,7 @@ export default function DS160IsraelForm({
                             לא רלוונטי
                           </label>
                         </div>
+                        <AddressLookupHint hints={addressLookupHints} name={`educationRecords.${i}.zip`} />
                       </div>
                       <CountrySelect register={register} setValue={setValue} watch={watch} getFieldError={getFieldError} label="מדינה" name={`educationRecords.${i}.country`} />
                     </div>
@@ -8523,6 +8605,36 @@ export default function DS160IsraelForm({
       </nav>
       </div>
 
+      {previousSubmissionsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="הגשות קודמות"
+          onClick={() => setPreviousSubmissionsOpen(false)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setPreviousSubmissionsOpen(false)
+          }}
+        >
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto" onClick={(event) => event.stopPropagation()}>
+            <div className="mb-2 flex justify-start">
+              <button
+                type="button"
+                className="rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-paper"
+                onClick={() => setPreviousSubmissionsOpen(false)}
+              >
+                סגירה
+              </button>
+            </div>
+            <ReturningClientCard
+              submissions={submissions}
+              downloadingField={downloadingPdfField}
+              onDownload={(doc) => { void handleDownloadSubmittedPdf(doc) }}
+            />
+          </div>
+        </div>
+      )}
+
       {leavePromptOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
           <div className="flex w-full max-w-md flex-col gap-4 rounded-2xl bg-white p-6 shadow-2xl" dir="rtl">
@@ -8720,6 +8832,7 @@ export default function DS160IsraelForm({
         primaryDisabled={submitBusy || warningsBlockSubmit || unverifiedDocuments > 0 || (guestMode && !guestCanSubmit)}
         onPrimary={() => { if (guestMode) void submitGuestForm(); else void handleSubmitForAutofill() }}
         readiness={readiness}
+        chooseHint="כדי להתחיל סבב חדש, בחרו «הגשה חדשה» ליד שמירת הטיוטה."
         missingFields={missingFieldItems}
         missingOpen={missingViewOpen}
         missingFocus={missingFocusField}

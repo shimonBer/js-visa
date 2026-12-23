@@ -8,6 +8,17 @@ function states(record, options) {
   return describeApplicationFlow(record, options).stages.map((stage) => stage.state)
 }
 
+test('a settled submission marks every step done and a new round clears those marks', () => {
+  assert.deepEqual(
+    states({ fillStatus: 'finished_success', pipeline: 'settled', i94Status: 'finished_success' }),
+    ['done', 'done', 'done', 'done', 'done', 'disabled'],
+  )
+  assert.deepEqual(
+    states({ fillStatus: 'draft', isComplete: true, pipeline: 'fresh', i94Status: 'finished_success' }),
+    ['current', 'done', 'upcoming', 'upcoming', 'upcoming', 'disabled'],
+  )
+})
+
 test('an incomplete draft stays on filling and names the missing fields', () => {
   const flow = describeApplicationFlow({ fillStatus: 'draft', isComplete: false, missingCount: 4 })
   assert.equal(flow.currentId, 'filling')

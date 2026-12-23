@@ -1,11 +1,12 @@
 import { verifyRequest } from '../lib/verifyToken.js'
 import { deleteFormObject, formStoreMode, formStoreReady, getFormObject, listFormObjects, putFormObject } from '../lib/formObjectStore.js'
 import { pathnameForSave } from '../lib/formPathname.js'
-import { fillStatusOnSave, i94StatusFields, normalizeFillStatus, signupStatusFields } from '../lib/applicantFillStatus.js'
+import { effectiveDs160FilledAt, fillStatusOnSave, i94StatusFields, normalizeFillStatus, signupStatusFields } from '../lib/applicantFillStatus.js'
 import {
   pipelineSnapshot,
   readApplicantFillStatus,
   readStatusIndex as readSharedStatusIndex,
+  resetApplicantSteps,
   setApplicantFillStatus,
 } from '../lib/formStatusIndex.js'
 import { calculateCompleteness } from '../src/lib/formCompleteness.js'
@@ -17,6 +18,13 @@ import { isHebrewFullName, isPlaceholderApplicantName, nextStoredName, shownAppl
 
 const PREFIX = 'forms/'
 const STATUS_PATH = 'forms-meta/status.json'
+
+function keptDs160FilledAt(prev, documents, formId, nowIso) {
+  const existing = effectiveDs160FilledAt(prev)
+  if (existing) return existing
+  if (String(prev?.roundStartedAt || '').trim()) return null
+  return hasDs160AutofillSuccess(documents, formId) ? nowIso : null
+}
 
 function storedParentId(data) {
   return String(data?.parentId || '').trim().slice(0, 80)
@@ -342,12 +350,11 @@ export default async function handler(req, res) {
                 mondayItemId: mondayItemId || prev.mondayItemId || null,
                 mondaySentAt: mondayItemId ? (prev.mondaySentAt || null) : (prev.mondaySentAt || null),
                 ...mondayIndexFields(formData, prev),
-                ds160FilledAt: prev.ds160FilledAt
-                  || (hasDs160AutofillSuccess(payload.s3Documents, formKey) ? new Date().toISOString() : null),
+                ds160FilledAt: keptDs160FilledAt(prev, payload.s3Documents, formKey, new Date().toISOString()),
+                roundStartedAt: prev.roundStartedAt || null,
                 ...fillStatusOnSave({
                   ...prev,
-                  ds160FilledAt: prev.ds160FilledAt
-                    || (hasDs160AutofillSuccess(payload.s3Documents, formKey) ? new Date().toISOString() : null),
+                  ds160FilledAt: keptDs160FilledAt(prev, payload.s3Documents, formKey, new Date().toISOString()),
                 }),
                 parentId: storedParentId(formData),
                 createdAt: resolveCreatedAt(prev, payload, null),
@@ -400,6 +407,15 @@ export default async function handler(req, res) {
 
     if (req.method === 'POST') {
       const body = await readBodyJson(req)
+      if (body?.resetSteps && typeof body.resetSteps === 'object' && body.payload == null) {
+        const saved = await resetApplicantSteps(body.resetSteps.formId)
+        if (!saved.ok) {
+          res.status(saved.status || 500).json({ error: saved.error || 'Could not reset steps' })
+          return
+        }
+        res.status(200).json({ ok: true, fillStatus: saved.fillStatus, roundStartedAt: saved.roundStartedAt })
+        return
+      }
       if (body?.fillStatus && typeof body.fillStatus === 'object' && body.payload == null) {
         const requested = normalizeFillStatus(body.fillStatus.status)
         if (requested !== 'draft' && requested !== 'submitted_for_autofill') {
@@ -459,13 +475,12 @@ export default async function handler(req, res) {
         mondayItemId: mondayItemId || prev.mondayItemId || null,
         mondaySentAt: mondayItemId ? (prev.mondaySentAt || nowIso) : (prev.mondaySentAt || null),
         ...mondayIndexFields(formData, prev),
-        ds160FilledAt: prev.ds160FilledAt
-          || (hasDs160AutofillSuccess(payload.s3Documents, formKey) ? nowIso : null),
+        ds160FilledAt: keptDs160FilledAt(prev, payload.s3Documents, formKey, nowIso),
+        roundStartedAt: prev.roundStartedAt || null,
         ...(() => {
           const kept = fillStatusOnSave({
             ...prev,
-            ds160FilledAt: prev.ds160FilledAt
-              || (hasDs160AutofillSuccess(payload.s3Documents, formKey) ? nowIso : null),
+            ds160FilledAt: keptDs160FilledAt(prev, payload.s3Documents, formKey, nowIso),
           })
           return {
             fillStatus: kept.fillStatus,

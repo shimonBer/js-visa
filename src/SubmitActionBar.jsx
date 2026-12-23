@@ -11,6 +11,7 @@ export default function SubmitActionBar({
   primaryDisabled = false,
   onPrimary,
   readiness = { ready: false, text: '' },
+  chooseHint = '',
   missingFields = [],
   missingOpen = false,
   missingFocus = '',
@@ -22,7 +23,7 @@ export default function SubmitActionBar({
   const barRef = useRef(null)
   const hasMissing = missingFields.length > 0
   const indicatorText = choosing && !hasMissing
-    ? 'כדי להמשיך, בחרו תיקון או הגשה מחדש בראש הטופס.'
+    ? (chooseHint || 'כדי להמשיך, בחרו תיקון או הגשה מחדש בראש הטופס.')
     : readiness.text
   const indicatorOpensList = hasMissing
 

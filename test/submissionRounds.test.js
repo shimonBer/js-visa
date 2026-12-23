@@ -8,6 +8,7 @@ import {
   clientJourneyStep,
   comparableSnapshot,
   deriveSubmissions,
+  officialSubmissions,
   describeChangedFields,
   primarySubmitLabel,
   readinessCopy,
@@ -121,17 +122,16 @@ test('changed fields ignore untouched answers and internal notes', () => {
 test('client journey and submit copy follow the round', () => {
   assert.deepEqual(CLIENT_JOURNEY_STEPS.map((step) => step.label), [
     'מילוי ואימות מסמכים',
-    'בדיקת צוות JVisa',
     'הפקת DS-160 רשמי',
   ])
-  assert.equal(CLIENT_JOURNEY_STEPS.some((step) => /ראיון/.test(step.label)), false)
+  assert.equal(CLIENT_JOURNEY_STEPS.some((step) => /ראיון|JVisa/.test(step.label)), false)
   assert.equal(clientJourneyStep([]), 1)
-  assert.deepEqual(clientJourneyStates(1).map((step) => step.state), ['current', 'upcoming', 'upcoming'])
+  assert.deepEqual(clientJourneyStates(1).map((step) => step.state), ['current', 'upcoming'])
   assert.equal(clientJourneyStep([{ status: 'in_review' }]), 2)
-  assert.deepEqual(clientJourneyStates(2).map((step) => step.state), ['done', 'current', 'upcoming'])
+  assert.deepEqual(clientJourneyStates(2).map((step) => step.state), ['done', 'current'])
   const readyStep = clientJourneyStep([{ status: 'ds160_ready' }])
   assert.equal(readyStep, CLIENT_JOURNEY_STEPS.length + 1)
-  assert.deepEqual(clientJourneyStates(readyStep).map((step) => step.state), ['done', 'done', 'done'])
+  assert.deepEqual(clientJourneyStates(readyStep).map((step) => step.state), ['done', 'done'])
   assert.equal(readinessCopy({ missing: 0, unverified: 0 }).ready, true)
   assert.match(readinessCopy({ missing: 1, unverified: 2 }).text, /שדה חובה אחד חסר/)
   assert.match(readinessCopy({ missing: 1, unverified: 2 }).text, /2 מסמכים/)
@@ -156,8 +156,8 @@ test('a finished official fill completes the client card and the latest round', 
   assert.equal(submissionStatusLabel(rounds[0].status), 'הפקת DS-160 רשמי הושלמה')
   const step = clientJourneyStep(rounds)
   assert.equal(step, CLIENT_JOURNEY_STEPS.length + 1)
-  assert.deepEqual(clientJourneyStates(step).map((item) => item.state), ['done', 'done', 'done'])
-  assert.equal(submissionStatusLabel('in_review'), 'בבדיקה')
+  assert.deepEqual(clientJourneyStates(step).map((item) => item.state), ['done', 'done'])
+  assert.equal(submissionStatusLabel('in_review'), 'ממתין להפקת DS-160')
 })
 
 test('Monday delivery and a CEAC stamp complete only the latest round', () => {
@@ -176,6 +176,16 @@ test('Monday delivery and a CEAC stamp complete only the latest round', () => {
   })
   assert.equal(fromStamp[0].status, 'ds160_ready')
   assert.equal(clientJourneyStep(fromStamp), CLIENT_JOURNEY_STEPS.length + 1)
+})
+
+test('previous submissions are only finished DS-160 rounds', () => {
+  const rounds = [
+    { status: 'in_review', round: 1 },
+    { status: 'ds160_ready', round: 2 },
+    { status: 'in_review', round: 3 },
+  ]
+  assert.deepEqual(officialSubmissions(rounds).map((row) => row.round), [2])
+  assert.equal(officialSubmissions([{ status: 'in_review' }]).length, 0)
 })
 
 test('an official fill that is still running stays in review', () => {

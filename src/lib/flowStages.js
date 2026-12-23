@@ -243,6 +243,36 @@ function logicalMain(record, options) {
     }
   }
 
+  if (record?.pipeline === 'fresh') {
+    return {
+      states: { ...blankMain(), filling: 'current' },
+      extra: {
+        status: 'draft',
+        currentId: 'filling',
+        failed: false,
+        summary: 'מילוי השאלון',
+        nowTitle: 'מילוי השאלון',
+        nowDetail: 'השלימו את פרטי המבקש.',
+        nextText: 'השלב הבא: תרגום התשובות מעברית לאנגלית.',
+      },
+    }
+  }
+
+  if (record?.pipeline === 'settled') {
+    return {
+      states: { filling: 'done', translation: 'done', 'ds-160': 'done', monday: 'done' },
+      extra: {
+        status,
+        currentId: null,
+        failed: false,
+        summary: 'הוגש',
+        nowTitle: 'הטופס הוגש',
+        nowDetail: 'הטופס הרשמי הוגש.',
+        nextText: 'אין שלב פתוח.',
+      },
+    }
+  }
+
   if (options.focus === 'translation-review') {
     return {
       states: { ...blankMain(), filling: 'done', translation: 'current' },
@@ -369,6 +399,8 @@ function assemble(record, plan, config) {
     const stage = presentStage(item.id, ordered)
     if (!isStageEnabled(ordered, item.id)) return { ...stage, state: 'disabled' }
     if (item.id === 'i94') return { ...stage, state: i94StageState(record) }
+    if (item.id === 'signup' && record?.pipeline === 'settled') return { ...stage, state: 'done' }
+    if (item.id === 'signup' && record?.pipeline === 'fresh') return { ...stage, state: 'upcoming' }
     if (item.id === 'signup') {
       const started = Boolean(normalizeFillStatus(record?.signupStatus))
       if (plan.states['ds-160'] === 'done' && !started) return { ...stage, state: 'current' }
@@ -376,7 +408,10 @@ function assemble(record, plan, config) {
     }
     return { ...stage, state: plan.states[item.id] || 'upcoming' }
   })
-  return { stages: applyStageFailures(stages, record), ...plan.extra, failures: pipelineFailures(record) }
+  const shown = record?.pipeline === 'fresh' || record?.pipeline === 'settled'
+    ? stages
+    : applyStageFailures(stages, record)
+  return { stages: shown, ...plan.extra, failures: record?.pipeline === 'fresh' ? [] : pipelineFailures(record) }
 }
 
 function readOptions(options) {

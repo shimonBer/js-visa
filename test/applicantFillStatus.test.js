@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  effectiveDs160FilledAt,
   fillStatusOnSave,
   nextFillStatus,
   nextSignupStatus,
@@ -90,6 +91,18 @@ test('sign-up status is stored apart from the DS-160 status', () => {
   })
   assert.equal(signupStatusFields({ signupStatus: 'draft' }).signupStatus, '')
   assert.equal(signupStatusFields({ signupStatus: 'finished_success', signupDetail: 'ignore' }).signupDetail, '')
+})
+
+test('a new submission ignores a DS-160 stamp from the previous round', () => {
+  const previous = '2026-01-01T00:00:00.000Z'
+  const opened = '2026-06-01T00:00:00.000Z'
+  assert.equal(effectiveDs160FilledAt({ ds160FilledAt: previous, roundStartedAt: opened }), '')
+  assert.equal(effectiveDs160FilledAt({ ds160FilledAt: '2026-07-01T00:00:00.000Z', roundStartedAt: opened }), '2026-07-01T00:00:00.000Z')
+  assert.equal(resolveShownFillStatus({ ds160FilledAt: previous, roundStartedAt: opened }), 'draft')
+  assert.equal(
+    resolveShownFillStatus({ fillStatus: 'draft', ds160FilledAt: previous, roundStartedAt: opened }),
+    'draft',
+  )
 })
 
 test('saving a form does not wipe a later status', () => {

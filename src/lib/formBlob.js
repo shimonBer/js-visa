@@ -72,6 +72,23 @@ export async function fetchPipelineStatuses() {
   return JSON.parse(text)
 }
 
+export async function resetApplicantSteps(formId) {
+  const res = await fetch('/api/form-blob', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ resetSteps: { formId } }),
+  })
+  const text = await res.text()
+  let json
+  try {
+    json = text ? JSON.parse(text) : {}
+  } catch {
+    json = {}
+  }
+  if (!res.ok) throw new Error(json.error || text.slice(0, 400) || `Step reset failed (${res.status})`)
+  return json
+}
+
 export async function setApplicantStatus(formId, status, { restart = false } = {}) {
   const res = await fetch('/api/form-blob', {
     method: 'POST',

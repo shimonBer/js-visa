@@ -150,6 +150,17 @@ export async function loadTranslationCache(storageFormId) {
  * @param {string} storageFormId
  * @param {{ fingerprint: string, translated: string, attachmentLabels: string[], pdfBase64: string }} record
  */
+export async function clearTranslationCache(storageFormId) {
+  const id = String(storageFormId || 'incomplete')
+  const db = await openDb()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite')
+    tx.objectStore(STORE).delete(id)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+  })
+}
+
 export async function saveTranslationCache(storageFormId, record) {
   const id = String(storageFormId || 'incomplete')
   const db = await openDb()

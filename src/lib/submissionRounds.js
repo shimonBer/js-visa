@@ -61,8 +61,8 @@ const EXTRA_LABELS = {
 }
 
 export const SUBMISSION_STATUS_LABEL = {
-  in_review: 'בבדיקה',
-  received: 'התקבל לבדיקה',
+  in_review: 'ממתין להפקת DS-160',
+  received: 'ממתין להפקת DS-160',
   ds160_ready: 'הפקת DS-160 רשמי הושלמה',
 }
 
@@ -88,6 +88,15 @@ export function markLatestOfficialDs160(submissions) {
 
 export function submissionStatusLabel(status) {
   return SUBMISSION_STATUS_LABEL[status] || SUBMISSION_STATUS_LABEL.in_review
+}
+
+/** A round counts as a submission only after the official DS-160 fill finished. */
+export function isOfficialSubmission(row) {
+  return row?.status === 'ds160_ready'
+}
+
+export function officialSubmissions(submissions) {
+  return (Array.isArray(submissions) ? submissions : []).filter(isOfficialSubmission)
 }
 
 export function formatSubmissionDate(iso) {
@@ -332,7 +341,6 @@ export function recordSubmission(existing, { kind, snapshot, submittedAt } = {})
 /** Customer-facing journey. Embassy interview booking is not one of these. */
 export const CLIENT_JOURNEY_STEPS = [
   { id: 'fill', label: 'מילוי ואימות מסמכים' },
-  { id: 'review', label: 'בדיקת צוות JVisa' },
   { id: 'ds160', label: 'הפקת DS-160 רשמי' },
 ]
 

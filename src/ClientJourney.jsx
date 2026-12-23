@@ -56,15 +56,14 @@ export function PostSubmitCard({ kind = 'initial' }) {
   return (
     <section className="rounded-2xl border border-brand/25 bg-white p-4 shadow-sm" dir="rtl" aria-label="הטופס התקבל">
       <p className="text-xs font-semibold text-brand">מה קורה אחר כך</p>
-      <h2 className="mt-1 text-lg font-bold text-ink">הטופס התקבל לבדיקה</h2>
+      <h2 className="mt-1 text-lg font-bold text-ink">הטופס נשלח להפקת DS-160</h2>
       <p className="mt-2 text-sm leading-6 text-slate-700">
-        הפרטים נשלחו לבדיקה ולתרגום. הם עדיין לא הוגשו לשגרירות.
+        הפרטים נשמרו להפקה. הטופס הרשמי עדיין לא מוכן.
       </p>
       <div className="mt-4">
         <ClientJourney step={2} compact />
       </div>
       <ol className="mt-4 space-y-1.5 text-sm leading-6 text-slate-700">
-        <li>בדיקה ותרגום על ידי צוות JVisa</li>
         <li>הפקת טופס DS-160 רשמי</li>
         <li>עדכון עם מספר אישור וקובצי PDF</li>
       </ol>
