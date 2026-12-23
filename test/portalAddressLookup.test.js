@@ -4,6 +4,7 @@ import test from 'node:test'
 import { handlePortalAddressLookup } from '../lib/portalAddressLookup.js'
 import {
   institutionLookupKey,
+  institutionLookupPatch,
   postalLookupKey,
   postalStillEmpty,
   streetStillEmpty,
@@ -36,6 +37,7 @@ test('the lookup endpoint never returns the OpenAI key', async () => {
   assert.equal(res.body.includes('secret-key-must-not-leak'), false)
   assert.deepEqual(JSON.parse(res.body), {
     street: 'Emek Harod 9',
+    city: '',
     source: 'lookup',
     found: true,
   })
@@ -72,6 +74,36 @@ test('a postal lookup request ignores employer and preparer fields', async () =>
   assert.equal(seen[0].data.addressCity, 'Granot')
   assert.equal(seen[0].data.employerZip, undefined)
   assert.equal(seen[0].data.employerCity, undefined)
+})
+
+test('a lookup can fill an empty street and city, and leaves a typed street', () => {
+  assert.deepEqual(
+    institutionLookupPatch({
+      currentStreet: '',
+      currentCity: '',
+      previousStreet: '',
+      result: { street: 'Ramat Aviv', city: 'Tel Aviv', source: 'lookup' },
+    }),
+    { street: 'Ramat Aviv', city: 'Tel Aviv' },
+  )
+  assert.deepEqual(
+    institutionLookupPatch({
+      currentStreet: 'Herzl 1',
+      currentCity: 'Haifa',
+      previousStreet: '',
+      result: { street: 'Other 2', city: 'Haifa' },
+    }),
+    { street: '', city: '' },
+  )
+  assert.equal(
+    institutionLookupPatch({
+      currentStreet: 'Ramat Aviv',
+      currentCity: 'Tel Aviv',
+      previousStreet: 'Ramat Aviv',
+      result: { street: 'Chaim Levanon 55', city: 'Tel Aviv' },
+    }).street,
+    'Chaim Levanon 55',
+  )
 })
 
 test('typed streets and postal codes stay in place', () => {

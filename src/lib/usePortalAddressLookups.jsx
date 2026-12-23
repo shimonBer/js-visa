@@ -6,6 +6,7 @@ import {
   LOOKUP_DEBOUNCE_MS,
   LOOKUP_HINTS,
   institutionLookupKey,
+  institutionLookupPatch,
   postalLookupKey,
   postalStillEmpty,
   requestPortalAddressLookup,
@@ -46,14 +47,16 @@ function snapshotForm(watch) {
 
 /**
  * While the applicant fills the questionnaire, look up empty institution
- * streets and applicant postal codes. Results are offered only when the
- * field is still empty, and typing is never blocked.
+ * streets and applicant postal codes. A university name is enough to search;
+ * the city is filled from the result when that field is still empty.
+ * Typing is never blocked, and a street the applicant typed is left as-is.
  */
 export function usePortalAddressLookups({ control, getValues, setValue }) {
   const watched = useWatch({ control })
   const [hints, setHints] = useState({})
   const seenRef = useRef(new Set())
   const timersRef = useRef(new Map())
+  const writtenStreetRef = useRef(new Map())
 
   useEffect(() => {
     const form = snapshotForm((name) => (watched && name in watched ? watched[name] : getValues(name)))
@@ -64,6 +67,7 @@ export function usePortalAddressLookups({ control, getValues, setValue }) {
         field: institution.streetPath,
         key: institutionLookupKey(institution),
         kind: 'institution',
+        cityPath: institution.cityPath,
         body: {
           kind: 'institution',
           name: institution.name,
@@ -146,15 +150,32 @@ export function usePortalAddressLookups({ control, getValues, setValue }) {
         }))
         void requestPortalAddressLookup(job.body)
           .then((result) => {
-            const currentValue = getValues(job.field)
             if (job.kind === 'institution') {
-              if (!streetStillEmpty(currentValue)) return
-              const street = String(result.street || '').trim()
-              if (!street) {
-                setHints((current) => ({ ...current, [job.field]: LOOKUP_HINTS.institutionFailed }))
+              const patch = institutionLookupPatch({
+                currentStreet: getValues(job.field),
+                currentCity: job.cityPath ? getValues(job.cityPath) : 'kept',
+                previousStreet: writtenStreetRef.current.get(job.field) || '',
+                result,
+              })
+              if (!patch.street && !patch.city) {
+                if (streetStillEmpty(getValues(job.field))) {
+                  setHints((current) => ({ ...current, [job.field]: LOOKUP_HINTS.institutionFailed }))
+                }
                 return
               }
-              setValue(job.field, street, { shouldDirty: true })
+              if (patch.street) {
+                setValue(job.field, patch.street, { shouldDirty: true })
+                writtenStreetRef.current.set(job.field, patch.street)
+              }
+              if (patch.city && job.cityPath) {
+                seenRef.current.add(`${job.field}|${institutionLookupKey({
+                  name: job.body.name,
+                  city: patch.city,
+                  state: job.body.state,
+                  country: job.body.country,
+                })}`)
+                setValue(job.cityPath, patch.city, { shouldDirty: true })
+              }
               setHints((current) => ({
                 ...current,
                 [job.field]: result.source === 'city' ? LOOKUP_HINTS.institutionCity : LOOKUP_HINTS.institutionFound,

@@ -149,6 +149,24 @@ test('portal candidates include current employer, school, previous jobs and educ
   assert.equal(student[0].streetPath, 'studentInstitutionStreet')
 })
 
+test('a university name with no city is still looked up', () => {
+  const missing = listPortalInstitutionsMissingStreet({
+    hasEducation: 'yes',
+    educationRecords: [{ institutionName: 'Tel Aviv University', street: '', city: '' }],
+  })
+  assert.equal(missing.length, 1)
+  assert.equal(missing[0].streetPath, 'educationRecords.0.street')
+  assert.equal(missing[0].cityPath, 'educationRecords.0.city')
+  assert.equal(missing[0].city, '')
+
+  const tooShort = listPortalInstitutionsMissingStreet({
+    currentOccupation: 'STUDENT',
+    studentInstitutionName: 'TU',
+    studentInstitutionStreet: '',
+  })
+  assert.equal(tooShort.length, 0)
+})
+
 test('a portal street the applicant already typed is not a candidate', () => {
   const missing = listPortalInstitutionsMissingStreet({
     currentOccupation: 'BUSINESS',
@@ -190,6 +208,7 @@ test('a high-confidence result is accepted and cleaned', async () => {
 
   assert.deepEqual(found, {
     street: 'Emek Harod 9',
+    city: '',
     postalCode: '7161000',
     source: 'https://modiin.ort.org.il/',
     confidence: 'high',
