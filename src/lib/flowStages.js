@@ -175,8 +175,19 @@ function pipelineFailures(record) {
   return notes
 }
 
-function applyStageFailures(stages, record) {
+/** Embassy registration follows signupStatus. Settled and fresh DS-160 rounds still map signup from that status. */
+function applySignupState(stage, record) {
+  if (stage.id !== 'signup') return stage
   const signupStatus = normalizeFillStatus(record?.signupStatus)
+  if (signupStatus === 'finished_failure') return { ...stage, state: 'failed' }
+  if (LIVE_FILL.has(signupStatus)) return { ...stage, state: 'current' }
+  if (!stage.disabled && (signupStatus === 'finished_success' || signupStatus === 'sent_to_monday')) {
+    return { ...stage, state: 'done' }
+  }
+  return stage
+}
+
+function applyStageFailures(stages, record) {
   return stages.map((stage) => {
     if (stage.id === 'translation' && record?.translationRunning === true && stage.state !== 'disabled') {
       return { ...stage, state: 'current' }
@@ -187,13 +198,7 @@ function applyStageFailures(stages, record) {
     if (stage.id === 'monday' && record?.mondayFailed && stage.state !== 'disabled') {
       return { ...stage, state: 'failed' }
     }
-    if (stage.id !== 'signup') return stage
-    if (signupStatus === 'finished_failure') return { ...stage, state: 'failed' }
-    if (LIVE_FILL.has(signupStatus)) return { ...stage, state: 'current' }
-    if (!stage.disabled && (signupStatus === 'finished_success' || signupStatus === 'sent_to_monday')) {
-      return { ...stage, state: 'done' }
-    }
-    return stage
+    return applySignupState(stage, record)
   })
 }
 
@@ -399,8 +404,6 @@ function assemble(record, plan, config) {
     const stage = presentStage(item.id, ordered)
     if (!isStageEnabled(ordered, item.id)) return { ...stage, state: 'disabled' }
     if (item.id === 'i94') return { ...stage, state: i94StageState(record) }
-    if (item.id === 'signup' && record?.pipeline === 'settled') return { ...stage, state: 'done' }
-    if (item.id === 'signup' && record?.pipeline === 'fresh') return { ...stage, state: 'upcoming' }
     if (item.id === 'signup') {
       const started = Boolean(normalizeFillStatus(record?.signupStatus))
       if (plan.states['ds-160'] === 'done' && !started) return { ...stage, state: 'current' }
@@ -409,7 +412,7 @@ function assemble(record, plan, config) {
     return { ...stage, state: plan.states[item.id] || 'upcoming' }
   })
   const shown = record?.pipeline === 'fresh' || record?.pipeline === 'settled'
-    ? stages
+    ? stages.map((stage) => applySignupState(stage, record))
     : applyStageFailures(stages, record)
   return { stages: shown, ...plan.extra, failures: record?.pipeline === 'fresh' ? [] : pipelineFailures(record) }
 }

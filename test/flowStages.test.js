@@ -19,6 +19,79 @@ test('a settled submission marks every step done and a new round clears those ma
   )
 })
 
+test('a settled DS-160 does not mark embassy registration done until signup finishes', () => {
+  const config = normalizeFlowStages([
+    { id: 'signup', enabled: true, mode: 'manual', retryable: true },
+  ])
+  const settled = {
+    fillStatus: 'finished_success',
+    pipeline: 'settled',
+    i94Status: 'finished_success',
+  }
+
+  const empty = describeApplicationFlow(settled, { config })
+  const emptySignup = empty.stages.find((stage) => stage.id === 'signup')
+  assert.equal(emptySignup.state, 'current')
+  assert.notEqual(emptySignup.state, 'done')
+  assert.equal(signupAwaitingStart(settled, config), true)
+  assert.deepEqual(
+    empty.stages.filter((stage) => stage.id !== 'signup' && stage.id !== 'i94').map((stage) => stage.state),
+    ['done', 'done', 'done', 'done'],
+  )
+
+  for (const signupStatus of ['querying_request', 'starting_request', 'submitted_for_autofill']) {
+    const running = describeApplicationFlow({ ...settled, signupStatus }, { config })
+    assert.equal(running.stages.find((stage) => stage.id === 'signup').state, 'current', signupStatus)
+    assert.equal(signupAwaitingStart({ ...settled, signupStatus }, config), false)
+  }
+
+  const finished = describeApplicationFlow({ ...settled, signupStatus: 'finished_success' }, { config })
+  assert.equal(finished.stages.find((stage) => stage.id === 'signup').state, 'done')
+  assert.equal(signupAwaitingStart({ ...settled, signupStatus: 'finished_success' }, config), false)
+
+  const sent = describeApplicationFlow({ ...settled, signupStatus: 'sent_to_monday' }, { config })
+  assert.equal(sent.stages.find((stage) => stage.id === 'signup').state, 'done')
+
+  const failed = describeApplicationFlow({
+    ...settled,
+    signupStatus: 'finished_failure',
+    signupDetail: 'portal down',
+  }, { config })
+  assert.equal(failed.stages.find((stage) => stage.id === 'signup').state, 'failed')
+  assert.deepEqual(failed.failures, ['הרשמה לשגרירות נכשלה: portal down'])
+})
+
+test('a fresh round still clears earlier marks without painting signup from the pipeline', () => {
+  const config = normalizeFlowStages([
+    { id: 'signup', enabled: true, mode: 'manual', retryable: true },
+  ])
+  const fresh = describeApplicationFlow({
+    fillStatus: 'draft',
+    isComplete: true,
+    pipeline: 'fresh',
+    i94Status: 'finished_success',
+  }, { config })
+  assert.equal(fresh.stages.find((stage) => stage.id === 'filling').state, 'current')
+  assert.equal(fresh.stages.find((stage) => stage.id === 'i94').state, 'done')
+  assert.equal(fresh.stages.find((stage) => stage.id === 'translation').state, 'upcoming')
+  assert.equal(fresh.stages.find((stage) => stage.id === 'ds-160').state, 'upcoming')
+  assert.equal(fresh.stages.find((stage) => stage.id === 'monday').state, 'upcoming')
+  assert.equal(fresh.stages.find((stage) => stage.id === 'signup').state, 'upcoming')
+
+  const leftover = describeApplicationFlow({
+    fillStatus: 'draft',
+    isComplete: true,
+    pipeline: 'fresh',
+    i94Status: 'finished_success',
+    signupStatus: 'finished_success',
+  }, { config })
+  assert.equal(leftover.stages.find((stage) => stage.id === 'filling').state, 'current')
+  assert.equal(leftover.stages.find((stage) => stage.id === 'translation').state, 'upcoming')
+  assert.equal(leftover.stages.find((stage) => stage.id === 'ds-160').state, 'upcoming')
+  assert.equal(leftover.stages.find((stage) => stage.id === 'monday').state, 'upcoming')
+  assert.equal(leftover.stages.find((stage) => stage.id === 'signup').state, 'done')
+})
+
 test('an incomplete draft stays on filling and names the missing fields', () => {
   const flow = describeApplicationFlow({ fillStatus: 'draft', isComplete: false, missingCount: 4 })
   assert.equal(flow.currentId, 'filling')
