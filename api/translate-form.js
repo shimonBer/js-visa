@@ -11,6 +11,7 @@ import { buildTranslationPdf } from '../lib/buildTranslationPdf.js'
 import {
   fillMissingInstitutionAddressesInText,
   resolveMissingInstitutionAddresses,
+  resolvePortalInstitutionStreets,
 } from '../lib/institutionAddresses.js'
 import { resolveApplicantPostalCodes } from '../lib/applicantPostalCode.js'
 import { lockAnswerSheetToReview } from '../lib/alignReviewValues.js'
@@ -1538,13 +1539,19 @@ export default async function handler(req, res) {
     if (!sourceData || typeof sourceData !== 'object') {
       return jsonResponse(res, 400, { error: 'Missing data object' })
     }
-    const data = normalizeDs160SourceData(sourceData)
+    let data = normalizeDs160SourceData(sourceData)
     const postal = await resolveApplicantPostalCodes(data, apiKey, {
       log: (message) => console.log('[translate-form]', message),
     })
     if (postal?.data && typeof postal.data === 'object') {
       if (postal.data.addressZip) data.addressZip = postal.data.addressZip
       if (postal.data.mailingZip) data.mailingZip = postal.data.mailingZip
+    }
+    const institutionStreets = await resolvePortalInstitutionStreets(data, apiKey, {
+      log: (message) => console.log('[translate-form]', message),
+    })
+    if (institutionStreets?.data && typeof institutionStreets.data === 'object') {
+      data = institutionStreets.data
     }
 
     if (body?.force === true) {

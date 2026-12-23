@@ -16,6 +16,9 @@
     },
     "api/ds160/translate/monday-retry.js": {
       "maxDuration": 60
+    },
+    "api/lookup-address.js": {
+      "maxDuration": 60
     }
   },
   "rewrites": [

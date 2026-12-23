@@ -30,6 +30,8 @@ import { extractSocialSecurityNumberFromFile } from './lib/socialSecurityOcr.js'
 import { extractUsLicenseFieldsFromFile } from './lib/usLicenseOcr.js'
 import { extractUsVisaDatesFromFile } from './lib/usVisaOcr.js'
 import { fetchI94TravelHistory } from './lib/i94Lookup.js'
+import AddressLookupHint from './AddressLookupHint.jsx'
+import { usePortalAddressLookups } from './lib/usePortalAddressLookups.jsx'
 import { translateFormToEnglish } from './lib/translateForm.js'
 import {
   fetchDs160TranslateMode,
@@ -1739,6 +1741,8 @@ export default function DS160IsraelForm({
       studentMonthlyIncomeNA: true,
     },
   })
+
+  const addressLookupHints = usePortalAddressLookups({ control, getValues, setValue })
 
   const { fields: travelCompanionFields, append: appendTravelCompanion, remove: removeTravelCompanion } =
     useFieldArray({
@@ -6319,6 +6323,7 @@ export default function DS160IsraelForm({
                     {translationErrors.has('addressZip') && !fieldTooLongMessage('addressZip', watch('addressZip')) && (
                       <span className="text-red-500 text-sm">יש למלא מיקוד</span>
                     )}
+                    <AddressLookupHint hints={addressLookupHints} name="addressZip" />
                   </div>
                   <div>
                     <FormInput register={register} getFieldError={getFieldError} label="מדינה / ארץ" name="addressCountry" hint="לדוגמה: Israel" />
@@ -6361,6 +6366,7 @@ export default function DS160IsraelForm({
                           {translationErrors.has('mailingZip') && (
                             <span className="text-red-500 text-sm">יש למלא מיקוד דואר</span>
                           )}
+                          <AddressLookupHint hints={addressLookupHints} name="mailingZip" />
                         </div>
                         <FormInput register={register} getFieldError={getFieldError} label="מדינה / ארץ" name="mailingCountry" hint="לדוגמה: Israel" />
                       </div>
@@ -7534,6 +7540,7 @@ export default function DS160IsraelForm({
                 <div className="bg-white rounded-xl border border-line p-3 space-y-3">
                   <p className="text-sm font-semibold text-slate-600">כתובת המעסיק / מוסד הלימודים:</p>
                   <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 1)" name="employerStreet" hint="ביישוב בלי שם רחוב אפשר להשאיר ריק — העיר תשמש ככתובת." />
+                  <AddressLookupHint hints={addressLookupHints} name="employerStreet" />
                   <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 2)" name="employerStreet2" optional />
                   <FormInput register={register} getFieldError={getFieldError} label="עיר" name="employerCity" />
                   <div className="flex flex-col gap-1">
@@ -7601,6 +7608,7 @@ export default function DS160IsraelForm({
                 <DateSelectInput label="תאריך תחילת לימודים" name="studentStartDate" register={register} getFieldError={getFieldError} setValue={setValue} watch={watch} />
                 <FormInput register={register} getFieldError={getFieldError} label="טלפון המוסד" name="studentInstitutionPhone" type="tel" digitsOnly />
                 <FormInput register={register} getFieldError={getFieldError} label="כתובת רחוב המוסד" name="studentInstitutionStreet" hint="ביישוב בלי שם רחוב אפשר להשאיר ריק — העיר תשמש ככתובת." />
+                <AddressLookupHint hints={addressLookupHints} name="studentInstitutionStreet" />
                 <FormInput register={register} getFieldError={getFieldError} label="עיר" name="studentInstitutionCity" />
                 <FormInput register={register} control={control} getFieldError={getFieldError} label="הכנסה חודשית" name="studentMonthlyIncome" optional naGate money watch={watch} setValue={setValue} />
               </div>
@@ -7635,6 +7643,7 @@ export default function DS160IsraelForm({
                     <div className="bg-white rounded-xl border border-line p-3 space-y-3">
                       <p className="text-xs text-slate-500">אם ידוע לך השדה, מלא אותו. ביישוב בלי שם רחוב אפשר להשאיר את הרחוב ריק — העיר תשמש ככתובת.</p>
                       <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 1)" name={`previousEmployments.${i}.street`} />
+                      <AddressLookupHint hints={addressLookupHints} name={`previousEmployments.${i}.street`} />
                       <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 2)" name={`previousEmployments.${i}.street2`} optional />
                       <FormInput register={register} getFieldError={getFieldError} label="עיר" name={`previousEmployments.${i}.city`} />
                       <div className="flex flex-col gap-1">
@@ -7740,6 +7749,7 @@ export default function DS160IsraelForm({
                     <div className="bg-white rounded-xl border border-line p-3 space-y-3">
                       <p className="text-xs text-slate-500">אם ידוע לך השדה, מלא אותו. ביישוב בלי שם רחוב אפשר להשאיר את הרחוב ריק — העיר תשמש ככתובת.</p>
                       <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 1)" name={`educationRecords.${i}.street`} />
+                      <AddressLookupHint hints={addressLookupHints} name={`educationRecords.${i}.street`} />
                       <FormInput register={register} getFieldError={getFieldError} label="רחוב (שורה 2)" name={`educationRecords.${i}.street2`} optional />
                       <FormInput register={register} getFieldError={getFieldError} label="עיר" name={`educationRecords.${i}.city`} />
                       <div className="flex flex-col gap-1">

@@ -115,6 +115,8 @@ function baseDeps(overrides = {}) {
     now: () => Date.parse('2026-12-16T12:00:00.000Z'),
     env: env(),
     loadForm: async () => envelope(),
+    resolvePostal: async (data) => ({ data, resolved: [], unresolved: [], changed: false }),
+    resolveInstitutionStreets: async (data) => ({ data, resolved: [], unresolved: [], changed: false }),
     presignDocument: async () => PRESIGN,
     presignPdf: async () => 'https://files.example/translation.pdf',
     putPdf: async (formId, jobId) => `ds160/translations/${formId}/${jobId}.pdf`,

@@ -2,11 +2,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  cityStreetFallback,
   fillMissingInstitutionAddressesInText,
   findInstitutionsMissingAddress,
+  listPortalInstitutionsMissingStreet,
   lookupInstitutionAddress,
-  placeNameFromInstitution,
+  lookupPortalInstitutionStreet,
   resolveMissingInstitutionAddresses,
+  resolvePortalInstitutionStreets,
   sanitizeStreet,
 } from '../lib/institutionAddresses.js'
 
@@ -57,6 +60,22 @@ test('finds employers and schools whose street address is missing', () => {
   assert.equal(missing[0].streetKey, 'school_street')
 })
 
+test('the present employer or school is found by employer_or_school_name', () => {
+  const missing = findInstitutionsMissingAddress({
+    work_present: {
+      employer_or_school_name: 'Ort Ironi D',
+      street_address_line1: '',
+      city: 'Modiin',
+      country: 'Israel',
+    },
+  })
+  assert.equal(missing.length, 1)
+  assert.equal(missing[0].name, 'Ort Ironi D')
+  assert.equal(missing[0].city, 'Modiin')
+  assert.equal(missing[0].streetKey, 'street_address_line1')
+  assert.equal(missing[0].where, 'work_present')
+})
+
 test('treats every "not applicable" phrasing as a missing address', () => {
   for (const value of ['N/A', 'none', 'unknown', 'Not Relevant', '', null, '-',
     '✅ Check "Does Not Apply"', '*(leave blank)*']) {
@@ -101,6 +120,45 @@ test('the applicant home address is not mistaken for an institution', () => {
   assert.equal(findInstitutionsMissingAddress(sheet).length, 0)
 })
 
+test('portal candidates include current employer, school, previous jobs and education', () => {
+  const missing = listPortalInstitutionsMissingStreet({
+    currentOccupation: 'BUSINESS',
+    employerName: 'Elbit Systems',
+    employerStreet: '',
+    employerCity: 'Haifa',
+    employerCountry: 'Israel',
+    workedAnotherJobLast5Years: 'yes',
+    previousEmployments: [{ employerName: 'Old Co', street: '', city: 'Tel Aviv', country: 'Israel' }],
+    hasEducation: 'yes',
+    educationRecords: [{ institutionName: 'Ort Ironi D', street: '', city: 'Modiin', country: 'Israel' }],
+  })
+  assert.deepEqual(missing.map((row) => row.streetPath), [
+    'employerStreet',
+    'previousEmployments.0.street',
+    'educationRecords.0.street',
+  ])
+
+  const student = listPortalInstitutionsMissingStreet({
+    currentOccupation: 'STUDENT',
+    studentInstitutionName: "Galil Ma'aravi Comprehensive School",
+    studentInstitutionStreet: '',
+    studentInstitutionCity: 'Nahariya',
+    addressCountry: 'Israel',
+  })
+  assert.equal(student.length, 1)
+  assert.equal(student[0].streetPath, 'studentInstitutionStreet')
+})
+
+test('a portal street the applicant already typed is not a candidate', () => {
+  const missing = listPortalInstitutionsMissingStreet({
+    currentOccupation: 'BUSINESS',
+    employerName: 'Elbit Systems',
+    employerStreet: 'HaKabaim 11',
+    employerCity: 'Haifa',
+  })
+  assert.equal(missing.length, 0)
+})
+
 // ─── Sanitizing ──────────────────────────────────────────────────────────────
 
 test('street values are trimmed to what the DS-160 accepts', () => {
@@ -110,6 +168,12 @@ test('street values are trimmed to what the DS-160 accepts', () => {
   assert.equal(sanitizeStreet("Ta'as Sha'ar Si"), "Ta'as Sha'ar Si")
   assert.equal(sanitizeStreet('רחוב הרצל 1'), '1')
   assert.equal(sanitizeStreet('x'.repeat(60)).length, 40)
+})
+
+test('the city fallback is the city name only', () => {
+  assert.equal(cityStreetFallback('Nahariya'), 'Nahariya')
+  assert.equal(cityStreetFallback(''), '')
+  assert.equal(cityStreetFallback('N/A'), '')
 })
 
 // ─── Lookup ──────────────────────────────────────────────────────────────────
@@ -175,22 +239,37 @@ test('resolved addresses are written into the sheet', async () => {
   assert.equal(result.unresolved.length, 0)
 })
 
-test('an unresolved address repeats the place name', async () => {
+test('an unresolved address uses the city, not a fragment of the institution name', async () => {
   const sheet = {
     s: {
       school_name: "Galil Ma'aravi Comprehensive School",
       school_street: 'N/A',
-      school_city: 'Maale Yosef',
+      school_city: 'Nahariya',
     },
   }
   const result = await resolveMissingInstitutionAddresses(sheet, 'key', {
     fetchImpl: stubFetch('{"street":"","confidence":"low"}'),
   })
 
-  assert.equal(sheet.s.school_street, "Galil Ma'aravi")
+  assert.equal(sheet.s.school_street, 'Nahariya')
   assert.deepEqual(result.resolved, [])
   assert.equal(result.unresolved[0].name, "Galil Ma'aravi Comprehensive School")
-  assert.equal(result.unresolved[0].street, "Galil Ma'aravi")
+  assert.equal(result.unresolved[0].street, 'Nahariya')
+})
+
+test('an unresolved address with no city invents nothing', async () => {
+  const sheet = {
+    s: {
+      school_name: "Galil Ma'aravi Comprehensive School",
+      school_street: 'N/A',
+      school_city: '',
+    },
+  }
+  const result = await resolveMissingInstitutionAddresses(sheet, 'key', {
+    fetchImpl: stubFetch('{"street":"","confidence":"low"}'),
+  })
+  assert.equal(sheet.s.school_street, 'N/A')
+  assert.equal(result.unresolved[0].street, '')
 })
 
 test('a lookup failure never breaks the translation', async () => {
@@ -199,20 +278,14 @@ test('a lookup failure never breaks the translation', async () => {
 
   const result = await resolveMissingInstitutionAddresses(sheet, 'key', { fetchImpl: failing })
   assert.equal(result.unresolved.length, 1)
-  assert.equal(sheet.s.school_street, 'X')
+  assert.equal(sheet.s.school_street, 'Y')
 })
 
-test('the place name drops the kind of institution', () => {
-  assert.equal(placeNameFromInstitution("Galil Ma'aravi Comprehensive School"), "Galil Ma'aravi")
-  assert.equal(placeNameFromInstitution('Reichman University'), 'Reichman')
-  assert.equal(placeNameFromInstitution('Ort Ironi D'), 'Ort Ironi D')
-})
-
-test('a missing address in the review text becomes the place name', () => {
+test('a missing address in the review text becomes the city', () => {
   const text = [
     "School / Institution Name: Galil Ma'aravi Comprehensive School",
     'Address: N/A',
-    'City: Maale Yosef',
+    'City: Nahariya',
     'Employer Name: Elbit Systems Ltd',
     'Employer Address: Road 4',
   ].join('\n')
@@ -220,12 +293,21 @@ test('a missing address in the review text becomes the place name', () => {
     fillMissingInstitutionAddressesInText(text),
     [
       "School / Institution Name: Galil Ma'aravi Comprehensive School",
-      "Address: Galil Ma'aravi",
-      'City: Maale Yosef',
+      'Address: Nahariya',
+      'City: Nahariya',
       'Employer Name: Elbit Systems Ltd',
       'Employer Address: Road 4',
     ].join('\n'),
   )
+})
+
+test('a missing review address with no city is left unchanged', () => {
+  const text = [
+    "School / Institution Name: Galil Ma'aravi Comprehensive School",
+    'Address: N/A',
+    'City: N/A',
+  ].join('\n')
+  assert.equal(fillMissingInstitutionAddressesInText(text), text)
 })
 
 test("a postal code the applicant supplied is not overwritten", async () => {
@@ -243,4 +325,28 @@ test("a postal code the applicant supplied is not overwritten", async () => {
   // result must not replace it — the form has a checkbox for that field.
   assert.equal(sheet.s.school_postal_code, null)
   assert.equal(sheet.s.school_street, 'Herzl 1')
+})
+
+test('portal streets already typed are left unchanged after lookup', async () => {
+  const result = await resolvePortalInstitutionStreets({
+    currentOccupation: 'BUSINESS',
+    employerName: 'Elbit Systems',
+    employerStreet: 'HaKabaim 11',
+    employerCity: 'Haifa',
+  }, 'key', {
+    fetchImpl: stubFetch('{"street":"Wrong Street 1","confidence":"high"}'),
+  })
+  assert.equal(result.data.employerStreet, 'HaKabaim 11')
+  assert.equal(result.changed, false)
+})
+
+test('an in-form miss offers the city and never the institution fragment', async () => {
+  const result = await lookupPortalInstitutionStreet(
+    { name: "Galil Ma'aravi Comprehensive School", city: 'Nahariya', country: 'Israel' },
+    'key',
+    { fetchImpl: stubFetch('{"street":"","confidence":"low"}') },
+  )
+  assert.equal(result.street, 'Nahariya')
+  assert.equal(result.source, 'city')
+  assert.equal(result.found, false)
 })

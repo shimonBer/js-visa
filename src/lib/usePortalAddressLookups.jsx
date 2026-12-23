@@ -1,0 +1,194 @@
+import { useEffect, useRef, useState } from 'react'
+import { useWatch } from 'react-hook-form'
+
+import { listPortalInstitutionsMissingStreet } from '../../lib/portalInstitutionFields.js'
+import {
+  LOOKUP_DEBOUNCE_MS,
+  LOOKUP_HINTS,
+  institutionLookupKey,
+  postalLookupKey,
+  postalStillEmpty,
+  requestPortalAddressLookup,
+  streetStillEmpty,
+} from './portalAddressLookup.js'
+
+function snapshotForm(watch) {
+  return {
+    currentOccupation: watch('currentOccupation'),
+    employerName: watch('employerName'),
+    employerStreet: watch('employerStreet'),
+    employerCity: watch('employerCity'),
+    employerState: watch('employerState'),
+    employerStateDoesNotApply: watch('employerStateDoesNotApply'),
+    employerCountry: watch('employerCountry'),
+    studentInstitutionName: watch('studentInstitutionName'),
+    studentInstitutionStreet: watch('studentInstitutionStreet'),
+    studentInstitutionCity: watch('studentInstitutionCity'),
+    addressCountry: watch('addressCountry'),
+    workedAnotherJobLast5Years: watch('workedAnotherJobLast5Years'),
+    previousEmployments: watch('previousEmployments'),
+    hasEducation: watch('hasEducation'),
+    educationRecords: watch('educationRecords'),
+    addressStreet: watch('addressStreet'),
+    addressStreet2: watch('addressStreet2'),
+    addressCity: watch('addressCity'),
+    addressState: watch('addressState'),
+    addressZip: watch('addressZip'),
+    mailingAddressSame: watch('mailingAddressSame'),
+    mailingStreet: watch('mailingStreet'),
+    mailingStreet2: watch('mailingStreet2'),
+    mailingCity: watch('mailingCity'),
+    mailingState: watch('mailingState'),
+    mailingCountry: watch('mailingCountry'),
+    mailingZip: watch('mailingZip'),
+  }
+}
+
+/**
+ * While the applicant fills the questionnaire, look up empty institution
+ * streets and applicant postal codes. Results are offered only when the
+ * field is still empty, and typing is never blocked.
+ */
+export function usePortalAddressLookups({ control, getValues, setValue }) {
+  const watched = useWatch({ control })
+  const [hints, setHints] = useState({})
+  const seenRef = useRef(new Set())
+  const timersRef = useRef(new Map())
+
+  useEffect(() => {
+    const form = snapshotForm((name) => (watched && name in watched ? watched[name] : getValues(name)))
+    const jobs = []
+
+    for (const institution of listPortalInstitutionsMissingStreet(form)) {
+      jobs.push({
+        field: institution.streetPath,
+        key: institutionLookupKey(institution),
+        kind: 'institution',
+        body: {
+          kind: 'institution',
+          name: institution.name,
+          city: institution.city,
+          state: institution.state,
+          country: institution.country,
+        },
+      })
+    }
+
+    const homeStreet = [form.addressStreet, form.addressStreet2].map((part) => String(part || '').trim()).filter(Boolean).join(', ')
+    if (homeStreet && String(form.addressCity || '').trim() && postalStillEmpty(form.addressZip)) {
+      jobs.push({
+        field: 'addressZip',
+        key: postalLookupKey({
+          field: 'addressZip',
+          street: form.addressStreet,
+          street2: form.addressStreet2,
+          city: form.addressCity,
+          state: form.addressState,
+          country: form.addressCountry,
+        }),
+        kind: 'postal',
+        body: {
+          kind: 'postal',
+          field: 'addressZip',
+          street: form.addressStreet,
+          street2: form.addressStreet2,
+          city: form.addressCity,
+          state: form.addressState,
+          country: form.addressCountry,
+        },
+      })
+    }
+
+    if (String(form.mailingAddressSame || '').trim().toLowerCase() === 'no') {
+      const mailingStreet = [form.mailingStreet, form.mailingStreet2].map((part) => String(part || '').trim()).filter(Boolean).join(', ')
+      if (mailingStreet && String(form.mailingCity || '').trim() && postalStillEmpty(form.mailingZip)) {
+        jobs.push({
+          field: 'mailingZip',
+          key: postalLookupKey({
+            field: 'mailingZip',
+            street: form.mailingStreet,
+            street2: form.mailingStreet2,
+            city: form.mailingCity,
+            state: form.mailingState,
+            country: form.mailingCountry,
+          }),
+          kind: 'postal',
+          body: {
+            kind: 'postal',
+            field: 'mailingZip',
+            street: form.mailingStreet,
+            street2: form.mailingStreet2,
+            city: form.mailingCity,
+            state: form.mailingState,
+            country: form.mailingCountry,
+          },
+        })
+      }
+    }
+
+    const activeKeys = new Set(jobs.map((job) => `${job.field}|${job.key}`))
+    for (const [timerKey, timer] of timersRef.current) {
+      if (!activeKeys.has(timerKey)) {
+        clearTimeout(timer)
+        timersRef.current.delete(timerKey)
+      }
+    }
+
+    for (const job of jobs) {
+      const timerKey = `${job.field}|${job.key}`
+      if (seenRef.current.has(timerKey) || timersRef.current.has(timerKey)) continue
+      const timer = setTimeout(() => {
+        timersRef.current.delete(timerKey)
+        seenRef.current.add(timerKey)
+        setHints((current) => ({
+          ...current,
+          [job.field]: job.kind === 'postal' ? LOOKUP_HINTS.postalSearching : LOOKUP_HINTS.institutionSearching,
+        }))
+        void requestPortalAddressLookup(job.body)
+          .then((result) => {
+            const currentValue = getValues(job.field)
+            if (job.kind === 'institution') {
+              if (!streetStillEmpty(currentValue)) return
+              const street = String(result.street || '').trim()
+              if (!street) {
+                setHints((current) => ({ ...current, [job.field]: LOOKUP_HINTS.institutionFailed }))
+                return
+              }
+              setValue(job.field, street, { shouldDirty: true })
+              setHints((current) => ({
+                ...current,
+                [job.field]: result.source === 'city' ? LOOKUP_HINTS.institutionCity : LOOKUP_HINTS.institutionFound,
+              }))
+              return
+            }
+            if (!postalStillEmpty(currentValue)) return
+            const postalCode = String(result.postalCode || '').trim()
+            if (!postalCode) {
+              setHints((current) => ({ ...current, [job.field]: LOOKUP_HINTS.postalFailed }))
+              return
+            }
+            setValue(job.field, postalCode, { shouldDirty: true })
+            setHints((current) => ({ ...current, [job.field]: LOOKUP_HINTS.postalFound }))
+          })
+          .catch(() => {
+            const currentValue = getValues(job.field)
+            if (job.kind === 'institution' ? !streetStillEmpty(currentValue) : !postalStillEmpty(currentValue)) return
+            setHints((current) => ({
+              ...current,
+              [job.field]: job.kind === 'postal' ? LOOKUP_HINTS.postalFailed : LOOKUP_HINTS.institutionFailed,
+            }))
+          })
+      }, LOOKUP_DEBOUNCE_MS)
+      timersRef.current.set(timerKey, timer)
+    }
+
+    return undefined
+  }, [watched, getValues, setValue])
+
+  useEffect(() => () => {
+    for (const timer of timersRef.current.values()) clearTimeout(timer)
+    timersRef.current.clear()
+  }, [])
+
+  return hints
+}

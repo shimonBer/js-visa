@@ -4,6 +4,7 @@ import test from 'node:test'
 import {
   applicantPostalLookupTarget,
   lookupApplicantPostalCode,
+  lookupPortalApplicantPostalCode,
   resolveApplicantPostalCodes,
 } from '../lib/applicantPostalCode.js'
 import {
@@ -112,4 +113,36 @@ test('lookup failure leaves the zip empty and records why', async () => {
   assert.equal(result.data.addressZip, 'Does Not Apply')
   assert.equal(result.mailingPostalCode, '')
   assert.match(result.unresolved[0].reason, /לא נמצא מיקוד מאומת/)
+})
+
+test('an in-form postal lookup uses only the applicant street and city', async () => {
+  const fetchImpl = stubFetch(
+    '{"postal_code":"1234567","source":"https://example.test/zip","confidence":"high"}',
+  )
+  const found = await lookupPortalApplicantPostalCode({
+    addressStreet: 'HaGalil',
+    addressCity: 'Granot',
+    addressCountry: 'Israel',
+    addressZip: '',
+    employerZip: '2220527',
+    employerCity: 'Nahariya',
+    mailingAddressSame: 'yes',
+  }, 'addressZip', 'key', { fetchImpl })
+  assert.equal(found.postalCode, '1234567')
+  assert.equal(found.found, true)
+  const query = fetchImpl.calls[0].messages[1].content
+  assert.match(query, /HaGalil/)
+  assert.doesNotMatch(query, /Nahariya|2220527/)
+})
+
+test('an in-form postal miss does not invent a code', async () => {
+  const found = await lookupPortalApplicantPostalCode({
+    addressStreet: 'HaGalil',
+    addressCity: 'Granot',
+    addressZip: '',
+  }, 'addressZip', 'key', {
+    fetchImpl: stubFetch('{"postal_code":"","confidence":"low"}'),
+  })
+  assert.equal(found.postalCode, '')
+  assert.equal(found.found, false)
 })
