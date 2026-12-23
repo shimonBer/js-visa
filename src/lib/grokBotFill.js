@@ -156,7 +156,7 @@ export async function fetchGrokI94Result(formId, fetchImpl = globalThis.fetch) {
     })
     if (res.status === 404) return null
     const data = await res.json().catch(() => null)
-    if (!res.ok || !data || !Array.isArray(data.history)) return null
+    if (!res.ok || !data || data.found === false || !Array.isArray(data.history)) return null
     return data
   } catch {
     return null

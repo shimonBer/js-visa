@@ -60,7 +60,9 @@ export async function fetchFillStatus(formId) {
   if (res.status === 404) return null
   const text = await res.text()
   if (!res.ok) throw new Error(text.slice(0, 400) || `Status failed (${res.status})`)
-  return JSON.parse(text)
+  const data = JSON.parse(text)
+  if (data?.found === false) return null
+  return data
 }
 
 export async function fetchPipelineStatuses() {

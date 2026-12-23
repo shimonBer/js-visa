@@ -206,7 +206,9 @@ export default async function handler(req, res) {
           const status = e?.$metadata?.httpStatusCode
           const code = e?.name || e?.Code
           if (status === 404 || code === 'NotFound' || code === 'NoSuchKey') {
-            res.status(404).json({ exists: false, key })
+            // exists=1 is a probe. 200 keeps a missing file out of the browser error console.
+            const missingStatus = url.searchParams.get('exists') === '1' ? 200 : 404
+            res.status(missingStatus).json({ exists: false, key })
             return
           }
           console.error('[upload] HeadObject', e)

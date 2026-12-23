@@ -230,7 +230,8 @@ export default async function handler(req, res) {
       if (fillStatusId) {
         const row = await readApplicantFillStatus(fillStatusId)
         if (!row) {
-          res.status(404).json({ error: 'Form not found' })
+          // The form editor polls this before a status row exists.
+          res.status(200).json({ found: false })
           return
         }
         res.status(200).json(row)
