@@ -117,8 +117,24 @@ function RetryButton({ busy, onClick, inline = false, label = 'הרץ שוב' })
 
 function stageTitle(stage, staff) {
   const mode = staff ? modeLabel(stage.mode) : ''
-  const base = `${stage.title}: ${STATE_LABEL[stage.state] || ''}`
+  const reason = stage.failureNote ? ` · ${stage.failureNote}` : ''
+  const base = `${stage.title}: ${STATE_LABEL[stage.state] || ''}${reason}`
   return mode ? `${base} · ${mode}` : base
+}
+
+function StageFailureReason({ stage, align = 'center' }) {
+  if (stage.id !== 'signup' || stage.state !== 'failed' || !stage.failureDetail) return null
+  return (
+    <span
+      data-signup-failure=""
+      role="status"
+      className={`mt-1 whitespace-normal text-[11px] font-medium leading-snug text-red-700 ${
+        align === 'start' ? 'block max-w-full text-right' : 'max-w-[12rem] text-center'
+      }`}
+    >
+      {stage.failureDetail}
+    </span>
+  )
 }
 
 export default function FlowPipeline({
@@ -184,6 +200,7 @@ export default function FlowPipeline({
                         <span className={labelClass}>{stage.label}</span>
                       )}
                     </span>
+                    <StageFailureReason stage={stage} />
                     {(start || retry) && (
                       <RetryButton
                         busy={rerunning}
@@ -246,18 +263,19 @@ export default function FlowPipeline({
   if (variant === 'compact') {
     return (
       <div data-flow-pipeline="compact" className="min-w-0">
-        <ol className="flex items-center gap-1" aria-label="שלבי הבקשה">
+        <ol className="flex items-start gap-1" aria-label="שלבי הבקשה">
           {shownStages.map((stage) => (
             <li
               key={stage.id}
-              className="min-w-0 flex-1"
+              className="flex min-w-0 flex-1 flex-col"
               aria-current={stage.state === 'current' ? 'step' : undefined}
               aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
               aria-busy={isWorking(stage, liveIds) ? 'true' : undefined}
               title={stageTitle(stage, staff)}
             >
               <span className={`block h-1.5 rounded-full ${isWorking(stage, liveIds) ? 'stage-blink' : BAR[stage.state]}`} />
-              <span className="sr-only">{stage.label} {STATE_LABEL[stage.state]}</span>
+              <span className="sr-only">{stage.failureNote || `${stage.label} ${STATE_LABEL[stage.state]}`}</span>
+              <StageFailureReason stage={stage} align="start" />
             </li>
           ))}
         </ol>
@@ -307,6 +325,7 @@ export default function FlowPipeline({
             }`}>
               {STATE_LABEL[stage.state]}
             </p>
+            <StageFailureReason stage={stage} />
             {(canStart(stage, liveIds, staff, onRerunStage, shownStages) || canRetry(stage, liveIds, config, staff, onRerunStage)) && (
               <RetryButton
                 busy={rerunning}

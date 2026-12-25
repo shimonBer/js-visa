@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { normalizeFlowStages } from '../lib/flowConfig.js'
-import { describeApplicationFlow, livePipelineStage, signupAwaitingStart } from '../src/lib/flowStages.js'
+import { describeApplicationFlow, livePipelineStage, signupAwaitingStart, signupFailureNote } from '../src/lib/flowStages.js'
 
 function states(record, options) {
   return describeApplicationFlow(record, options).stages.map((stage) => stage.state)
@@ -59,6 +59,7 @@ test('a settled DS-160 does not mark embassy registration done until signup fini
   }, { config })
   assert.equal(failed.stages.find((stage) => stage.id === 'signup').state, 'failed')
   assert.deepEqual(failed.failures, ['הרשמה לשגרירות נכשלה: portal down'])
+  assert.equal(failed.signupFailure, 'הרשמה לשגרירות נכשלה: portal down')
 })
 
 test('a fresh round still clears earlier marks without painting signup from the pipeline', () => {
@@ -278,6 +279,7 @@ test('a failed translation, Monday upload, or sign-up can be rerun on its own st
   assert.equal(signup.stages.at(-1).state, 'failed')
   assert.equal(signup.failed, false)
   assert.deepEqual(signup.failures, ['הרשמה לשגרירות נכשלה: portal down'])
+  assert.equal(signup.signupFailure, 'הרשמה לשגרירות נכשלה: portal down')
   const running = describeApplicationFlow({ fillStatus: 'sent_to_monday', signupStatus: 'querying_request' })
   assert.equal(running.stages.at(-1).state, 'current')
   assert.equal(livePipelineStage({ signupStatus: 'querying_request' }), 'signup')
@@ -297,4 +299,38 @@ test('an I-94 lookup blinks its own stage and does not fail the DS-160 flow', ()
   assert.equal(failed.failed, false)
   assert.deepEqual(failed.failures, ['I-94 נכשל: captcha'])
   assert.doesNotMatch(failed.summary, /captcha/)
+})
+
+test('staff can read an existing-user embassy failure, and the reason leaves with the stage', () => {
+  const existing = {
+    fillStatus: 'finished_success',
+    signupStatus: 'finished_failure',
+    signupDetail: 'המשתמש כבר קיים בפורטל',
+  }
+  assert.equal(signupFailureNote(existing), 'הרשמה לשגרירות נכשלה: המשתמש כבר קיים בפורטל')
+  const failed = describeApplicationFlow(existing)
+  assert.equal(failed.signupFailure, 'הרשמה לשגרירות נכשלה: המשתמש כבר קיים בפורטל')
+  assert.equal(failed.stages.find((stage) => stage.id === 'signup').failureNote, failed.signupFailure)
+  assert.equal(failed.stages.find((stage) => stage.id === 'signup').failureDetail, 'המשתמש כבר קיים בפורטל')
+
+  assert.equal(signupFailureNote({
+    signupStatus: 'finished_failure',
+  }), '')
+  assert.equal(describeApplicationFlow({
+    fillStatus: 'finished_success',
+    signupStatus: 'finished_failure',
+  }).stages.find((stage) => stage.id === 'signup').state, 'failed')
+
+  assert.equal(signupFailureNote({
+    signupStatus: 'starting_request',
+    signupDetail: 'המשתמש כבר קיים בפורטל',
+  }), '')
+  assert.equal(signupFailureNote({
+    signupStatus: 'finished_success',
+    signupDetail: 'המשתמש כבר קיים בפורטל',
+  }), '')
+  assert.equal(signupFailureNote({
+    signupStatus: 'finished_failure',
+    signupDetail: 'password=secret securityQuestions=maiden',
+  }), '')
 })

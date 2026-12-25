@@ -249,6 +249,40 @@ test('finished_success without a username is logged and does not post a Monday u
   }
 })
 
+test('visa-account finished_failure stores the existing-user reason from detail, reason, or error', async () => {
+  process.env.GROK_BOT_WEBHOOK_KEY = SECRET
+  const built = buildVisaAccountPost({
+    formId: 'form-1',
+    data: FORM,
+    publicOrigin: 'https://portal.example',
+    secret: SECRET,
+  })
+  for (const body of [
+    { formId: 'form-1', status: 'finished_failure', detail: 'המשתמש כבר קיים בפורטל' },
+    { formId: 'form-1', status: 'finished_failure', reason: 'המשתמש כבר קיים בפורטל' },
+    { formId: 'form-1', status: 'finished_failure', error: 'המשתמש כבר קיים בפורטל' },
+  ]) {
+    const writes = []
+    const res = response()
+    await handleVisaAccountStatus(request({
+      token: built.post.statusUpdate.token,
+      body,
+    }), res, {
+      setStatus: async (formId, status, opts) => {
+        writes.push({ formId, status, detail: opts.detail })
+        return { ok: true, signupStatus: status, unchanged: false }
+      },
+    })
+    assert.equal(res.statusCode, 200)
+    assert.equal(JSON.parse(res.body).signupStatus, 'finished_failure')
+    assert.deepEqual(writes, [{
+      formId: 'form-1',
+      status: 'finished_failure',
+      detail: 'המשתמש כבר קיים בפורטל',
+    }])
+  }
+})
+
 test('visa-account status can move a failed signup to starting_request and finished_success', async () => {
   process.env.GROK_BOT_WEBHOOK_KEY = SECRET
   const built = buildVisaAccountPost({

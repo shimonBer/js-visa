@@ -154,6 +154,25 @@ function mondayWasSent(record, status) {
   return Boolean(itemId || sentAt || pdfKeys)
 }
 
+const CREDENTIAL_DETAIL = /password|passwd|pwd|סיסמ|security\s*answers?|security\s*questions?|תשוב(?:ה|ות)\s*אבטח/i
+
+/** Failure text staff may read. Credential dumps stay out of the portal. */
+export function publicSignupDetail(detail) {
+  const text = String(detail || '').trim().slice(0, 300)
+  if (!text || CREDENTIAL_DETAIL.test(text)) return ''
+  return text
+}
+
+/**
+ * Visible embassy-registration failure. Empty unless the stage is still
+ * finished_failure and a safe detail was stored.
+ */
+export function signupFailureNote(record = {}) {
+  if (normalizeFillStatus(record?.signupStatus) !== 'finished_failure') return ''
+  const detail = publicSignupDetail(record?.signupDetail)
+  return detail ? `הרשמה לשגרירות נכשלה: ${detail}` : ''
+}
+
 function pipelineFailures(record) {
   const notes = []
   if (normalizeFillStatus(record?.i94Status) === 'finished_failure') {
@@ -169,8 +188,7 @@ function pipelineFailures(record) {
     notes.push(detail ? `Monday נכשל: ${detail}` : 'השליחה ל-Monday נכשלה')
   }
   if (normalizeFillStatus(record?.signupStatus) === 'finished_failure') {
-    const detail = String(record?.signupDetail || '').trim()
-    notes.push(detail ? `הרשמה לשגרירות נכשלה: ${detail}` : 'הרשמה לשגרירות נכשלה')
+    notes.push(signupFailureNote(record) || 'הרשמה לשגרירות נכשלה')
   }
   return notes
 }
@@ -179,7 +197,13 @@ function pipelineFailures(record) {
 function applySignupState(stage, record) {
   if (stage.id !== 'signup') return stage
   const signupStatus = normalizeFillStatus(record?.signupStatus)
-  if (signupStatus === 'finished_failure') return { ...stage, state: 'failed' }
+  if (signupStatus === 'finished_failure') {
+    const failureDetail = publicSignupDetail(record?.signupDetail)
+    const failureNote = signupFailureNote(record)
+    return failureDetail
+      ? { ...stage, state: 'failed', failureDetail, failureNote }
+      : { ...stage, state: 'failed' }
+  }
   if (LIVE_FILL.has(signupStatus)) return { ...stage, state: 'current' }
   if (!stage.disabled && (signupStatus === 'finished_success' || signupStatus === 'sent_to_monday')) {
     return { ...stage, state: 'done' }
@@ -414,7 +438,12 @@ function assemble(record, plan, config) {
   const shown = record?.pipeline === 'fresh' || record?.pipeline === 'settled'
     ? stages.map((stage) => applySignupState(stage, record))
     : applyStageFailures(stages, record)
-  return { stages: shown, ...plan.extra, failures: record?.pipeline === 'fresh' ? [] : pipelineFailures(record) }
+  return {
+    stages: shown,
+    ...plan.extra,
+    failures: record?.pipeline === 'fresh' ? [] : pipelineFailures(record),
+    signupFailure: signupFailureNote(record),
+  }
 }
 
 function readOptions(options) {

@@ -6,6 +6,7 @@ import { startGrokBotFill } from './lib/grokBotFill.js'
 import { missingFieldsInReviewText } from '../lib/ds160ReviewGate.js'
 import { authHeaders } from './lib/auth.js'
 import FlowPipeline from './FlowPipeline.jsx'
+import { useFlowConfig } from './lib/useFlowConfig.js'
 import { MondayText } from './MondayLogo.jsx'
 import { groupAutofillTargets, translateAndSubmitForm } from './lib/groupAutofill.js'
 import { assignGroupTab, buildFormRows, formsMatchingQuery } from './lib/leadGroups.js'
@@ -32,6 +33,7 @@ export default function FormLanding({
   selectedPathname = null,
   onSaveBeforeLeave,
 }) {
+  const { stages: flowStages } = useFlowConfig()
   const [forms, setForms] = useState([])
   const [searchQuery, setSearchQuery] = useState('')
   const [loading, setLoading] = useState(true)
@@ -401,7 +403,7 @@ export default function FormLanding({
                   : <span className="inline-flex items-center gap-1">ללא <MondayText logoSize={12}>Monday</MondayText></span>}
               </span>
             </span>
-            <FlowPipeline variant="compact" record={f} />
+            <FlowPipeline variant="compact" record={f} config={flowStages} />
             {opening && <span className="text-xs text-slate-600">טוען…</span>}
             {(f.createdAt || f.updatedAt) && (
               <span className="text-xs leading-snug text-slate-500">
