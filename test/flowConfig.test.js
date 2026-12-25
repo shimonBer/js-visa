@@ -38,6 +38,10 @@ test('without EDGE_CONFIG the pipeline uses the code defaults', async () => {
     assert.equal(config.source, 'default')
     assert.deepEqual(ids(config.stages), ids(DEFAULT_FLOW_STAGES))
     assert.equal(isStageEnabled(config.stages, 'signup'), false)
+    assert.equal(isStageEnabled(config.stages, 'payment'), false)
+    assert.equal(getStageMode(config.stages, 'payment'), 'manual')
+    assert.equal(isStageAuto(config.stages, 'payment'), false)
+    assert.equal(isStageRetryable(config.stages, 'payment'), false)
     assert.equal(isStageAuto(config.stages, 'i94'), true)
     assert.equal(isStageAuto(config.stages, 'translation'), false)
     assert.equal(isStageRetryable(config.stages, 'filling'), false)
@@ -70,7 +74,9 @@ test('Edge Config can reorder, disable, and switch auto, manual, and retryable',
     const second = await getFlowConfig()
     assert.equal(reads, 1)
     assert.equal(first.source, 'edge-config')
-    assert.deepEqual(ids(first.stages), ['monday', 'ds-160', 'translation', 'filling', 'i94', 'signup'])
+    assert.deepEqual(ids(first.stages), ['monday', 'ds-160', 'translation', 'filling', 'i94', 'signup', 'payment'])
+    assert.equal(isStageEnabled(first.stages, 'payment'), false)
+    assert.equal(getStageMode(first.stages, 'payment'), 'manual')
     assert.deepEqual(ids(second.stages), ids(first.stages))
     assert.equal(getStageMode(first.stages, 'monday'), 'manual')
     assert.equal(isStageRetryable(first.stages, 'monday'), false)
@@ -110,7 +116,9 @@ test('a malformed or partial Edge Config keeps every known stage', async () => {
   try {
     const partial = await getFlowConfig()
     assert.equal(partial.source, 'edge-config')
-    assert.deepEqual(ids(partial.stages), ['signup', 'translation', 'filling', 'i94', 'ds-160', 'monday'])
+    assert.deepEqual(ids(partial.stages), ['signup', 'translation', 'filling', 'i94', 'ds-160', 'monday', 'payment'])
+    assert.equal(isStageEnabled(partial.stages, 'payment'), false)
+    assert.equal(getStageMode(partial.stages, 'payment'), 'manual')
     assert.equal(isStageEnabled(partial.stages, 'signup'), true)
     assert.equal(isStageAuto(partial.stages, 'signup'), true)
     assert.equal(isStageRetryable(partial.stages, 'signup'), false)
@@ -151,7 +159,7 @@ test('stage order and numbering follow a custom config and keep ds-160', () => {
     { id: 'ds-160', enabled: true, mode: 'auto', retryable: false },
     { id: 'filling', enabled: true, mode: 'manual', retryable: true },
   ])
-  assert.deepEqual(ids(getOrderedStages(config)), ['signup', 'i94', 'ds-160', 'filling', 'translation', 'monday'])
+  assert.deepEqual(ids(getOrderedStages(config)), ['signup', 'i94', 'ds-160', 'filling', 'translation', 'monday', 'payment'])
   assert.deepEqual(ids(visibleFlowStageDefs(config)), ['signup', 'ds-160', 'filling', 'translation', 'monday'])
   assert.deepEqual(ids(numberedFlowStageDefs(config)), ['signup', 'ds-160', 'filling', 'translation', 'monday'])
   assert.equal(numberedStageIndex('i94', config), null)
@@ -165,7 +173,8 @@ test('stage order and numbering follow a custom config and keep ds-160', () => {
     { fillStatus: 'finished_success', i94Status: 'finished_success', isComplete: true },
     { config },
   )
-  assert.deepEqual(ids(flow.stages), ['signup', 'i94', 'ds-160', 'filling', 'translation', 'monday'])
+  assert.deepEqual(ids(flow.stages), ['signup', 'i94', 'ds-160', 'filling', 'translation', 'monday', 'payment'])
+  assert.equal(flow.stages.find((stage) => stage.id === 'payment').state, 'disabled')
   assert.equal(flow.stages.find((stage) => stage.id === 'i94').state, 'disabled')
   assert.equal(flow.stages.find((stage) => stage.id === 'ds-160').state, 'done')
   assert.equal(flow.stages.find((stage) => stage.id === 'signup').state, 'current')
@@ -190,5 +199,28 @@ test('an existing status on a disabled stage does not drop the other stages', ()
   assert.equal(flow.stages.find((stage) => stage.id === 'translation').state, 'disabled')
   assert.equal(flow.stages.find((stage) => stage.id === 'ds-160').state, 'failed')
   assert.equal(flow.failed, true)
-  assert.equal(flow.stages.length, 6)
+  assert.equal(flow.stages.length, 7)
+  assert.equal(flow.stages.find((stage) => stage.id === 'payment').state, 'disabled')
+})
+
+test('live Edge Config without payment still appends a disabled manual payment stage', () => {
+  const live = normalizeFlowStages([
+    { enabled: true, id: 'filling', mode: 'manual', retryable: false },
+    { enabled: true, id: 'i94', mode: 'auto', retryable: true },
+    { enabled: true, id: 'translation', mode: 'manual', retryable: true },
+    { enabled: true, id: 'ds-160', mode: 'manual', retryable: true },
+    { enabled: true, id: 'monday', mode: 'auto', retryable: true },
+    { enabled: true, id: 'signup', mode: 'manual', retryable: true },
+  ])
+  assert.deepEqual(ids(live), ['filling', 'i94', 'translation', 'ds-160', 'monday', 'signup', 'payment'])
+  assert.equal(isStageEnabled(live, 'signup'), true)
+  assert.equal(isStageEnabled(live, 'payment'), false)
+  assert.equal(getStageMode(live, 'payment'), 'manual')
+  assert.equal(isStageAuto(live, 'i94'), true)
+  assert.equal(isStageAuto(live, 'monday'), true)
+  const forcedAuto = normalizeFlowStages([
+    { id: 'payment', enabled: true, mode: 'auto', retryable: true },
+  ])
+  assert.equal(getStageMode(forcedAuto, 'payment'), 'manual')
+  assert.equal(isStageAuto(forcedAuto, 'payment'), false)
 })

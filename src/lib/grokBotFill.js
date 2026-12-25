@@ -25,6 +25,31 @@ export async function startVisaAccount({
   }
 }
 
+/** Ask the server to start one approved MRV fee payment. */
+export async function startVisaPayment({
+  formId,
+  retry = false,
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  if (!String(formId || '').trim() || typeof fetchImpl !== 'function') {
+    return { started: false, error: 'Missing form id' }
+  }
+  try {
+    const res = await fetchImpl('/api/upload?grok=payment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ formId, retry: retry === true }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data.started === false) {
+      return { started: false, error: data.error || 'Grok Bot did not start the run' }
+    }
+    return { started: true }
+  } catch {
+    return { started: false, error: 'Grok Bot did not start the run' }
+  }
+}
+
 /** Ask the server to start only the US sign-up bot again. */
 export async function startGrokSignup({
   formId,

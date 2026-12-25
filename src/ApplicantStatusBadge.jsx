@@ -30,6 +30,8 @@ export default function ApplicantStatusBadge({
   detail = '',
   signupStatus = '',
   signupDetail = '',
+  paymentStatus = '',
+  paymentDetail = '',
 }) {
   const source = record || { fillStatus: status }
   const id = resolveShownFillStatus(source)
@@ -38,6 +40,9 @@ export default function ApplicantStatusBadge({
   const signupId = normalizeFillStatus(source.signupStatus || signupStatus)
   const signupMeta = signupId ? FILL_STATUS_META[signupId] : null
   const signupNote = String(signupDetail || source.signupDetail || '').trim()
+  const paymentId = normalizeFillStatus(source.paymentStatus || paymentStatus)
+  const paymentMeta = paymentId ? FILL_STATUS_META[paymentId] : null
+  const paymentNote = String(paymentDetail || source.paymentDetail || '').trim()
 
   return (
     <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
@@ -48,6 +53,12 @@ export default function ApplicantStatusBadge({
         <StatusChip id={signupId} detail={signupNote}>
           <span>הרשמה לשגרירות</span>
           <MondayText logoSize={12}>{signupMeta.label}</MondayText>
+        </StatusChip>
+      ) : null}
+      {paymentMeta ? (
+        <StatusChip id={paymentId} detail={paymentNote}>
+          <span>תשלום אגרה</span>
+          <MondayText logoSize={12}>{paymentMeta.label}</MondayText>
         </StatusChip>
       ) : null}
     </span>

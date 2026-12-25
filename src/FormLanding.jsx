@@ -129,18 +129,21 @@ export default function FormLanding({
         if (cancelled || !data?.statuses) return
         setForms((prev) => prev.map((form) => {
           const row = data.statuses[form.pathname]
-          if (!row?.fillStatus && !row?.i94Status && row?.translationRunning !== true) return form
+          if (!row?.fillStatus && !row?.i94Status && !row?.signupStatus && !row?.paymentStatus && row?.translationRunning !== true) return form
           const sameFill = form.fillStatus === row.fillStatus
             && form.fillStatusAt === row.fillStatusAt
             && (form.fillDetail || '') === (row.fillDetail || '')
           const sameSignup = (form.signupStatus || '') === (row.signupStatus || '')
             && (form.signupStatusAt || null) === (row.signupStatusAt || null)
             && (form.signupDetail || '') === (row.signupDetail || '')
+          const samePayment = (form.paymentStatus || '') === (row.paymentStatus || '')
+            && (form.paymentStatusAt || null) === (row.paymentStatusAt || null)
+            && (form.paymentDetail || '') === (row.paymentDetail || '')
           const sameI94 = (form.i94Status || '') === (row.i94Status || '')
             && (form.i94StatusAt || null) === (row.i94StatusAt || null)
             && (form.i94Detail || '') === (row.i94Detail || '')
           const sameTranslation = Boolean(form.translationRunning) === (row.translationRunning === true)
-          if (sameFill && sameSignup && sameI94 && sameTranslation) return form
+          if (sameFill && sameSignup && samePayment && sameI94 && sameTranslation) return form
           return {
             ...form,
             fillStatus: row.fillStatus,
@@ -149,6 +152,9 @@ export default function FormLanding({
             signupStatus: row.signupStatus || '',
             signupStatusAt: row.signupStatusAt || null,
             signupDetail: row.signupDetail || '',
+            paymentStatus: row.paymentStatus || '',
+            paymentStatusAt: row.paymentStatusAt || null,
+            paymentDetail: row.paymentDetail || '',
             i94Status: row.i94Status || '',
             i94StatusAt: row.i94StatusAt || null,
             i94Detail: row.i94Detail || '',

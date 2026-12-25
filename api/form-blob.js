@@ -1,7 +1,7 @@
 import { verifyRequest } from '../lib/verifyToken.js'
 import { deleteFormObject, formStoreMode, formStoreReady, getFormObject, listFormObjects, putFormObject } from '../lib/formObjectStore.js'
 import { pathnameForSave } from '../lib/formPathname.js'
-import { effectiveDs160FilledAt, fillStatusOnSave, i94StatusFields, normalizeFillStatus, signupStatusFields } from '../lib/applicantFillStatus.js'
+import { effectiveDs160FilledAt, fillStatusOnSave, i94StatusFields, normalizeFillStatus, paymentStatusFields, signupStatusFields } from '../lib/applicantFillStatus.js'
 import {
   pipelineSnapshot,
   readApplicantFillStatus,
@@ -392,6 +392,7 @@ export default async function handler(req, res) {
           fillDetail: status ? fillStatusOnSave(status).fillDetail : '',
           ...signupStatusFields(status),
           ...i94StatusFields(status),
+          ...paymentStatusFields(status),
           translationRunning: status?.translationRunning === true,
           parentId: typeof status?.parentId === 'string' ? status.parentId : '',
           createdAt: status?.createdAt ?? null,
@@ -488,6 +489,7 @@ export default async function handler(req, res) {
             fillDetail: kept.fillDetail,
             ...signupStatusFields(prev),
             ...i94StatusFields(prev),
+            ...paymentStatusFields(prev),
           }
         })(),
         parentId: storedParentId(formData),

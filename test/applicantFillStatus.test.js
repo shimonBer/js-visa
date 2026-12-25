@@ -8,6 +8,7 @@ import {
   nextSignupStatus,
   normalizeFillStatus,
   resolveShownFillStatus,
+  paymentStatusFields,
   signupStatusFields,
 } from '../lib/applicantFillStatus.js'
 
@@ -91,6 +92,21 @@ test('sign-up status is stored apart from the DS-160 status', () => {
   })
   assert.equal(signupStatusFields({ signupStatus: 'draft' }).signupStatus, '')
   assert.equal(signupStatusFields({ signupStatus: 'finished_success', signupDetail: 'ignore' }).signupDetail, '')
+})
+
+test('payment status is stored apart from the DS-160 and sign-up status', () => {
+  assert.deepEqual(paymentStatusFields({
+    fillStatus: 'starting_request',
+    paymentStatus: 'finished_failure',
+    paymentDetail: 'card declined',
+    paymentStatusAt: 't',
+  }), {
+    paymentStatus: 'finished_failure',
+    paymentStatusAt: 't',
+    paymentDetail: 'card declined',
+  })
+  assert.equal(paymentStatusFields({ paymentStatus: 'draft' }).paymentStatus, '')
+  assert.equal(paymentStatusFields({ paymentStatus: 'finished_success', paymentDetail: 'ignore' }).paymentDetail, '')
 })
 
 test('a new submission ignores a DS-160 stamp from the previous round', () => {

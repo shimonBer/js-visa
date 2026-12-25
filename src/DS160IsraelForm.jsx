@@ -103,7 +103,7 @@ import {
   presentReviewRows,
 } from './lib/documentVerification.js'
 import { applicantFilePrefix } from './lib/translatedFileName.js'
-import { fetchGrokI94Result, startGrokBotFill, startGrokI94Fill, startVisaAccount, storeGrokI94Result } from './lib/grokBotFill.js'
+import { fetchGrokI94Result, startGrokBotFill, startGrokI94Fill, startVisaAccount, startVisaPayment, storeGrokI94Result } from './lib/grokBotFill.js'
 import FlowPipeline from './FlowPipeline.jsx'
 import { stageProgressLabel } from './lib/flowStages.js'
 import { useFlowConfig } from './lib/useFlowConfig.js'
@@ -1914,6 +1914,8 @@ export default function DS160IsraelForm({
   const [applicantDetail, setApplicantDetail] = useState('')
   const [signupStatus, setSignupStatus] = useState('')
   const [signupDetail, setSignupDetail] = useState('')
+  const [paymentStatus, setPaymentStatus] = useState('')
+  const [paymentDetail, setPaymentDetail] = useState('')
   const [i94RunStatus, setI94RunStatus] = useState('')
   const [i94RunDetail, setI94RunDetail] = useState('')
   const [i94StatusKnown, setI94StatusKnown] = useState(false)
@@ -1923,6 +1925,7 @@ export default function DS160IsraelForm({
   const [rerunBusy, setRerunBusy] = useState(false)
   const applicantStatusAtRef = useRef('')
   const signupStatusAtRef = useRef('')
+  const paymentStatusAtRef = useRef('')
   const i94StatusAtRef = useRef('')
   const i94ResultAppliedRef = useRef('')
   const i94LoadKeyRef = useRef(undefined)
@@ -1948,6 +1951,15 @@ export default function DS160IsraelForm({
     if (at) signupStatusAtRef.current = String(at)
     setSignupStatus(status)
     setSignupDetail(status === 'finished_failure' ? String(detail || '') : '')
+  }
+
+  function applyPaymentStatus(next, at, detail = '') {
+    const status = String(next || '').trim()
+    if (!status) return
+    if (at && paymentStatusAtRef.current && String(at) < paymentStatusAtRef.current) return
+    if (at) paymentStatusAtRef.current = String(at)
+    setPaymentStatus(status)
+    setPaymentDetail(status === 'finished_failure' ? String(detail || '') : '')
   }
 
   function applyI94Run(next, at, detail = '') {
@@ -1995,6 +2007,7 @@ export default function DS160IsraelForm({
         if (row?.fillStatus) {
           applyApplicantStatus(row.fillStatus, row.fillStatusAt, row.fillDetail)
           applySignupStatus(row.signupStatus, row.signupStatusAt, row.signupDetail)
+          applyPaymentStatus(row.paymentStatus, row.paymentStatusAt, row.paymentDetail)
         }
         if (row?.i94Status) {
           applyI94Run(row.i94Status, row.i94StatusAt, row.i94Detail)
@@ -4139,17 +4152,24 @@ export default function DS160IsraelForm({
       return handleRerunTranslation()
     }
     if (stageId === 'i94' && !ranStatus(i94RunStatus)) return startI94Background()
-    if (stageId === 'ds-160' || stageId === 'signup') {
-      const first = stageId === 'ds-160' ? !ranStatus(applicantStatus) : !ranStatus(signupStatus)
+    if (stageId === 'ds-160' || stageId === 'signup' || stageId === 'payment') {
+      const first = stageId === 'ds-160'
+        ? !ranStatus(applicantStatus)
+        : stageId === 'signup'
+          ? !ranStatus(signupStatus)
+          : !ranStatus(paymentStatus)
       const question = stageId === 'ds-160'
         ? (first ? 'להתחיל את המילוי באתר הרשמי?' : 'להריץ שוב את המילוי באתר הרשמי?')
-        : (first ? 'להתחיל הרשמה לשגרירות?' : 'להריץ שוב את ההרשמה לשגרירות?')
+        : stageId === 'signup'
+          ? (first ? 'להתחיל הרשמה לשגרירות?' : 'להריץ שוב את ההרשמה לשגרירות?')
+          : (first ? 'לאשר תשלום אגרה למבקש זה?' : 'להריץ שוב את תשלום האגרה למבקש זה?')
       if (typeof window !== 'undefined' && !window.confirm(question)) return
     }
     if (stageId === 'i94') return handleRerunI94()
     if (stageId === 'ds-160') return handleRerunAutofill()
     if (stageId === 'monday') return handleRerunMonday()
     if (stageId === 'signup') return handleRerunSignup()
+    if (stageId === 'payment') return handleRerunPayment()
     return undefined
   }
 
@@ -4214,6 +4234,32 @@ export default function DS160IsraelForm({
       setAsyncFlow({ phase: 'idle', message: '' })
     } catch (e) {
       setAsyncFlow({ phase: 'error', message: e?.message || 'הרישום לא התחיל.' })
+    } finally {
+      setRerunBusy(false)
+    }
+  }
+
+  async function handleRerunPayment() {
+    if (rerunBusy) return
+    if (!isStageEnabled(flowStagesRef.current, 'payment')) return
+    const paymentLive = ['submitted_for_autofill', 'querying_request', 'starting_request'].includes(paymentStatus)
+    if (paymentLive) return
+    const ran = ranStatus(paymentStatus)
+    if (ran && !isStageRetryable(flowStagesRef.current, 'payment')) return
+    const formKey = formUUIDRef.current || storageFormId
+    if (!formKey || formKey === 'incomplete') return
+    setRerunBusy(true)
+    setAsyncFlow({ phase: 'working', message: '' })
+    try {
+      const result = await startVisaPayment({ formId: formKey, retry: ran })
+      if (!result.started) {
+        setAsyncFlow({ phase: 'error', message: stageDispatchNote(result.error) || 'התשלום לא התחיל.' })
+        return
+      }
+      applyPaymentStatus('querying_request', new Date().toISOString(), '')
+      setAsyncFlow({ phase: 'idle', message: '' })
+    } catch (e) {
+      setAsyncFlow({ phase: 'error', message: e?.message || 'התשלום לא התחיל.' })
     } finally {
       setRerunBusy(false)
     }
@@ -5263,6 +5309,8 @@ export default function DS160IsraelForm({
       : submittedPdfMonday.message,
     signupStatus,
     signupDetail,
+    paymentStatus,
+    paymentDetail,
   }
   const sectionNav = [
     { label: 'מידע אישי', id: 'section-personal' },
@@ -5560,6 +5608,9 @@ export default function DS160IsraelForm({
       signupStatusAtRef.current = stamp
       setSignupStatus('')
       setSignupDetail('')
+      paymentStatusAtRef.current = stamp
+      setPaymentStatus('')
+      setPaymentDetail('')
       applyApplicantStatus('draft', stamp, '')
       setReturnMode('edit')
       setPostSubmitKind('')

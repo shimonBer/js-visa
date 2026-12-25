@@ -46,6 +46,11 @@ const STAGE_COPY = {
     title: 'הרשמה לשגרירות',
     description: 'פתיחת חשבון באתר הוויזה ומילוי פרטי המבקש.',
   },
+  payment: {
+    label: 'תשלום אגרה',
+    title: 'תשלום אגרת הוויזה',
+    description: 'תשלום אגרת ה-MRV אחרי אישור ידני של התשלום הספציפי.',
+  },
 }
 
 function resolveConfig(config) {
@@ -86,6 +91,7 @@ const ACTIVE_COUNT_PHRASE = {
   4: 'ארבעה שלבים פעילים',
   5: 'חמישה שלבים פעילים',
   6: 'שישה שלבים פעילים',
+  7: 'שבעה שלבים פעילים',
 }
 
 export function activeStageCountPhrase(config = DEFAULT_FLOW_STAGES) {
@@ -124,6 +130,7 @@ export function liveStageIds(record = {}, activeStage = '') {
   if (LIVE_FILL.has(resolveShownFillStatus(record))) ids.push('ds-160')
   if (LIVE_FILL.has(normalizeFillStatus(record?.i94Status))) ids.push('i94')
   if (LIVE_FILL.has(normalizeFillStatus(record?.signupStatus))) ids.push('signup')
+  if (LIVE_FILL.has(normalizeFillStatus(record?.paymentStatus))) ids.push('payment')
   if (record?.translationRunning === true) ids.push('translation')
   if (activeStage && !ids.includes(activeStage)) ids.push(activeStage)
   return ids
@@ -133,6 +140,7 @@ export function livePipelineStage(record = {}) {
   const ids = liveStageIds(record)
   if (ids.includes('ds-160')) return 'ds-160'
   if (ids.includes('signup')) return 'signup'
+  if (ids.includes('payment')) return 'payment'
   if (ids.includes('i94')) return 'i94'
   if (ids.includes('translation')) return 'translation'
   return null
@@ -190,6 +198,10 @@ function pipelineFailures(record) {
   if (normalizeFillStatus(record?.signupStatus) === 'finished_failure') {
     notes.push(signupFailureNote(record) || 'הרשמה לשגרירות נכשלה')
   }
+  if (normalizeFillStatus(record?.paymentStatus) === 'finished_failure') {
+    const detail = String(record?.paymentDetail || '').trim()
+    notes.push(detail ? `תשלום האגרה נכשל: ${detail}` : 'תשלום האגרה נכשל')
+  }
   return notes
 }
 
@@ -211,6 +223,22 @@ function applySignupState(stage, record) {
   return stage
 }
 
+/** Fee payment follows paymentStatus. It does not start from a finished sign-up. */
+function applyPaymentState(stage, record) {
+  if (stage.id !== 'payment') return stage
+  const paymentStatus = normalizeFillStatus(record?.paymentStatus)
+  if (paymentStatus === 'finished_failure') return { ...stage, state: 'failed' }
+  if (LIVE_FILL.has(paymentStatus)) return { ...stage, state: 'current' }
+  if (!stage.disabled && (paymentStatus === 'finished_success' || paymentStatus === 'sent_to_monday')) {
+    return { ...stage, state: 'done' }
+  }
+  return stage
+}
+
+function applyLaterStageState(stage, record) {
+  return applyPaymentState(applySignupState(stage, record), record)
+}
+
 function applyStageFailures(stages, record) {
   return stages.map((stage) => {
     if (stage.id === 'translation' && record?.translationRunning === true && stage.state !== 'disabled') {
@@ -222,7 +250,7 @@ function applyStageFailures(stages, record) {
     if (stage.id === 'monday' && record?.mondayFailed && stage.state !== 'disabled') {
       return { ...stage, state: 'failed' }
     }
-    return applySignupState(stage, record)
+    return applyLaterStageState(stage, record)
   })
 }
 
@@ -433,10 +461,18 @@ function assemble(record, plan, config) {
       if (plan.states['ds-160'] === 'done' && !started) return { ...stage, state: 'current' }
       return { ...stage, state: 'upcoming' }
     }
+    if (item.id === 'payment') {
+      const started = Boolean(normalizeFillStatus(record?.paymentStatus))
+      const signupOn = isStageEnabled(ordered, 'signup')
+      const signupDone = !signupOn
+        || ['finished_success', 'sent_to_monday'].includes(normalizeFillStatus(record?.signupStatus))
+      if (plan.states['ds-160'] === 'done' && signupDone && !started) return { ...stage, state: 'current' }
+      return { ...stage, state: 'upcoming' }
+    }
     return { ...stage, state: plan.states[item.id] || 'upcoming' }
   })
   const shown = record?.pipeline === 'fresh' || record?.pipeline === 'settled'
-    ? stages.map((stage) => applySignupState(stage, record))
+    ? stages.map((stage) => applyLaterStageState(stage, record))
     : applyStageFailures(stages, record)
   return {
     stages: shown,
@@ -457,6 +493,16 @@ export function signupAwaitingStart(record = {}, config) {
   if (normalizeFillStatus(record?.signupStatus)) return false
   const signup = describeApplicationFlow(record, { config }).stages.find((stage) => stage.id === 'signup')
   return signup?.state === 'current'
+}
+
+/** True when staff can start one approved fee payment. Disabled or automatic never qualifies. */
+export function paymentAwaitingStart(record = {}, config) {
+  const ordered = resolveConfig(config)
+  if (!isStageEnabled(ordered, 'payment')) return false
+  if (getStageMode(ordered, 'payment') !== 'manual') return false
+  if (normalizeFillStatus(record?.paymentStatus)) return false
+  const payment = describeApplicationFlow(record, { config }).stages.find((stage) => stage.id === 'payment')
+  return payment?.state === 'current'
 }
 
 /**

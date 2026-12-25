@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { normalizeFlowStages } from '../lib/flowConfig.js'
-import { describeApplicationFlow, livePipelineStage, signupAwaitingStart, signupFailureNote } from '../src/lib/flowStages.js'
+import { describeApplicationFlow, livePipelineStage, paymentAwaitingStart, signupAwaitingStart, signupFailureNote } from '../src/lib/flowStages.js'
 
 function states(record, options) {
   return describeApplicationFlow(record, options).stages.map((stage) => stage.state)
@@ -11,11 +11,11 @@ function states(record, options) {
 test('a settled submission marks every step done and a new round clears those marks', () => {
   assert.deepEqual(
     states({ fillStatus: 'finished_success', pipeline: 'settled', i94Status: 'finished_success' }),
-    ['done', 'done', 'done', 'done', 'done', 'disabled'],
+    ['done', 'done', 'done', 'done', 'done', 'disabled', 'disabled'],
   )
   assert.deepEqual(
     states({ fillStatus: 'draft', isComplete: true, pipeline: 'fresh', i94Status: 'finished_success' }),
-    ['current', 'done', 'upcoming', 'upcoming', 'upcoming', 'disabled'],
+    ['current', 'done', 'upcoming', 'upcoming', 'upcoming', 'disabled', 'disabled'],
   )
 })
 
@@ -35,7 +35,7 @@ test('a settled DS-160 does not mark embassy registration done until signup fini
   assert.notEqual(emptySignup.state, 'done')
   assert.equal(signupAwaitingStart(settled, config), true)
   assert.deepEqual(
-    empty.stages.filter((stage) => stage.id !== 'signup' && stage.id !== 'i94').map((stage) => stage.state),
+    empty.stages.filter((stage) => stage.id !== 'signup' && stage.id !== 'i94' && stage.id !== 'payment').map((stage) => stage.state),
     ['done', 'done', 'done', 'done'],
   )
 
@@ -97,7 +97,7 @@ test('an incomplete draft stays on filling and names the missing fields', () => 
   const flow = describeApplicationFlow({ fillStatus: 'draft', isComplete: false, missingCount: 4 })
   assert.equal(flow.currentId, 'filling')
   assert.deepEqual(states(flow && { fillStatus: 'draft', isComplete: false, missingCount: 4 }), [
-    'current', 'upcoming', 'upcoming', 'upcoming', 'upcoming', 'disabled',
+    'current', 'upcoming', 'upcoming', 'upcoming', 'upcoming', 'disabled', 'disabled',
   ])
   assert.match(flow.summary, /4/)
   assert.match(flow.nextText, /תרגום/)
@@ -106,7 +106,7 @@ test('an incomplete draft stays on filling and names the missing fields', () => 
 test('a complete questionnaire is ready for translation', () => {
   const flow = describeApplicationFlow({ isComplete: true, fillStatus: 'draft' })
   assert.equal(flow.currentId, 'translation')
-  assert.deepEqual(states({ isComplete: true }), ['done', 'upcoming', 'current', 'upcoming', 'upcoming', 'disabled'])
+  assert.deepEqual(states({ isComplete: true }), ['done', 'upcoming', 'current', 'upcoming', 'upcoming', 'disabled', 'disabled'])
   assert.equal(flow.summary, 'מוכן לתרגום')
 })
 
@@ -114,7 +114,7 @@ test('a stored translation is done and the official filling is next', () => {
   const flow = describeApplicationFlow({ fillStatus: 'draft', isComplete: false }, { hasTranslation: true })
   assert.equal(flow.currentId, 'ds-160')
   assert.deepEqual(states({ fillStatus: 'draft' }, { hasTranslation: true }), [
-    'done', 'upcoming', 'done', 'current', 'upcoming', 'disabled',
+    'done', 'upcoming', 'done', 'current', 'upcoming', 'disabled', 'disabled',
   ])
   assert.match(flow.summary, /תרגום/)
 })
@@ -140,7 +140,7 @@ test('a failed official filling does not advance to Monday', () => {
   assert.equal(flow.currentId, 'ds-160')
   assert.equal(flow.failed, true)
   assert.deepEqual(states({ fillStatus: 'finished_failure', fillDetail: 'captcha' }), [
-    'done', 'upcoming', 'done', 'failed', 'upcoming', 'disabled',
+    'done', 'upcoming', 'done', 'failed', 'upcoming', 'disabled', 'disabled',
   ])
   assert.match(flow.summary, /captcha/)
   assert.match(flow.nextText, /שוב/)
@@ -149,7 +149,7 @@ test('a failed official filling does not advance to Monday', () => {
 test('a successful CEAC filing is not painted as waiting for Monday', () => {
   const flow = describeApplicationFlow({ fillStatus: 'finished_success' })
   assert.equal(flow.currentId, null)
-  assert.deepEqual(states({ fillStatus: 'finished_success' }), ['done', 'upcoming', 'done', 'done', 'upcoming', 'disabled'])
+  assert.deepEqual(states({ fillStatus: 'finished_success' }), ['done', 'upcoming', 'done', 'done', 'upcoming', 'disabled', 'disabled'])
   assert.doesNotMatch(flow.summary, /ממתין/)
   const legacy = describeApplicationFlow({ ds160FilledAt: '2026-01-01T00:00:00.000Z' })
   assert.equal(legacy.currentId, null)
@@ -160,7 +160,7 @@ test('a CEAC filing that already has a Monday card fills the whole bar', () => {
   const flow = describeApplicationFlow({ fillStatus: 'finished_success', mondayItemId: '88421' })
   assert.equal(flow.currentId, null)
   assert.deepEqual(states({ fillStatus: 'finished_success', mondayItemId: '88421' }), [
-    'done', 'upcoming', 'done', 'done', 'done', 'disabled',
+    'done', 'upcoming', 'done', 'done', 'done', 'disabled', 'disabled',
   ])
   assert.match(flow.summary, /נשלח/)
   const stamped = describeApplicationFlow({
@@ -173,7 +173,7 @@ test('a CEAC filing that already has a Monday card fills the whole bar', () => {
 test('Monday closes every stage', () => {
   const flow = describeApplicationFlow({ fillStatus: 'sent_to_monday', isComplete: true })
   assert.equal(flow.currentId, null)
-  assert.deepEqual(states({ fillStatus: 'sent_to_monday' }), ['done', 'upcoming', 'done', 'done', 'done', 'disabled'])
+  assert.deepEqual(states({ fillStatus: 'sent_to_monday' }), ['done', 'upcoming', 'done', 'done', 'done', 'disabled', 'disabled'])
   assert.match(flow.summary, /נשלח/)
   assert.match(flow.nextText, /אין שלב/)
 })
@@ -218,10 +218,11 @@ test('official filling is live only while the bot is running', () => {
 
 test('US Sign-up stays off until it is switched on', () => {
   const flow = describeApplicationFlow({ fillStatus: 'sent_to_monday', signupStatus: 'finished_success' })
-  const signup = flow.stages.at(-1)
+  const signup = flow.stages.find((stage) => stage.id === 'signup')
   assert.equal(signup.id, 'signup')
   assert.equal(signup.label, 'הרשמה לשגרירות')
   assert.equal(signup.state, 'disabled')
+  assert.equal(flow.stages.find((stage) => stage.id === 'payment').state, 'disabled')
   assert.equal(flow.stages.filter((stage) => stage.state !== 'disabled').length, 5)
 })
 
@@ -276,12 +277,12 @@ test('a failed translation, Monday upload, or sign-up can be rerun on its own st
     signupStatus: 'finished_failure',
     signupDetail: 'portal down',
   })
-  assert.equal(signup.stages.at(-1).state, 'failed')
+  assert.equal(signup.stages.find((stage) => stage.id === 'signup').state, 'failed')
   assert.equal(signup.failed, false)
   assert.deepEqual(signup.failures, ['הרשמה לשגרירות נכשלה: portal down'])
   assert.equal(signup.signupFailure, 'הרשמה לשגרירות נכשלה: portal down')
   const running = describeApplicationFlow({ fillStatus: 'sent_to_monday', signupStatus: 'querying_request' })
-  assert.equal(running.stages.at(-1).state, 'current')
+  assert.equal(running.stages.find((stage) => stage.id === 'signup').state, 'current')
   assert.equal(livePipelineStage({ signupStatus: 'querying_request' }), 'signup')
 })
 
@@ -333,4 +334,38 @@ test('staff can read an existing-user embassy failure, and the reason leaves wit
     signupStatus: 'finished_failure',
     signupDetail: 'password=secret securityQuestions=maiden',
   }), '')
+})
+
+test('fee payment stays off, manual, and does not open after signup', () => {
+  const disabled = describeApplicationFlow({
+    fillStatus: 'finished_success',
+    signupStatus: 'finished_success',
+  })
+  const payment = disabled.stages.find((stage) => stage.id === 'payment')
+  assert.equal(payment.label, 'תשלום אגרה')
+  assert.equal(payment.state, 'disabled')
+  assert.equal(payment.mode, 'manual')
+  assert.equal(paymentAwaitingStart({
+    fillStatus: 'finished_success',
+    signupStatus: 'finished_success',
+  }), false)
+
+  const enabled = normalizeFlowStages([
+    { id: 'signup', enabled: true, mode: 'manual', retryable: true },
+    { id: 'payment', enabled: true, mode: 'manual', retryable: true },
+  ])
+  const waitingSignup = describeApplicationFlow({ fillStatus: 'finished_success' }, { config: enabled })
+  assert.equal(waitingSignup.stages.find((stage) => stage.id === 'signup').state, 'current')
+  assert.equal(waitingSignup.stages.find((stage) => stage.id === 'payment').state, 'upcoming')
+  assert.equal(paymentAwaitingStart({ fillStatus: 'finished_success' }, enabled), false)
+
+  const ready = { fillStatus: 'finished_success', signupStatus: 'finished_success' }
+  const open = describeApplicationFlow(ready, { config: enabled })
+  assert.equal(open.stages.find((stage) => stage.id === 'payment').state, 'current')
+  assert.equal(paymentAwaitingStart(ready, enabled), true)
+
+  const running = describeApplicationFlow({ ...ready, paymentStatus: 'querying_request' }, { config: enabled })
+  assert.equal(running.stages.find((stage) => stage.id === 'payment').state, 'current')
+  assert.equal(paymentAwaitingStart({ ...ready, paymentStatus: 'querying_request' }, enabled), false)
+  assert.equal(livePipelineStage({ paymentStatus: 'starting_request' }), 'payment')
 })

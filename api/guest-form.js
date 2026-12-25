@@ -24,7 +24,7 @@ import { findStaffUser, verifyPassword } from '../lib/staffAuth.js'
 import { calculateCompleteness } from '../src/lib/formCompleteness.js'
 import { resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
 import { nextStoredName } from '../lib/applicantListName.js'
-import { fillStatusOnSave, i94StatusFields, resolveShownFillStatus, signupStatusFields } from '../lib/applicantFillStatus.js'
+import { fillStatusOnSave, i94StatusFields, paymentStatusFields, resolveShownFillStatus, signupStatusFields } from '../lib/applicantFillStatus.js'
 import { mondayIndexFields } from '../lib/mondayFormLink.js'
 import { mergeGuestPayload } from '../lib/guestFormSave.js'
 
@@ -228,6 +228,7 @@ export default async function handler(req, res) {
         fillDetail: kept.fillDetail,
         ...signupStatusFields(prev),
         ...i94StatusFields(prev),
+        ...paymentStatusFields(prev),
         parentId: String(formData.parentId || '').trim().slice(0, 80),
         createdAt,
         updatedAt: resolveUpdatedAt(prev, { uploadedAt: nowIso }),
