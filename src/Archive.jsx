@@ -84,10 +84,10 @@ export default function Archive({ onOpenForm, onSaveBeforeLeave }) {
   }
 
   return (
-    <div dir="rtl" className="flex h-full min-h-0 flex-col bg-paper font-sans text-right">
+    <div dir="rtl" className="flex h-full min-h-0 flex-col bg-surface font-sans text-right">
       <ErrorNotice message={error} onClose={() => setError('')} />
 
-      <div className="shrink-0 border-b border-line bg-surface px-4 py-4">
+      <div className="shrink-0 border-b border-line bg-surface px-6 py-4">
         <div className="mb-3 flex items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold text-ink">ארכיון</h1>
@@ -128,7 +128,7 @@ export default function Archive({ onOpenForm, onSaveBeforeLeave }) {
           <table className="w-full border-collapse text-sm">
             <thead className="sticky top-0 z-10 bg-surface border-b border-line">
               <tr>
-                <th className="py-2.5 px-4 text-right font-semibold text-ink-secondary text-xs">מבקש</th>
+                <th className="py-2.5 px-6 text-right font-semibold text-ink-secondary text-xs">מבקש</th>
                 <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs hidden md:table-cell">מצב</th>
                 <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs hidden md:table-cell">תאריך סיום</th>
               </tr>
@@ -144,7 +144,7 @@ export default function Archive({ onOpenForm, onSaveBeforeLeave }) {
                     onClick={() => { if (!openingPathname) void handleOpen(form) }}
                     className="cursor-pointer border-t border-line hover:bg-slate-50 transition-colors"
                   >
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3 px-6 text-right">
                       <span className="font-semibold text-ink">{form.displayName}</span>
                       {isOpening && <span className="mr-2 text-xs text-slate-400">טוען…</span>}
                       {form.formId && (

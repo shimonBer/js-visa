@@ -102,7 +102,7 @@ function GroupDetail({ groupKey, forms, onOpenForm, onBack, onSaveBeforeLeave })
       <ErrorNotice message={error} onClose={() => setError('')} />
 
       {/* Header */}
-      <div className="shrink-0 border-b border-line bg-surface px-4 py-4">
+      <div className="shrink-0 border-b border-line bg-surface px-6 py-4">
         <div className="mb-1 flex items-center gap-2 text-sm text-ink-secondary">
           <button type="button" onClick={onBack} className="hover:text-brand hover:underline">
             קבוצות נוסעים
@@ -128,7 +128,7 @@ function GroupDetail({ groupKey, forms, onOpenForm, onBack, onSaveBeforeLeave })
               type="button"
               disabled={translating}
               onClick={handleTranslateAll}
-              className="shrink-0 rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-40"
+              className="shrink-0 rounded-xl bg-brand px-6 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-40"
             >
               {translating ? 'מתרגם…' : `תרגום ${readyForTranslation.length} שאלונים`}
             </button>
@@ -137,7 +137,7 @@ function GroupDetail({ groupKey, forms, onOpenForm, onBack, onSaveBeforeLeave })
       </div>
 
       {notice && (
-        <div className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+        <div className="shrink-0 border-b border-amber-200 bg-amber-50 px-6 py-2 text-sm text-amber-900">
           <div className="flex justify-between gap-2">
             <span>{notice}</span>
             <button type="button" onClick={() => setNotice('')} className="text-xs font-semibold hover:underline shrink-0">סגירה</button>
@@ -150,7 +150,7 @@ function GroupDetail({ groupKey, forms, onOpenForm, onBack, onSaveBeforeLeave })
         <table className="w-full border-collapse text-sm">
           <thead className="sticky top-0 z-10 bg-surface border-b border-line">
             <tr>
-              <th className="py-2.5 px-4 text-right font-semibold text-ink-secondary text-xs">מבקש</th>
+              <th className="py-2.5 px-6 text-right font-semibold text-ink-secondary text-xs">מבקש</th>
               <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs">מצב הבקשה</th>
               <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs hidden md:table-cell">מה דורש טיפול</th>
               <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs">מקור</th>
@@ -169,7 +169,7 @@ function GroupDetail({ groupKey, forms, onOpenForm, onBack, onSaveBeforeLeave })
                   onClick={() => { if (!openingPathname) void handleOpenMember(member.pathname) }}
                   className="cursor-pointer border-t border-line hover:bg-slate-50 transition-colors"
                 >
-                  <td className="py-3 px-4 text-right">
+                  <td className="py-3 px-6 text-right">
                     <span className="font-semibold text-ink">{member.displayName}</span>
                     {isOpening && <span className="mr-2 text-xs text-slate-400">טוען…</span>}
                   </td>
@@ -273,10 +273,10 @@ export default function GroupsArea({ onOpenForm, onSaveBeforeLeave, initialGroup
   }
 
   return (
-    <div dir="rtl" className="flex h-full min-h-0 flex-col bg-paper font-sans text-right">
+    <div dir="rtl" className="flex h-full min-h-0 flex-col bg-surface font-sans text-right">
       <ErrorNotice message={error} onClose={() => setError('')} />
 
-      <div className="shrink-0 border-b border-line bg-surface px-4 py-4">
+      <div className="shrink-0 border-b border-line bg-surface px-6 py-4">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h1 className="text-xl font-bold text-ink">קבוצות נוסעים</h1>
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-sm text-ink-secondary">{filteredRows.length}</span>
@@ -308,7 +308,7 @@ export default function GroupsArea({ onOpenForm, onSaveBeforeLeave, initialGroup
           <table className="w-full border-collapse text-sm">
             <thead className="sticky top-0 z-10 bg-surface border-b border-line">
               <tr>
-                <th className="py-2.5 px-4 text-right font-semibold text-ink-secondary text-xs">שם הקבוצה</th>
+                <th className="py-2.5 px-6 text-right font-semibold text-ink-secondary text-xs">שם הקבוצה</th>
                 <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs">מבקשים</th>
                 <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs hidden md:table-cell">סיכום</th>
                 <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs hidden md:table-cell">עדכון</th>
@@ -324,7 +324,7 @@ export default function GroupsArea({ onOpenForm, onSaveBeforeLeave, initialGroup
 
                 return (
                   <tr key={row.key} className="border-t border-line hover:bg-slate-50 transition-colors cursor-pointer" onClick={() => setSelectedGroupKey(row.parentId)}>
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3 px-6 text-right">
                       <span className="font-semibold text-ink">{name}</span>
                     </td>
                     <td className="py-3 px-3 text-right">

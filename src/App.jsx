@@ -22,6 +22,18 @@ const PORTAL_TABS = [
   { id: 'settings', label: 'הגדרות' },
 ]
 
+const PAGE_GUTTER = 'px-4 sm:px-8 lg:px-12 xl:px-16'
+
+function ListFrame({ children }) {
+  return (
+    <div className={`h-full min-h-0 w-full py-4 sm:py-6 ${PAGE_GUTTER}`}>
+      <div className="mx-auto h-full min-h-0 max-w-7xl overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
+        {children}
+      </div>
+    </div>
+  )
+}
+
 /** Extract UUID from a blob pathname like forms/שם_שם_<uuid>.json */
 function extractUUIDFromPathname(pathname) {
   if (!pathname) return null
@@ -369,13 +381,15 @@ export default function App() {
             onOpenFamilyMember={openFamilyMember}
           />
         ) : (
-          <WorkQueue
-            onOpenForm={openFormFromBlob}
-            onNewForm={openNewForm}
-            onOpenGroup={handleOpenGroup}
-            selectedPathname={loadedBlobKey}
-            onSaveBeforeLeave={confirmLeave}
-          />
+          <ListFrame>
+            <WorkQueue
+              onOpenForm={openFormFromBlob}
+              onNewForm={openNewForm}
+              onOpenGroup={handleOpenGroup}
+              selectedPathname={loadedBlobKey}
+              onSaveBeforeLeave={confirmLeave}
+            />
+          </ListFrame>
         )}
       </main>
     </div>
@@ -390,7 +404,7 @@ export default function App() {
         {/* ── App header ──────────────────────────────────────────────────── */}
         <header className="shrink-0 bg-header text-white">
           {/* Top bar: brand + logout */}
-          <div className="flex h-11 items-center justify-between border-b border-white/10 px-4">
+          <div className={`flex h-11 items-center justify-between border-b border-white/10 ${PAGE_GUTTER}`}>
             <div className="flex min-w-0 items-center gap-3">
               <BrandMark light />
             </div>
@@ -404,7 +418,7 @@ export default function App() {
           </div>
 
           {/* Tab nav — hidden when a form is open on mobile */}
-          <nav aria-label="ניווט ראשי" className={`${formOpen ? 'hidden md:flex' : 'flex'} h-10 items-end gap-0.5 overflow-x-auto px-4 scrollbar-none`}>
+          <nav aria-label="ניווט ראשי" className={`${formOpen ? 'hidden md:flex' : 'flex'} h-10 items-end gap-0.5 overflow-x-auto ${PAGE_GUTTER} scrollbar-none`}>
             {PORTAL_TABS.map((tab) => {
               const isActive = activeTab === tab.id && !formOpen
               return (
@@ -432,22 +446,22 @@ export default function App() {
             ? renderRequestsContent()
             : activeTab === 'groups'
               ? (
-                <div className="min-h-0 w-full flex-1 overflow-hidden">
+                <ListFrame>
                   <GroupsArea
                     onOpenForm={openFormFromBlob}
                     onSaveBeforeLeave={confirmLeave}
                     initialGroupKey={pendingGroupKey}
                   />
-                </div>
+                </ListFrame>
               )
               : activeTab === 'archive'
                 ? (
-                  <div className="min-h-0 w-full flex-1 overflow-hidden">
+                  <ListFrame>
                     <Archive
                       onOpenForm={openFormFromBlob}
                       onSaveBeforeLeave={confirmLeave}
                     />
-                  </div>
+                  </ListFrame>
                 )
                 : activeTab === 'settings'
                   ? (

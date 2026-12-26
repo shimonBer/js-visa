@@ -375,7 +375,7 @@ export default function WorkQueue({
         onClick={() => { if (!busy) void handleOpenForm(form.pathname) }}
       >
         {/* Name + ID */}
-        <td className={`py-3 ${inGroup ? 'pl-4 pr-10' : 'px-4'} text-right`}>
+        <td className={`py-3 ${inGroup ? 'pl-4 pr-12' : 'px-6'} text-right`}>
           <div className="flex items-center gap-2">
             <span className="min-w-0 font-semibold text-ink truncate max-w-[180px] group-hover/row:text-brand">
               {form.displayName}
@@ -401,7 +401,7 @@ export default function WorkQueue({
         </td>
 
         {/* Actions */}
-        <td className="py-3 px-3 text-left" onClick={(e) => e.stopPropagation()}>
+        <td className="py-3 pl-6 pr-3 text-left" onClick={(e) => e.stopPropagation()}>
           <div className="flex items-center gap-1 justify-end">
             {/* Client fill link — generate + copy in one step */}
             {!form.isComplete && (
@@ -455,7 +455,7 @@ export default function WorkQueue({
           onClick={() => { if (typeof onOpenGroup === 'function') onOpenGroup(row.parentId) }}
         >
           {/* Group name + expand toggle */}
-          <td className="py-3 px-4 text-right" colSpan={1} onClick={(e) => e.stopPropagation()}>
+          <td className="py-3 px-6 text-right" colSpan={1} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -485,7 +485,7 @@ export default function WorkQueue({
           </td>
 
           {/* Actions */}
-          <td className="py-3 px-3 text-left" onClick={(e) => e.stopPropagation()}>
+          <td className="py-3 pl-6 pr-3 text-left" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-1 justify-end">
               {readyCount > 0 && (
                 <button
@@ -516,11 +516,11 @@ export default function WorkQueue({
   // ── Render ──────────────────────────────────────────────────────────────────
 
   return (
-    <div dir="rtl" className="flex h-full min-h-0 flex-col bg-paper font-sans text-right">
+    <div dir="rtl" className="flex h-full min-h-0 flex-col bg-surface font-sans text-right">
       <ErrorNotice message={error} onClose={() => setError('')} />
 
       {/* Header: title + new button */}
-      <div className="shrink-0 border-b border-line bg-surface px-4 pt-4 pb-0">
+      <div className="shrink-0 border-b border-line bg-surface px-6 pt-5 pb-0">
         <div className="mb-3 flex items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold text-ink">בקשות</h1>
@@ -582,7 +582,7 @@ export default function WorkQueue({
 
       {/* Notice */}
       {notice && (
-        <div className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900" role="status">
+        <div className="shrink-0 border-b border-amber-200 bg-amber-50 px-6 py-2 text-sm text-amber-900" role="status">
           <div className="flex items-center justify-between gap-2">
             <span>{notice}</span>
             <button type="button" onClick={() => setNotice('')} className="text-xs font-semibold hover:underline shrink-0">סגירה</button>
@@ -629,11 +629,11 @@ export default function WorkQueue({
           <table className="w-full border-collapse text-sm">
             <thead className="sticky top-0 z-10 bg-surface border-b border-line">
               <tr>
-                <th className="py-2.5 px-4 text-right font-semibold text-ink-secondary text-xs uppercase tracking-wide">מבקש / קבוצה</th>
+                <th className="py-2.5 px-6 text-right font-semibold text-ink-secondary text-xs uppercase tracking-wide">מבקש / קבוצה</th>
                 <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs uppercase tracking-wide">מצב</th>
                 <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs uppercase tracking-wide hidden lg:table-cell">דורש טיפול</th>
                 <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs uppercase tracking-wide hidden md:table-cell">עדכון</th>
-                <th className="py-2.5 px-3 text-left font-semibold text-ink-secondary text-xs uppercase tracking-wide">פעולה</th>
+                <th className="py-2.5 pl-6 pr-3 text-left font-semibold text-ink-secondary text-xs uppercase tracking-wide">פעולה</th>
               </tr>
             </thead>
             <tbody>
@@ -648,7 +648,7 @@ export default function WorkQueue({
 
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="flex shrink-0 items-center justify-between border-t border-line bg-surface px-4 py-2">
+        <div className="flex shrink-0 items-center justify-between border-t border-line bg-surface px-6 py-2">
           <button
             type="button"
             onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
