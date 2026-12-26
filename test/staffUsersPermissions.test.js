@@ -349,3 +349,68 @@ test('public link request never reveals whether the email exists', async () => {
   const unknown = await call('request-link', { body: { email: 'missing@example.com' } })
   assert.equal(unknown.json.message, 'אם הכתובת רשומה והחשבון זמין, נשלח אליך קישור להמשך')
 })
+
+test('pending account sets a first password from email without a mail link', async () => {
+  const { store, mailed } = installEnv()
+  await bootstrapAdmin({ email: 'owner@example.com' })
+  const adminToken = await loginAfterActivation('owner@example.com')
+  const created = await call('users-create', {
+    token: adminToken,
+    body: { name: 'Dana', email: 'dana@example.com', sendActivation: false },
+  })
+  assert.equal(created.status, 200)
+  const mailBefore = mailed.length
+
+  const check = await call('first-password-check', { body: { email: 'dana@example.com' } })
+  assert.equal(check.status, 200)
+  assert.equal(check.json.ok, true)
+  assert.equal(check.json.message, undefined)
+
+  const mismatch = await call('first-password', {
+    body: { email: 'dana@example.com', password: 'correct-horse-battery', confirm: 'other-password-value' },
+  })
+  assert.equal(mismatch.json.error, 'הסיסמאות אינן זהות')
+
+  const short = await call('first-password', {
+    body: { email: 'dana@example.com', password: 'short', confirm: 'short' },
+  })
+  assert.equal(short.status, 400)
+
+  const saved = await call('first-password', {
+    body: { email: 'dana@example.com', password: 'correct-horse-battery', confirm: 'correct-horse-battery' },
+  })
+  assert.equal(saved.status, 200)
+  assert.equal(saved.json.message, 'הסיסמה נשמרה. אפשר להתחבר כעת')
+  assert.equal(mailed.length, mailBefore)
+
+  const login = await call('login', { body: { email: 'dana@example.com', password: 'correct-horse-battery' } })
+  assert.equal(login.status, 200)
+  assert.equal(login.json.role, 'AGENT')
+
+  const again = await call('first-password', {
+    body: { email: 'dana@example.com', password: 'another-long-password', confirm: 'another-long-password' },
+  })
+  assert.equal(again.status, 400)
+
+  const unknown = await call('first-password', {
+    body: { email: 'nobody@example.com', password: 'correct-horse-battery', confirm: 'correct-horse-battery' },
+  })
+  assert.equal(unknown.status, 400)
+  const state = await store.read()
+  assert.equal(state.users.some((user) => user.email === 'nobody@example.com'), false)
+
+  const shared = state.users.find((user) => user.shared)
+  const sharedHash = shared.passwordHash
+  const sharedAttempt = await call('first-password', {
+    body: { email: 'admin2026', password: 'correct-horse-battery', confirm: 'correct-horse-battery' },
+  })
+  assert.equal(sharedAttempt.status, 400)
+  assert.equal((await store.read()).users.find((user) => user.shared).passwordHash, sharedHash)
+
+  const dana = state.users.find((user) => user.email === 'dana@example.com')
+  dana.status = 'disabled'
+  dana.passwordHash = ''
+  await store.write(state)
+  const disabled = await call('first-password-check', { body: { email: 'dana@example.com' } })
+  assert.equal(disabled.status, 400)
+})

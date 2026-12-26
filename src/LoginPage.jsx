@@ -10,14 +10,23 @@ export default function LoginPage({ onLogin }) {
   const { stages: flowStages } = useFlowConfig()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [linkMode, setLinkMode] = useState(false)
+  const [mode, setMode] = useState('login')
+  const [firstStep, setFirstStep] = useState('email')
   const [linkMessage, setLinkMessage] = useState('')
+  const [doneMessage, setDoneMessage] = useState('')
+
+  function resetMessages() {
+    setError('')
+    setLinkMessage('')
+    setDoneMessage('')
+  }
 
   async function handleSubmit(e) {
     e.preventDefault()
-    setError('')
+    resetMessages()
     setLoading(true)
     try {
       const res = await fetch('/api/staff?action=login', {
@@ -43,7 +52,7 @@ export default function LoginPage({ onLogin }) {
 
   async function handleRequestLink(e) {
     e.preventDefault()
-    setError('')
+    resetMessages()
     setLoading(true)
     try {
       const res = await fetch('/api/staff?action=request-link', {
@@ -59,6 +68,68 @@ export default function LoginPage({ onLogin }) {
       setLoading(false)
     }
   }
+
+  async function handleFirstEmail(e) {
+    e.preventDefault()
+    resetMessages()
+    setLoading(true)
+    try {
+      const res = await fetch('/api/staff?action=first-password-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim() }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok || !json.ok) {
+        setError(json.error || 'לא ניתן לקבוע סיסמה ראשונה לכתובת זו')
+        return
+      }
+      setFirstStep('password')
+    } catch (err) {
+      setError(err?.message || 'שגיאת רשת')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function handleFirstPassword(e) {
+    e.preventDefault()
+    resetMessages()
+    if (password !== confirm) {
+      setError('הסיסמאות אינן זהות')
+      return
+    }
+    setLoading(true)
+    try {
+      const res = await fetch('/api/staff?action=first-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), password, confirm }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setError(json.error || 'לא ניתן לשמור סיסמה')
+        return
+      }
+      setPassword('')
+      setConfirm('')
+      setMode('login')
+      setFirstStep('email')
+      setDoneMessage(json.message || 'הסיסמה נשמרה. אפשר להתחבר כעת')
+    } catch (err) {
+      setError(err?.message || 'שגיאת רשת')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const onSubmit = mode === 'forgot'
+    ? handleRequestLink
+    : mode === 'first' && firstStep === 'email'
+      ? handleFirstEmail
+      : mode === 'first'
+        ? handleFirstPassword
+        : handleSubmit
 
   return (
     <div dir="rtl" className="flex min-h-screen flex-col-reverse bg-paper font-sans md:grid md:grid-cols-[minmax(0,22rem)_1fr]">
@@ -88,10 +159,16 @@ export default function LoginPage({ onLogin }) {
       </section>
 
       <section className="flex items-center justify-center px-4 py-10">
-        <form onSubmit={linkMode ? handleRequestLink : handleSubmit} className="w-full max-w-sm space-y-5">
+        <form onSubmit={onSubmit} className="w-full max-w-sm space-y-5">
           <div>
-            <h2 className="text-xl font-semibold text-ink">כניסה לצוות</h2>
-            <p className="mt-1 text-sm text-slate-500">אימייל וסיסמה, או שם המשתמש המשותף בתקופת המעבר</p>
+            <h2 className="text-xl font-semibold text-ink">
+              {mode === 'first' ? 'קביעת סיסמה ראשונה' : mode === 'forgot' ? 'שכחתי סיסמה' : 'כניסה לצוות'}
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              {mode === 'first'
+                ? 'הזינו את כתובת האימייל הרשומה, ואז בחרו סיסמה'
+                : 'אימייל וסיסמה, או שם המשתמש המשותף בתקופת המעבר'}
+            </p>
           </div>
 
           <div>
@@ -105,13 +182,13 @@ export default function LoginPage({ onLogin }) {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              disabled={loading}
+              disabled={loading || (mode === 'first' && firstStep === 'password')}
               className="min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-base text-right focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-50"
               placeholder="agent@example.com"
             />
           </div>
 
-          {!linkMode && (
+          {mode === 'login' && (
             <div>
               <label htmlFor="password" className="mb-1 block text-sm font-medium text-slate-700">
                 סיסמה
@@ -129,27 +206,104 @@ export default function LoginPage({ onLogin }) {
             </div>
           )}
 
+          {mode === 'first' && firstStep === 'password' && (
+            <>
+              <div>
+                <label htmlFor="new-password" className="mb-1 block text-sm font-medium text-slate-700">
+                  סיסמה חדשה
+                </label>
+                <input
+                  id="new-password"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={15}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  disabled={loading}
+                  className="min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-base text-right focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-50"
+                />
+              </div>
+              <div>
+                <label htmlFor="confirm-password" className="mb-1 block text-sm font-medium text-slate-700">
+                  אימות סיסמה
+                </label>
+                <input
+                  id="confirm-password"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={15}
+                  value={confirm}
+                  onChange={(e) => setConfirm(e.target.value)}
+                  disabled={loading}
+                  className="min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-base text-right focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-50"
+                />
+              </div>
+            </>
+          )}
+
           {linkMessage && <p className="text-sm text-ink">{linkMessage}</p>}
+          {doneMessage && <p className="text-sm text-ink">{doneMessage}</p>}
 
           <button
             type="submit"
             disabled={loading}
             className="min-h-11 w-full rounded-xl bg-brand px-4 py-3 text-base font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
           >
-            {loading ? 'שולח…' : linkMode ? 'שליחת קישור' : 'כניסה'}
+            {loading
+              ? 'שולח…'
+              : mode === 'forgot'
+                ? 'שליחת קישור'
+                : mode === 'first' && firstStep === 'email'
+                  ? 'המשך'
+                  : mode === 'first'
+                    ? 'שמירת סיסמה'
+                    : 'כניסה'}
           </button>
 
-          <button
-            type="button"
-            className="w-full text-sm font-semibold text-brand"
-            onClick={() => {
-              setLinkMode((value) => !value)
-              setLinkMessage('')
-              setError('')
-            }}
-          >
-            {linkMode ? 'חזרה לכניסה' : 'כניסה ראשונה או שכחתי סיסמה'}
-          </button>
+          {mode === 'login' ? (
+            <div className="space-y-2">
+              <button
+                type="button"
+                className="w-full text-sm font-semibold text-brand"
+                onClick={() => {
+                  setMode('first')
+                  setFirstStep('email')
+                  setPassword('')
+                  setConfirm('')
+                  resetMessages()
+                }}
+              >
+                כניסה ראשונה
+              </button>
+              <button
+                type="button"
+                className="w-full text-sm font-semibold text-brand"
+                onClick={() => {
+                  setMode('forgot')
+                  setPassword('')
+                  resetMessages()
+                }}
+              >
+                שכחתי סיסמה
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="w-full text-sm font-semibold text-brand"
+              onClick={() => {
+                setMode('login')
+                setFirstStep('email')
+                setPassword('')
+                setConfirm('')
+                resetMessages()
+              }}
+            >
+              חזרה לכניסה
+            </button>
+          )}
         </form>
       </section>
     </div>

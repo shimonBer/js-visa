@@ -48,7 +48,9 @@ JVISA_OWNER_EMAIL=owner@example.com BLOB_READ_WRITE_TOKEN=... JWT_SECRET=... npm
 - It does not set a password.
 - A re-run does not create a second admin and does not change a password.
 - If the email already belongs to an agent, it stops with `email_taken`.
-- Activation uses the same personal link as an agent.
+- A pending account with no password can set its first password on the login screen: enter the registered email, then choose and confirm a password. This path does not send mail.
+- Forgot-password for an account that already has a password still uses a one-time link.
+- Activation uses the same personal link as an agent when an admin issues one.
 - Do not create `admin2027` or the three named staff accounts until the owner chooses the password and asks for that later step.
 
 Recovery of the existing admin: issue a reset link from the users screen, or re-run bootstrap only to confirm the existing admin id. Do not insert a second `ADMIN` row.
