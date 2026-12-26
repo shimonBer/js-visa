@@ -2,7 +2,7 @@
  * Places each request in the work-queue tab for the stage it is waiting in.
  * Reads the same pipeline the form shows, so the tab and the pipeline agree.
  */
-import { describeApplicationFlow, liveStageIds, signupFailureNote, visibleFlowStageDefs } from './flowStages.js'
+import { describeApplicationFlow, EXISTING_USER_SIGNUP_LABEL, isExistingUserSignup, liveStageIds, signupFailureNote, visibleFlowStageDefs } from './flowStages.js'
 
 export const WORK_STAGE_TABS = [
   { id: 'filling', label: 'ממתינות למבקש' },
@@ -11,7 +11,7 @@ export const WORK_STAGE_TABS = [
   { id: 'signup', label: 'מוכנות להרשמה בשגרירות' },
 ]
 
-const OPEN_STATES = new Set(['current', 'failed'])
+const OPEN_STATES = new Set(['current', 'failed', 'existing'])
 
 /**
  * @param {object} form list record
@@ -28,10 +28,11 @@ export function workStageOf(form, config) {
         stage: tab.id,
         failed: stage.state === 'failed',
         live: liveStageIds(form).includes(tab.id),
+        existingUser: stage.state === 'existing',
       }
     }
   }
-  return { stage: 'done', failed: false, live: false }
+  return { stage: 'done', failed: false, live: false, existingUser: false }
 }
 
 /** Tabs for stages that are switched on in the flow config. */
@@ -49,8 +50,9 @@ const STAGE_TAG = {
 }
 
 /** Short status label and tone for a request's tag. */
-export function workStageTag({ stage, failed, live }) {
+export function workStageTag({ stage, failed, live, existingUser }) {
   const copy = STAGE_TAG[stage] || STAGE_TAG.done
+  if (existingUser) return { text: EXISTING_USER_SIGNUP_LABEL, tone: 'waiting' }
   if (failed) return { text: copy.failed || copy.idle, tone: 'danger' }
   if (live) return { text: copy.live || copy.idle, tone: 'live' }
   if (stage === 'filling') return { text: copy.idle, tone: 'waiting' }
@@ -59,7 +61,7 @@ export function workStageTag({ stage, failed, live }) {
 }
 
 /** What needs attention on this request, in one line. */
-export function workStageIssue(form, { stage, failed, live }) {
+export function workStageIssue(form, { stage, failed, live, existingUser }) {
   if (stage === 'filling') {
     const missing = Number(form?.missingCount) || 0
     if (missing === 1) return 'שדה אחד חסר'
@@ -77,6 +79,9 @@ export function workStageIssue(form, { stage, failed, live }) {
     return 'התרגום מוכן — לבדיקה ושליחה למילוי'
   }
   if (stage === 'signup') {
+    if (existingUser || isExistingUserSignup(form)) {
+      return String(form?.signupDetail || '').trim() || EXISTING_USER_SIGNUP_LABEL
+    }
     if (failed) return signupFailureNote(form) || 'ההרשמה לשגרירות נכשלה'
     if (live) return 'ההרשמה לשגרירות רצה'
     return 'DS-160 הוגש — ממתין להרשמה'

@@ -6,7 +6,7 @@ test('the embassy failure reason sits under the failed signup stage, not only in
   const pipeline = readFileSync(new URL('../src/FlowPipeline.jsx', import.meta.url), 'utf8')
   const landing = readFileSync(new URL('../src/FormLanding.jsx', import.meta.url), 'utf8')
   assert.match(pipeline, /function StageFailureReason/)
-  assert.match(pipeline, /stage\.id !== 'signup' \|\| stage\.state !== 'failed' \|\| !stage\.failureDetail/)
+  assert.match(pipeline, /stage\.id !== 'signup' \|\| \(stage\.state !== 'failed' && stage\.state !== 'existing'\) \|\| !stage\.failureDetail/)
   assert.match(pipeline, /data-signup-failure/)
   assert.equal((pipeline.match(/<StageFailureReason stage=\{stage\}/g) || []).length, 3)
   assert.doesNotMatch(pipeline, /<SignupFailureNote/)

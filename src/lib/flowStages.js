@@ -163,6 +163,14 @@ function mondayWasSent(record, status) {
 }
 
 const CREDENTIAL_DETAIL = /password|passwd|pwd|סיסמ|security\s*answers?|security\s*questions?|תשוב(?:ה|ות)\s*אבטח/i
+const EXISTING_USER_SIGNUP = /personal details match a profile that already exists|already exists|already registered|המשתמש כבר קיים/i
+export const EXISTING_USER_SIGNUP_LABEL = 'המשתמש כבר קיים'
+
+/** True when embassy registration stopped because the applicant already has a profile. */
+export function isExistingUserSignup(record = {}) {
+  if (normalizeFillStatus(record?.signupStatus) !== 'finished_failure') return false
+  return EXISTING_USER_SIGNUP.test(String(record?.signupDetail || ''))
+}
 
 /** Failure text staff may read. Credential dumps stay out of the portal. */
 export function publicSignupDetail(detail) {
@@ -177,6 +185,7 @@ export function publicSignupDetail(detail) {
  */
 export function signupFailureNote(record = {}) {
   if (normalizeFillStatus(record?.signupStatus) !== 'finished_failure') return ''
+  if (isExistingUserSignup(record)) return ''
   const detail = publicSignupDetail(record?.signupDetail)
   return detail ? `הרשמה לשגרירות נכשלה: ${detail}` : ''
 }
@@ -195,7 +204,7 @@ function pipelineFailures(record) {
     const detail = String(record?.mondayDetail || '').trim()
     notes.push(detail ? `Monday נכשל: ${detail}` : 'השליחה ל-Monday נכשלה')
   }
-  if (normalizeFillStatus(record?.signupStatus) === 'finished_failure') {
+  if (normalizeFillStatus(record?.signupStatus) === 'finished_failure' && !isExistingUserSignup(record)) {
     notes.push(signupFailureNote(record) || 'הרשמה לשגרירות נכשלה')
   }
   if (normalizeFillStatus(record?.paymentStatus) === 'finished_failure') {
@@ -211,6 +220,14 @@ function applySignupState(stage, record) {
   const signupStatus = normalizeFillStatus(record?.signupStatus)
   if (signupStatus === 'finished_failure') {
     const failureDetail = publicSignupDetail(record?.signupDetail)
+    if (isExistingUserSignup(record)) {
+      return {
+        ...stage,
+        state: 'existing',
+        failureDetail: failureDetail || EXISTING_USER_SIGNUP_LABEL,
+        failureNote: EXISTING_USER_SIGNUP_LABEL,
+      }
+    }
     const failureNote = signupFailureNote(record)
     return failureDetail
       ? { ...stage, state: 'failed', failureDetail, failureNote }

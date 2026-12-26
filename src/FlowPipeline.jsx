@@ -7,6 +7,7 @@ const STATE_LABEL = {
   current: 'עכשיו',
   upcoming: 'בהמשך',
   failed: 'נכשל',
+  existing: 'המשתמש כבר קיים',
   disabled: 'כבוי',
 }
 
@@ -15,11 +16,12 @@ const BAR = {
   current: 'bg-amber-500',
   upcoming: 'bg-slate-200',
   failed: 'bg-red-500',
+  existing: 'bg-amber-500',
   disabled: 'bg-slate-100 ring-1 ring-inset ring-slate-300',
 }
 
 function isWorking(stage, liveIds) {
-  if (stage.state === 'done' || stage.state === 'failed' || stage.state === 'disabled') return false
+  if (stage.state === 'done' || stage.state === 'failed' || stage.state === 'existing' || stage.state === 'disabled') return false
   return liveIds.includes(stage.id)
 }
 
@@ -61,6 +63,9 @@ function StepMark({ index, state, working, size = 'md', background = false }) {
   if (state === 'failed') {
     return <span className={`${base} bg-red-600 text-white`}>!</span>
   }
+  if (state === 'existing') {
+    return <span className={`${base} bg-amber-500 text-white`}>·</span>
+  }
   if (background) {
     return <span className={`${base} ${working ? 'stage-blink' : 'bg-slate-100 text-slate-400 ring-1 ring-slate-200'}`}>·</span>
   }
@@ -79,7 +84,7 @@ function StepMark({ index, state, working, size = 'md', background = false }) {
 function canRetry(stage, liveIds, config, staff, onRerunStage) {
   if (!staff || !onRerunStage) return false
   if (!isStageRetryable(config, stage.id)) return false
-  if (stage.state !== 'done' && stage.state !== 'failed') return false
+  if (stage.state !== 'done' && stage.state !== 'failed' && stage.state !== 'existing') return false
   if (isWorking(stage, liveIds) || liveIds.includes(stage.id)) return false
   return true
 }
@@ -88,7 +93,7 @@ function canStart(stage, liveIds, staff, onRerunStage, stages) {
   if (!staff || !onRerunStage) return false
   if (stage.mode !== 'manual' || stage.id === 'filling') return false
   if (isWorking(stage, liveIds) || liveIds.includes(stage.id)) return false
-  if (stage.state === 'done' || stage.state === 'failed' || stage.state === 'disabled') return false
+  if (stage.state === 'done' || stage.state === 'failed' || stage.state === 'existing' || stage.state === 'disabled') return false
   if (stage.state === 'current') return true
   if (stage.state !== 'upcoming') return false
   if (stage.background) return true
@@ -123,16 +128,18 @@ function stageTitle(stage, staff) {
 }
 
 function StageFailureReason({ stage, align = 'center' }) {
-  if (stage.id !== 'signup' || stage.state !== 'failed' || !stage.failureDetail) return null
+  if (stage.id !== 'signup' || (stage.state !== 'failed' && stage.state !== 'existing') || !stage.failureDetail) return null
   return (
     <span
       data-signup-failure=""
       role="status"
-      className={`mt-1 whitespace-normal text-[11px] font-medium leading-snug text-red-700 ${
+      className={`mt-1 whitespace-normal text-[11px] font-medium leading-snug ${
+        stage.state === 'existing' ? 'text-amber-800' : 'text-red-700'
+      } ${
         align === 'start' ? 'block max-w-full text-right' : 'max-w-[12rem] text-center'
       }`}
     >
-      {stage.failureDetail}
+      {stage.state === 'existing' ? (stage.failureNote || 'המשתמש כבר קיים') : stage.failureDetail}
     </span>
   )
 }
@@ -224,14 +231,18 @@ export default function FlowPipeline({
                   ? 'h-2 w-2 rounded-full bg-emerald-500'
                   : stage.state === 'failed'
                     ? 'h-2 w-2 rounded-full bg-red-500'
-                    : 'h-2 w-2 rounded-full bg-slate-300'
+                    : stage.state === 'existing'
+                      ? 'h-2 w-2 rounded-full bg-amber-500'
+                      : 'h-2 w-2 rounded-full bg-slate-300'
               const statusWord = working
                 ? 'רץ'
                 : stage.state === 'done'
                   ? 'הושלם'
                   : stage.state === 'failed'
                     ? 'נכשל'
-                    : 'ברקע'
+                    : stage.state === 'existing'
+                      ? 'המשתמש כבר קיים'
+                      : 'ברקע'
               const start = canStart(stage, liveIds, staff, onRerunStage, shownStages)
               const retry = canRetry(stage, liveIds, config, staff, onRerunStage)
               return (
@@ -321,7 +332,7 @@ export default function FlowPipeline({
               ) : null}
             </p>
             <p className={`text-[11px] leading-tight ${
-              stage.state === 'failed' ? 'text-red-600' : 'text-slate-500'
+              stage.state === 'failed' ? 'text-red-600' : stage.state === 'existing' ? 'text-amber-800' : 'text-slate-500'
             }`}>
               {STATE_LABEL[stage.state]}
             </p>

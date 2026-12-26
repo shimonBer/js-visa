@@ -308,11 +308,13 @@ test('staff can read an existing-user embassy failure, and the reason leaves wit
     signupStatus: 'finished_failure',
     signupDetail: 'המשתמש כבר קיים בפורטל',
   }
-  assert.equal(signupFailureNote(existing), 'הרשמה לשגרירות נכשלה: המשתמש כבר קיים בפורטל')
+  assert.equal(signupFailureNote(existing), '')
   const failed = describeApplicationFlow(existing)
-  assert.equal(failed.signupFailure, 'הרשמה לשגרירות נכשלה: המשתמש כבר קיים בפורטל')
-  assert.equal(failed.stages.find((stage) => stage.id === 'signup').failureNote, failed.signupFailure)
+  assert.equal(failed.signupFailure, '')
+  assert.equal(failed.stages.find((stage) => stage.id === 'signup').state, 'existing')
+  assert.equal(failed.stages.find((stage) => stage.id === 'signup').failureNote, 'המשתמש כבר קיים')
   assert.equal(failed.stages.find((stage) => stage.id === 'signup').failureDetail, 'המשתמש כבר קיים בפורטל')
+  assert.deepEqual(failed.failures, [])
 
   assert.equal(signupFailureNote({
     signupStatus: 'finished_failure',

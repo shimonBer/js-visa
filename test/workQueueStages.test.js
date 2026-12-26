@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DEFAULT_FLOW_STAGES } from '../lib/flowConfig.js'
-import { workStageOf, workStageTabs, workStageTag } from '../src/lib/workQueueStages.js'
+import { workStageIssue, workStageOf, workStageTabs, workStageTag } from '../src/lib/workQueueStages.js'
 
 const withSignup = DEFAULT_FLOW_STAGES.map((stage) => (stage.id === 'signup' ? { ...stage, enabled: true } : stage))
 
@@ -50,6 +50,30 @@ test('finished sign-up leaves every work tab', () => {
     fillStatus: 'finished_success',
     signupStatus: 'finished_success',
   }), 'done')
+})
+
+test('an existing-user embassy stop is not shown as a registration failure', () => {
+  const form = {
+    isComplete: true,
+    hasTranslation: true,
+    fillStatus: 'finished_success',
+    signupStatus: 'finished_failure',
+    signupDetail: 'On hold: personal details match a profile that already exists',
+  }
+  const status = workStageOf(form, withSignup)
+  assert.equal(status.stage, 'signup')
+  assert.equal(status.failed, false)
+  assert.equal(status.existingUser, true)
+  assert.equal(workStageTag(status).text, 'המשתמש כבר קיים')
+  assert.notEqual(workStageTag(status).tone, 'danger')
+  assert.match(workStageIssue(form, status), /already exists/i)
+
+  const other = workStageOf({
+    ...form,
+    signupDetail: 'portal down',
+  }, withSignup)
+  assert.equal(other.failed, true)
+  assert.equal(workStageTag(other).text, 'ההרשמה נכשלה')
 })
 
 test('sign-up tab only shows when the stage is on', () => {
