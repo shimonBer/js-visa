@@ -34,3 +34,7 @@ test('uses the status code and keeps the original reason', () => {
     'אירעה שגיאה. השירות לא זמין כרגע. נסה שוב בעוד כמה רגעים. (upstream boom (503))',
   )
 })
+
+test('shows the Hebrew error field from a JSON API body', () => {
+  assert.equal(toHebrewError('{"error":"החיבור בוטל"}'), 'החיבור בוטל')
+})

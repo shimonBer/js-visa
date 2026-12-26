@@ -49,13 +49,26 @@ const REPLACEMENTS = [
   [/invalid JSON/gi, () => 'התקבלה תשובה לא תקינה'],
 ]
 
+function unwrapJsonError(message) {
+  if (!message.startsWith('{') && !message.startsWith('[')) return message
+  try {
+    const parsed = JSON.parse(message)
+    if (parsed && typeof parsed === 'object' && typeof parsed.error === 'string' && parsed.error.trim()) {
+      return parsed.error.trim()
+    }
+  } catch {
+    // Keep the original text when the body is not valid JSON.
+  }
+  return message
+}
+
 /**
  * Turn a failure string into Hebrew for the error modal.
  * Messages that are already Hebrew stay as they are, with known English fragments translated.
  * @param {unknown} raw
  */
 export function toHebrewError(raw) {
-  let message = String(raw ?? '').replace(/\s+/g, ' ').trim()
+  let message = unwrapJsonError(String(raw ?? '').replace(/\s+/g, ' ').trim())
   if (!message) return 'אירעה שגיאה. נסה שוב.'
 
   for (const [pattern, replace] of REPLACEMENTS) {

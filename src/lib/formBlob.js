@@ -4,6 +4,21 @@
  */
 import { authHeaders } from './auth.js'
 
+/** Prefer the API's Hebrew `error` field when the body is JSON. */
+export function apiFailureMessage(text, fallback) {
+  const raw = String(text || '').trim()
+  if (!raw) return fallback
+  try {
+    const parsed = JSON.parse(raw)
+    if (parsed && typeof parsed.error === 'string' && parsed.error.trim()) {
+      return parsed.error.trim()
+    }
+  } catch {
+    // Non-JSON bodies stay as text.
+  }
+  return raw.slice(0, 400)
+}
+
 /**
  * @param {object} payload
  * @param {string} [pathnameOverride] — if provided, the server will write to this exact pathname
@@ -17,7 +32,7 @@ export async function saveFormBlobPayload(payload, pathnameOverride) {
   })
   const text = await res.text()
   if (!res.ok) {
-    throw new Error(text.slice(0, 400) || `Blob save failed (${res.status})`)
+    throw new Error(apiFailureMessage(text, `Blob save failed (${res.status})`))
   }
   try {
     return JSON.parse(text)
@@ -30,7 +45,7 @@ export async function listFormBlobsFromApi() {
   const res = await fetch('/api/form-blob', { headers: authHeaders() })
   const text = await res.text()
   if (!res.ok) {
-    throw new Error(text.slice(0, 400) || `List failed (${res.status})`)
+    throw new Error(apiFailureMessage(text, `List failed (${res.status})`))
   }
   return JSON.parse(text)
 }
@@ -41,7 +56,7 @@ export async function fetchFormBlobPayload(pathname) {
   })
   const text = await res.text()
   if (!res.ok) {
-    throw new Error(text.slice(0, 400) || `Load failed (${res.status})`)
+    throw new Error(apiFailureMessage(text, `Load failed (${res.status})`))
   }
   return JSON.parse(text)
 }
@@ -59,7 +74,7 @@ export async function fetchFillStatus(formId) {
   })
   if (res.status === 404) return null
   const text = await res.text()
-  if (!res.ok) throw new Error(text.slice(0, 400) || `Status failed (${res.status})`)
+  if (!res.ok) throw new Error(apiFailureMessage(text, `Status failed (${res.status})`))
   const data = JSON.parse(text)
   if (data?.found === false) return null
   return data
@@ -68,7 +83,7 @@ export async function fetchFillStatus(formId) {
 export async function fetchPipelineStatuses() {
   const res = await fetch('/api/form-blob?pipeline=1', { headers: authHeaders() })
   const text = await res.text()
-  if (!res.ok) throw new Error(text.slice(0, 400) || `Status list failed (${res.status})`)
+  if (!res.ok) throw new Error(apiFailureMessage(text, `Status list failed (${res.status})`))
   return JSON.parse(text)
 }
 
@@ -85,7 +100,7 @@ export async function resetApplicantSteps(formId) {
   } catch {
     json = {}
   }
-  if (!res.ok) throw new Error(json.error || text.slice(0, 400) || `Step reset failed (${res.status})`)
+  if (!res.ok) throw new Error(json.error || apiFailureMessage(text, `Step reset failed (${res.status})`))
   return json
 }
 
@@ -102,7 +117,7 @@ export async function setApplicantStatus(formId, status, { restart = false } = {
   } catch {
     json = {}
   }
-  if (!res.ok) throw new Error(json.error || text.slice(0, 400) || `Status update failed (${res.status})`)
+  if (!res.ok) throw new Error(json.error || apiFailureMessage(text, `Status update failed (${res.status})`))
   return json
 }
 
@@ -117,10 +132,10 @@ export async function deleteFormFromCloud(pathname) {
   try {
     json = text ? JSON.parse(text) : {}
   } catch {
-    throw new Error(text.slice(0, 400) || `Delete failed (${res.status})`)
+    throw new Error(apiFailureMessage(text, `Delete failed (${res.status})`))
   }
   if (!res.ok) {
-    throw new Error(json.error || text.slice(0, 400) || `Delete failed (${res.status})`)
+    throw new Error(json.error || apiFailureMessage(text, `Delete failed (${res.status})`))
   }
   return json
 }

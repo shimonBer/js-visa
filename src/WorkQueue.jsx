@@ -18,6 +18,10 @@ import { useFlowConfig } from './lib/useFlowConfig.js'
 import { workStageIssue, workStageOf, workStageTabs, workStageTag } from './lib/workQueueStages.js'
 import { hebrewAgo } from './lib/relativeTime.js'
 
+// Temporary: hide assignment filters until there is enough volume and enough agent assignments.
+// Flip to true to restore the row. Assignment data and permissions stay in place.
+const SHOW_AGENT_ASSIGNMENT_FILTERS = false
+
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 function relativeTime(iso) {
@@ -189,10 +193,11 @@ export default function WorkQueue({
 
   const agentFilteredForms = useMemo(() => {
     const me = currentUserId()
-    if (agentFilter === 'all') return searchedForms
-    if (agentFilter === 'mine') return searchedForms.filter((form) => form.performingAgentUserId === me)
-    if (agentFilter === 'none') return searchedForms.filter((form) => !form.performingAgentUserId)
-    return searchedForms.filter((form) => form.performingAgentUserId === agentFilter)
+    const filter = SHOW_AGENT_ASSIGNMENT_FILTERS ? agentFilter : 'all'
+    if (filter === 'all') return searchedForms
+    if (filter === 'mine') return searchedForms.filter((form) => form.performingAgentUserId === me)
+    if (filter === 'none') return searchedForms.filter((form) => !form.performingAgentUserId)
+    return searchedForms.filter((form) => form.performingAgentUserId === filter)
   }, [agentFilter, searchedForms])
 
   const tabFilteredForms = useMemo(() => {
@@ -545,32 +550,34 @@ export default function WorkQueue({
           </button>
         </div>
 
-        <div className="mb-3 flex flex-wrap gap-2">
-          {[
-            { id: 'all', label: 'כל הבקשות' },
-            { id: 'mine', label: 'בטיפולי' },
-            { id: 'none', label: 'ללא סוכן משויך' },
-          ].map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setAgentFilter(item.id)}
-              className={`rounded-full px-3 py-1 text-xs font-semibold ${agentFilter === item.id ? 'bg-brand text-white' : 'bg-slate-100 text-ink-secondary'}`}
-            >
-              {item.label}
-            </button>
-          ))}
-          <select
-            value={['all', 'mine', 'none'].includes(agentFilter) ? '' : agentFilter}
-            onChange={(e) => setAgentFilter(e.target.value || 'all')}
-            className="rounded-full border border-line bg-white px-3 py-1 text-xs"
-          >
-            <option value="">בחירה לפי עובד</option>
-            {[...new Map(forms.filter((form) => form.performingAgentUserId).map((form) => [form.performingAgentUserId, form.performingAgentEmail || form.performingAgentName])).entries()].map(([id, label]) => (
-              <option key={id} value={id}>{label}</option>
+        {SHOW_AGENT_ASSIGNMENT_FILTERS && (
+          <div className="mb-3 flex flex-wrap gap-2">
+            {[
+              { id: 'all', label: 'כל הבקשות' },
+              { id: 'mine', label: 'בטיפולי' },
+              { id: 'none', label: 'ללא סוכן משויך' },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setAgentFilter(item.id)}
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${agentFilter === item.id ? 'bg-brand text-white' : 'bg-slate-100 text-ink-secondary'}`}
+              >
+                {item.label}
+              </button>
             ))}
-          </select>
-        </div>
+            <select
+              value={['all', 'mine', 'none'].includes(agentFilter) ? '' : agentFilter}
+              onChange={(e) => setAgentFilter(e.target.value || 'all')}
+              className="rounded-full border border-line bg-white px-3 py-1 text-xs"
+            >
+              <option value="">בחירה לפי עובד</option>
+              {[...new Map(forms.filter((form) => form.performingAgentUserId).map((form) => [form.performingAgentUserId, form.performingAgentEmail || form.performingAgentName])).entries()].map(([id, label]) => (
+                <option key={id} value={id}>{label}</option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {/* Search */}
         <div className="mb-3">
@@ -594,15 +601,15 @@ export default function WorkQueue({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`shrink-0 border-b-2 px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
+                className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
                   active
                     ? 'border-brand text-brand'
                     : 'border-transparent text-ink-secondary hover:text-ink hover:border-line'
                 }`}
               >
-                {tab.label}
+                <span>{tab.label}</span>
                 {count > 0 && (
-                  <span className={`mr-1.5 rounded-full px-1.5 py-0.5 text-xs ${active ? 'bg-brand-soft text-brand' : 'bg-slate-100 text-slate-500'}`}>
+                  <span className={`rounded-full px-1.5 py-0.5 text-xs ${active ? 'bg-brand-soft text-brand' : 'bg-slate-100 text-slate-500'}`}>
                     {count}
                   </span>
                 )}
