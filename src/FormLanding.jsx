@@ -8,7 +8,7 @@ import { authHeaders } from './lib/auth.js'
 import FlowPipeline from './FlowPipeline.jsx'
 import { useFlowConfig } from './lib/useFlowConfig.js'
 import { MondayText } from './MondayLogo.jsx'
-import { groupAutofillTargets, translateAndSubmitForm } from './lib/groupAutofill.js'
+import { groupAutofillTargets, translateFormOnly } from './lib/groupAutofill.js'
 import { assignGroupTab, buildFormRows, formsMatchingQuery } from './lib/leadGroups.js'
 import { compareFormsByLastModifiedDesc, formLastModifiedMs } from '../lib/formTimestamps.js'
 
@@ -271,20 +271,17 @@ export default function FormLanding({
         const label = member.displayName || 'טופס'
         setNotice(`מתרגם ושולח את ${label}…`)
         try {
-          const saved = await translateAndSubmitForm(member)
+          const saved = await translateFormOnly(member)
           if (saved?.queued) {
             queued.push(label)
             continue
           }
           sent.push(label)
+          // translateFormOnly returns { translated, pathname, formKey } — no fillStatus.
+          // Mark translationRunning=false so the pipeline reflects the completed state.
           setForms((prev) => prev.map((item) => (
             item.pathname === member.pathname
-              ? {
-                ...item,
-                fillStatus: saved.fillStatus,
-                fillStatusAt: saved.fillStatusAt,
-                fillDetail: '',
-              }
+              ? { ...item, translationRunning: false }
               : item
           )))
         } catch (e) {
@@ -295,8 +292,8 @@ export default function FormLanding({
       setGroupRunKey('')
     }
     const notices = []
-    if (sent.length) notices.push(`נשלחו למילוי אוטומטי: ${sent.join(', ')}.`)
-    if (queued.length) notices.push(`התרגום התחיל ברקע: ${queued.join(', ')}. פתחו כל טופס כדי להמשיך כשהבדיקה מסתיימת.`)
+    if (sent.length) notices.push(`התרגום הסתיים: ${sent.join(', ')}. יש לבדוק לפני שליחה למילוי רשמי.`)
+    if (queued.length) notices.push(`תרגום ברקע: ${queued.join(', ')}. פתחו כל טופס כדי להמשיך לאחר אישור.`)
     setNotice(notices.join(' '))
     if (failed.length) setError(failed.join(' · '))
   }
@@ -456,15 +453,7 @@ export default function FormLanding({
                 {panel?.loading ? 'יוצר קישור…' : 'קישור למבקש'}
               </button>
             )}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleDeleteForm(f)}
-              className="mr-auto inline-flex min-h-9 items-center rounded-lg px-2.5 text-xs font-medium text-slate-500 hover:bg-red-50 hover:text-red-700 focus-visible:bg-red-50 focus-visible:text-red-700 disabled:opacity-40"
-              aria-label={`מחיקה ${f.displayName}`}
-            >
-              {deletingPathname === f.pathname ? 'מוחק…' : 'מחיקה'}
-            </button>
+            {/* Delete permanently removed from UI per policy — archive via WorkQueue instead */}
           </div>
         </div>
 
@@ -617,13 +606,13 @@ export default function FormLanding({
             if (row.type === 'group') {
               const readyCount = groupAutofillTargets(row.members).length
               return (
-                <li key={row.key} className="space-y-2 rounded-xl border border-indigo-200 bg-indigo-50/60 p-2">
+                <li key={row.key} className="space-y-2 rounded-xl border border-brand/20 bg-brand-soft/40 p-2">
                   <div className="px-1">
-                    <p className="truncate text-sm font-semibold text-indigo-950">
-                      {row.familyName || row.surname || 'טפסים מקושרים'}
+                    <p className="truncate text-sm font-semibold text-ink">
+                      {row.familyName || row.surname || 'קבוצת נוסעים'}
                     </p>
-                    <p className="text-xs text-indigo-700">
-                      {row.mondaySent}/{row.applicantCount || row.members.length} נשלחו
+                    <p className="text-xs text-ink-secondary">
+                      קבוצת נוסעים · {row.mondaySent} מתוך {row.applicantCount || row.members.filter((m) => !m.familyShell).length} נשלחו ל-Monday
                     </p>
                   </div>
                   <ul className="space-y-2">
@@ -642,9 +631,9 @@ export default function FormLanding({
                         : 'תרגם ושלח את כל הבקשות המוכנות למילוי אוטומטי'
                     }
                     onClick={() => { void handleTranslateGroup(row) }}
-                    className="inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-2 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-40"
+                    className="inline-flex w-full items-center justify-center rounded-lg bg-brand px-2 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark disabled:opacity-40"
                   >
-                    {groupRunKey === row.key ? 'מתרגם ושולח…' : 'תרגם ושלח למילוי'}
+                    {groupRunKey === row.key ? 'מתרגם…' : `תרגם (${readyCount})`}
                   </button>
                   <button
                     type="button"
@@ -659,7 +648,7 @@ export default function FormLanding({
                         onNewForm(row.parentId, leader?.displayName || '')
                       })()
                     }}
-                    className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-white px-2 py-1.5 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50 disabled:opacity-40"
+                    className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-white px-2 py-1.5 text-xs font-semibold text-brand ring-1 ring-brand/20 hover:bg-brand-soft disabled:opacity-40"
                   >
                     <span aria-hidden className="text-sm leading-none">+</span>
                     קשר טופס חדש

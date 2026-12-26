@@ -3,6 +3,10 @@ import ErrorNotice from './ErrorNotice.jsx'
 import BrandMark from './BrandMark.jsx'
 import DS160IsraelForm from './DS160IsraelForm.jsx'
 import FormLanding from './FormLanding.jsx'
+import WorkQueue from './WorkQueue.jsx'
+import GroupsArea from './GroupsArea.jsx'
+import Archive from './Archive.jsx'
+import Settings from './Settings.jsx'
 import LoginPage from './LoginPage.jsx'
 import MiniFormGuest from './MiniFormGuest.jsx'
 import SessionExpiryGuard from './SessionExpiryGuard.jsx'
@@ -12,6 +16,15 @@ import MondayLogo from './MondayLogo.jsx'
 import { generateFormUUID } from './lib/formId.js'
 import { listFormBlobsFromApi, fetchFormBlobPayload } from './lib/formBlob.js'
 import { isAuthenticated, clearToken } from './lib/auth.js'
+
+/** @typedef {'requests'|'groups'|'archive'|'settings'} PortalTab */
+
+const PORTAL_TABS = [
+  { id: 'requests', label: 'בקשות' },
+  { id: 'groups', label: 'קבוצות נוסעים' },
+  { id: 'archive', label: 'ארכיון' },
+  { id: 'settings', label: 'הגדרות' },
+]
 
 /** Extract UUID from a blob pathname like forms/שם_שם_<uuid>.json */
 function extractUUIDFromPathname(pathname) {
@@ -46,6 +59,9 @@ export default function App() {
   const [portalError, setPortalError] = useState('')
   const [seedParentId, setSeedParentId] = useState('')
   const [seedParentName, setSeedParentName] = useState('')
+  /** @type {[PortalTab, React.Dispatch<PortalTab>]} */
+  const [activeTab, setActiveTab] = useState('requests')
+  const [pendingGroupKey, setPendingGroupKey] = useState(null)
   const didInitRef = useRef(false)
   const unsavedCheckRef = useRef(() => false)
   const saveFormRef = useRef(async () => true)
@@ -184,7 +200,39 @@ export default function App() {
       (typeof payload?.formId === 'string' && payload.formId.trim() ? payload.formId.trim() : null)
 
     applyLoadedForm(pathname, payload, uuid)
+    // Switch to requests tab when opening a form from groups/archive/etc
+    setActiveTab('requests')
   }, [applyLoadedForm])
+
+  const handleSwitchTab = useCallback(async (/** @type {PortalTab} */ tabId) => {
+    if (tabId === activeTab && !formOpen) return
+    if (formOpen) {
+      const ok = await confirmLeave()
+      if (!ok) return
+      setFormOpen(false)
+      setLoadedBlob(null)
+      setLoadedBlobKey(null)
+      setFormUUID(null)
+      unsavedCheckRef.current = () => false
+      window.history.pushState({}, '', '/')
+    }
+    setActiveTab(tabId)
+  }, [activeTab, formOpen, confirmLeave])
+
+  const handleOpenGroup = useCallback(async (groupKey) => {
+    if (formOpen) {
+      const ok = await confirmLeave()
+      if (!ok) return
+      setFormOpen(false)
+      setLoadedBlob(null)
+      setLoadedBlobKey(null)
+      setFormUUID(null)
+      unsavedCheckRef.current = () => false
+      window.history.pushState({}, '', '/')
+    }
+    setPendingGroupKey(groupKey)
+    setActiveTab('groups')
+  }, [formOpen, confirmLeave])
 
   const openFamilyMember = useCallback(async (pathname) => {
     if (!pathname || pathname === loadedBlobKey) return
@@ -299,103 +347,149 @@ export default function App() {
     return <MiniFormGuest guestToken={guestToken} />
   }
 
+  // ── Tab content helpers ──────────────────────────────────────────────────────
+
+  /** Renders the work area on the requests tab (form open → split layout, else → WorkQueue) */
+  const renderRequestsContent = () => (
+    <div className="relative flex min-h-0 flex-1">
+      {/* Sidebar: show on requests tab, collapse when form open (except 2xl) */}
+      <aside
+        className={`${
+          formOpen
+            ? 'hidden 2xl:flex 2xl:w-[28rem] 2xl:max-w-[28rem] 2xl:border-e'
+            : 'hidden'
+        } h-full min-h-0 shrink-0 flex-col overflow-hidden overscroll-contain border-line bg-white`}
+      >
+        <FormLanding
+          onNewForm={openNewForm}
+          onOpenForm={openFormFromBlob}
+          selectedPathname={loadedBlobKey}
+          onSaveBeforeLeave={confirmLeave}
+        />
+      </aside>
+
+      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
+        {openingPathname && !formOpen ? (
+          <div className="flex min-h-[40vh] items-center justify-center text-sm text-slate-500">
+            טוען טופס…
+          </div>
+        ) : formOpen ? (
+          <DS160IsraelForm
+            key={formMountKey}
+            initialBlob={loadedBlob}
+            initialBlobKey={loadedBlobKey}
+            formUUID={formUUID}
+            initialParentId={seedParentId}
+            initialParentName={seedParentName}
+            onAddLinkedForm={openLinkedForm}
+            onExitToHome={clearSelectedForm}
+            exitInShell
+            onBindUnsavedCheck={bindUnsavedCheck}
+            onBindSave={bindSaveForm}
+            onBindLeaveGuard={bindLeaveGuard}
+            onOpenFamilyMember={openFamilyMember}
+          />
+        ) : (
+          <WorkQueue
+            onOpenForm={openFormFromBlob}
+            onNewForm={openNewForm}
+            onOpenGroup={handleOpenGroup}
+            selectedPathname={loadedBlobKey}
+            onSaveBeforeLeave={confirmLeave}
+          />
+        )}
+      </main>
+    </div>
+  )
+
   return (
     <>
       <ErrorNotice message={portalError} onClose={() => setPortalError('')} />
       <SessionExpiryGuard onExpiredLogout={handleLogout} />
       <div dir="rtl" className="flex h-dvh max-h-dvh flex-col overflow-hidden overscroll-none bg-paper font-sans text-ink">
-        <header className="flex h-12 shrink-0 items-center justify-between border-b border-white/10 bg-ink px-4 text-white">
-          <div className="flex min-w-0 items-center gap-3">
-            <BrandMark light />
-            {formOpen && (
-              <>
-                <span className="h-4 w-px shrink-0 bg-white/15" aria-hidden="true" />
-                <button
-                  type="button"
-                  onClick={() => { void clearSelectedForm() }}
-                  className="truncate text-xs font-medium text-white/80 hover:text-white"
-                >
-                  <span className="sm:hidden">→ לרשימה</span>
-                  <span className="hidden sm:inline">→ חזרה לרשימת המבקשים</span>
-                </button>
-              </>
-            )}
+
+        {/* ── App header ──────────────────────────────────────────────────── */}
+        <header className="shrink-0 bg-header text-white">
+          {/* Top bar: brand + logout */}
+          <div className="flex h-11 items-center justify-between border-b border-white/10 px-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <BrandMark light />
+              {formOpen && (
+                <>
+                  <span className="h-4 w-px shrink-0 bg-white/15" aria-hidden="true" />
+                  <button
+                    type="button"
+                    onClick={() => { void clearSelectedForm() }}
+                    className="truncate text-xs font-medium text-white/80 hover:text-white"
+                  >
+                    <span className="sm:hidden">← לרשימה</span>
+                    <span className="hidden sm:inline">← חזרה לרשימת הבקשות</span>
+                  </button>
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="shrink-0 rounded-lg px-2 py-1 text-xs text-white/80 hover:bg-white/10 hover:text-white"
+            >
+              יציאה
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="shrink-0 rounded-lg px-2 py-1 text-xs text-white/80 hover:bg-white/10 hover:text-white"
-          >
-            יציאה
-          </button>
+
+          {/* Tab nav — hidden when a form is open on mobile */}
+          <nav aria-label="ניווט ראשי" className={`${formOpen ? 'hidden md:flex' : 'flex'} h-10 items-end gap-0.5 overflow-x-auto px-4 scrollbar-none`}>
+            {PORTAL_TABS.map((tab) => {
+              const isActive = activeTab === tab.id && !formOpen
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => { void handleSwitchTab(tab.id) }}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`min-w-fit shrink-0 rounded-t-lg px-4 py-2 text-sm font-medium transition-colors ${
+                    isActive
+                      ? 'bg-paper text-ink shadow-sm'
+                      : 'text-white/70 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              )
+            })}
+          </nav>
         </header>
-        <div className="relative flex min-h-0 flex-1">
-          <aside
-            className={`${
-              formOpen
-                ? 'hidden 2xl:flex 2xl:w-[28rem] 2xl:max-w-[28rem] 2xl:border-e'
-                : 'flex w-full md:w-[26rem] md:max-w-[28rem] md:border-e lg:w-[28rem]'
-            } h-full min-h-0 shrink-0 flex-col overflow-hidden overscroll-contain border-line bg-white`}
-          >
-            <FormLanding
-              onNewForm={openNewForm}
-              onOpenForm={openFormFromBlob}
-              selectedPathname={loadedBlobKey}
-              onSaveBeforeLeave={confirmLeave}
-            />
-          </aside>
-          <main className={`${formOpen ? 'block' : 'hidden md:block'} min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain`}>
-            {openingPathname && !formOpen ? (
-              <div className="flex min-h-[40vh] items-center justify-center text-sm text-slate-500">
-                טוען טופס…
-              </div>
-            ) : formOpen ? (
-              <DS160IsraelForm
-                key={formMountKey}
-                initialBlob={loadedBlob}
-                initialBlobKey={loadedBlobKey}
-                formUUID={formUUID}
-                initialParentId={seedParentId}
-                initialParentName={seedParentName}
-                onAddLinkedForm={openLinkedForm}
-                onExitToHome={clearSelectedForm}
-                exitInShell
-                onBindUnsavedCheck={bindUnsavedCheck}
-                onBindSave={bindSaveForm}
-                onBindLeaveGuard={bindLeaveGuard}
-                onOpenFamilyMember={openFamilyMember}
-              />
-            ) : (
-              <div className="mx-auto flex min-h-full max-w-lg flex-col justify-center gap-6 px-6 py-16">
-                <div>
-                  <p className="text-xs font-semibold tracking-wide text-brand">איך בקשה מתקדמת</p>
-                  <h2 className="mt-1 text-2xl font-semibold text-ink">בחרו בקשה כדי לראות איפה היא עומדת</h2>
-                  <p className="mt-2 text-sm leading-6 text-slate-600">
-                    כל בקשה עוברת {activeStageCountPhrase(flowStages)}. הרשימה מימין מראה מה כבר נעשה ומה השלב הבא.
-                  </p>
+
+        {/* ── Page body ───────────────────────────────────────────────────── */}
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
+          {activeTab === 'requests' || formOpen
+            ? renderRequestsContent()
+            : activeTab === 'groups'
+              ? (
+                <div className="min-h-0 w-full flex-1 overflow-hidden">
+                  <GroupsArea
+                    onOpenForm={openFormFromBlob}
+                    onSaveBeforeLeave={confirmLeave}
+                    initialGroupKey={pendingGroupKey}
+                  />
                 </div>
-                <ol className="space-y-3">
-                  {visibleFlowStageDefs(flowStages).map((stage) => (
-                    <li key={stage.id} className={`flex items-start gap-3 rounded-2xl border border-line bg-white px-4 py-3 ${stage.disabled ? 'opacity-60' : ''}`}>
-                      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                        stage.background ? 'bg-slate-100 text-slate-500' : 'bg-brand-soft text-brand'
-                      }`}>
-                        {numberedStageIndex(stage.id, flowStages) ?? '·'}
-                      </span>
-                      <span>
-                        <span className="flex items-center gap-1 text-sm font-semibold text-ink">
-                          {stage.id === 'monday' ? <MondayLogo size={14} /> : null}
-                          {stage.title}
-                          {stage.disabled ? <span className="text-xs font-medium text-slate-500">כבוי</span> : null}
-                        </span>
-                        <span className="mt-0.5 block text-sm leading-5 text-slate-600">{stage.description}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            )}
-          </main>
+              )
+              : activeTab === 'archive'
+                ? (
+                  <div className="min-h-0 w-full flex-1 overflow-hidden">
+                    <Archive
+                      onOpenForm={openFormFromBlob}
+                      onSaveBeforeLeave={confirmLeave}
+                    />
+                  </div>
+                )
+                : activeTab === 'settings'
+                  ? (
+                    <div className="min-h-0 w-full flex-1 overflow-y-auto">
+                      <Settings />
+                    </div>
+                  )
+                  : null}
         </div>
       </div>
     </>

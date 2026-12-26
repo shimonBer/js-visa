@@ -120,6 +120,28 @@ function parseIsoDate(value) {
   return date
 }
 
+/** True when the string is non-empty but not a real calendar date in YYYY-MM-DD format. */
+export function isInvalidCalendarDate(value) {
+  const str = String(value ?? '').trim()
+  if (!str) return false
+  return parseIsoDate(str) === null
+}
+
+/** True when the phone number string is too short to be real (fewer than 7 digits). */
+export function isInvalidPhoneNumber(value) {
+  const str = String(value ?? '').trim()
+  if (!str) return false
+  const digits = str.replace(/\D/g, '')
+  return digits.length < 7
+}
+
+/** True when the email is non-empty but not a valid address (requires x@x.x format). */
+export function isInvalidEmail(value) {
+  const str = String(value ?? '').trim()
+  if (!str) return false
+  return !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str)
+}
+
 function utcDay(date) {
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
 }
@@ -182,6 +204,29 @@ export function calculateCompleteness(data) {
     if (isEmpty(v)) {
       const meta = FIELD_META[field] || { label: field }
       list.push({ field, label: meta.label })
+    }
+  }
+
+  /** Like req(), but also validates that a non-empty value is a real calendar date. */
+  function reqDate(field) {
+    const v = field.includes('.') ? getDeep(d, field) : d[field]
+    if (isEmpty(v)) {
+      const meta = FIELD_META[field] || { label: field }
+      list.push({ field, label: meta.label })
+      return
+    }
+    if (isInvalidCalendarDate(v)) {
+      const meta = FIELD_META[field] || { label: field }
+      list.push({ field, label: `${meta.label} — תאריך לא תקין` })
+    }
+  }
+
+  /** Add an invalid-format error for a non-empty field that fails format check. */
+  function checkFormat(field, invalidFn, suffix) {
+    const v = field.includes('.') ? getDeep(d, field) : d[field]
+    if (!isEmpty(v) && invalidFn(v)) {
+      const meta = FIELD_META[field] || { label: field }
+      list.push({ field, label: `${meta.label} — ${suffix}` })
     }
   }
 
@@ -251,8 +296,8 @@ export function calculateCompleteness(data) {
   req('passportIssuingCountry')
   req('passportIssuingCity')
   req('passportType')
-  req('passportIssueDate')
-  req('passportExpirationDate')
+  reqDate('passportIssueDate')
+  reqDate('passportExpirationDate')
 
   // ── Address / Contact ──
   req('addressStreet')
@@ -263,13 +308,15 @@ export function calculateCompleteness(data) {
   req('addressCountry')
   req('phoneCountryCode')
   req('phoneNumber')
+  checkFormat('phoneNumber', isInvalidPhoneNumber, 'נדרשים לפחות 7 ספרות')
   req('email')
+  checkFormat('email', isInvalidEmail, 'כתובת אימייל לא תקינה')
 
   // ── Travel ──
   req('specificTravelPlans')
-  req('plannedArrivalDate')
+  reqDate('plannedArrivalDate')
   if (d.specificTravelPlans === 'yes') {
-    req('departureDateUS')
+    reqDate('departureDateUS')
     req('arrivalCity')
     req('departureCity')
     req('accommodationCity')
@@ -521,6 +568,38 @@ export function calculateCompleteness(data) {
   }
   if (d.hasSocialSecurityNumber === 'yes') req('socialSecurityNumber')
   if (d.hasTaxpayerID === 'yes') req('taxpayerIDNumber')
+
+  // ── Security question explanations (keep in sync with DS160IsraelForm.jsx validateForTranslation) ──
+  if (d.refusedOrDeniedUS === 'yes') req('refusedOrDeniedExplanation')
+  if (d.immigrantPetition === 'yes') req('immigrantPetitionExplanation')
+  if (d.communicableDisease === 'yes') req('communicableDiseaseExplanation')
+  if (d.mentalDisorder === 'yes') req('mentalDisorderExplanation')
+  if (d.drugAbuser === 'yes') req('drugAbuserExplanation')
+  if (d.withheldCustody === 'yes') req('withheldCustodyExplanation')
+  if (d.votedIllegally === 'yes') req('votedIllegallyExplanation')
+  if (d.renouncedCitizenship === 'yes') req('renouncedCitizenshipExplanation')
+  if (d.immigrationFraud === 'yes') req('immigrationFraudExplanation')
+  if (d.illegalStayInUS === 'yes') req('illegalStayInUSExplanation')
+  if (d.deportedFromCountry === 'yes') req('deportedFromCountryExplanation')
+  if (d.espionage === 'yes') req('espionageExplanation')
+  if (d.terroristActivities === 'yes') req('terroristActivitiesExplanation')
+  if (d.supportedTerrorists === 'yes') req('supportedTerroristsExplanation')
+  if (d.terroristMember === 'yes') req('terroristMemberExplanation')
+  if (d.spouseOfTerrorist === 'yes') req('spouseOfTerroristExplanation')
+  if (d.genocide === 'yes') req('genocideExplanation')
+  if (d.torture === 'yes') req('tortureExplanation')
+  if (d.extrajudicialKillings === 'yes') req('extrajudicialKillingsExplanation')
+  if (d.childSoldiers === 'yes') req('childSoldiersExplanation')
+  if (d.religiousFreedomViolations === 'yes') req('religiousFreedomViolationsExplanation')
+  if (d.populationControls === 'yes') req('populationControlsExplanation')
+  if (d.organTransplantation === 'yes') req('organTransplantationExplanation')
+  if (d.arrestedOrConvicted === 'yes') req('arrestedOrConvictedExplanation')
+  if (d.violatedControlledSubstances === 'yes') req('violatedControlledSubstancesExplanation')
+  if (d.engagedInProstitution === 'yes') req('engagedInProstitutionExplanation')
+  if (d.moneyLaundering === 'yes') req('moneyLaunderingExplanation')
+  if (d.humanTrafficking === 'yes') req('humanTraffickingExplanation')
+  if (d.aidedHumanTrafficking === 'yes') req('aidedHumanTraffickingExplanation')
+  if (d.spouseOfTrafficker === 'yes') req('spouseOfTraffickerExplanation')
 
   for (const path of collectOverlongFieldPaths(d)) {
     const max = limitForPortalField(path)

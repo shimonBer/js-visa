@@ -39,16 +39,19 @@ function mergeS3Documents(prev, next) {
 }
 
 /**
- * Translate one saved form (or reuse a matching translation) and send it to autofill.
+ * Translate one saved form (or reuse a matching cached translation).
+ * Returns the translated text and saves it to the blob — does NOT start DS-160 autofill.
+ * Use `submitFormToAutofill` as the separate second step.
+ *
  * @param {{ pathname: string, formId?: string }} form
  * @param {object} [overrides]
+ * @returns {{ queued?: true, jobId?: string, formId: string }
+ *         | { translated: string, pathname: string, formKey: string }}
  */
-export async function translateAndSubmitForm(form, overrides = {}) {
+export async function translateFormOnly(form, overrides = {}) {
   const deps = {
     fetchFormBlobPayload,
     saveFormBlobPayload,
-    setApplicantStatus,
-    startGrokBotFill,
     startDs160Translation,
     translateFormToEnglish,
     uploadTranslationPdf,
@@ -98,33 +101,96 @@ export async function translateAndSubmitForm(form, overrides = {}) {
         console.warn('[group autofill] translation pdf upload failed', e)
       }
     }
-    const record = {
-      fingerprint,
-      translated,
-      attachmentLabels,
-      savedAt: new Date().toISOString(),
-    }
+    const record = { fingerprint, translated, attachmentLabels, savedAt: new Date().toISOString() }
     try {
-      await deps.saveFormBlobPayload({
-        ...payload,
-        data,
-        s3Documents: nextDocs,
-        translation: record,
-      }, pathname)
+      await deps.saveFormBlobPayload({ ...payload, data, s3Documents: nextDocs, translation: record }, pathname)
     } catch (e) {
       console.warn('[group autofill] translation save failed', e)
     }
     try {
-      await deps.saveTranslationCache(formKey, {
-        fingerprint,
-        translated,
-        attachmentLabels,
-        pdfBase64,
-      })
+      await deps.saveTranslationCache(formKey, { fingerprint, translated, attachmentLabels, pdfBase64 })
     } catch (e) {
       console.warn('[group autofill] translation cache failed', e)
     }
   }
+
+  return { translated, pathname, formKey }
+}
+
+/**
+ * Submit a previously-translated form to DS-160 autofill.
+ * Must be called after `translateFormOnly` completes and translation has been reviewed.
+ *
+ * @param {{ pathname: string, formId?: string }} form
+ * @param {object} [overrides]
+ */
+export async function submitFormToAutofill(form, overrides = {}) {
+  const deps = {
+    fetchFormBlobPayload,
+    setApplicantStatus,
+    startGrokBotFill,
+    ...overrides,
+  }
+  const pathname = String(form?.pathname || '').trim()
+  if (!pathname) throw new Error('חסר מזהה טופס')
+
+  const loaded = await deps.fetchFormBlobPayload(pathname)
+  const payload = loaded?.payload && typeof loaded.payload === 'object' ? loaded.payload : {}
+  const data = payload.data && typeof payload.data === 'object' ? payload.data : null
+  if (!data) throw new Error('לא נמצאו נתוני הטופס')
+
+  const formKey = String(data.formUUID || form.formId || '').trim()
+  if (!formKey) throw new Error('חסר מזהה טופס')
+
+  const stored = normalizeStoredTranslation(payload.translation)
+  const translated = String(stored?.translated || '').trim()
+  if (!translated) throw new Error('אין תרגום שמור — יש לתרגם תחילה')
+
+  const started = await deps.startGrokBotFill({
+    formId: formKey,
+    reviewText: translated,
+    firstName: data.firstNameEnglish || data.firstName,
+    lastName: data.lastNameEnglish || data.lastName,
+  })
+  if (!started?.started) throw new Error(started?.error || 'המילוי לא התחיל')
+
+  const saved = await deps.setApplicantStatus(formKey, 'submitted_for_autofill', { restart: true })
+  return {
+    pathname,
+    formKey,
+    fillStatus: saved?.fillStatus || 'submitted_for_autofill',
+    fillStatusAt: saved?.fillStatusAt || new Date().toISOString(),
+  }
+}
+
+/**
+ * @deprecated Use translateFormOnly() followed by submitFormToAutofill() after reviewing the
+ * translation. Kept for backward compatibility — translates and immediately submits in-memory
+ * without a portal review step.
+ */
+export async function translateAndSubmitForm(form, overrides = {}) {
+  const deps = {
+    fetchFormBlobPayload,
+    saveFormBlobPayload,
+    setApplicantStatus,
+    startGrokBotFill,
+    startDs160Translation,
+    translateFormToEnglish,
+    uploadTranslationPdf,
+    saveTranslationCache,
+    ...overrides,
+  }
+  // Run translation step (uses shared deps so mocks propagate correctly in tests).
+  const translationResult = await translateFormOnly(form, deps)
+  if (translationResult?.queued) return translationResult
+
+  // Submit using the in-memory translated text, without re-reading from blob.
+  const { translated, formKey, pathname } = translationResult
+
+  // Re-read data for firstName/lastName only.
+  const loaded = await deps.fetchFormBlobPayload(pathname)
+  const payload = loaded?.payload && typeof loaded.payload === 'object' ? loaded.payload : {}
+  const data = payload.data && typeof payload.data === 'object' ? payload.data : {}
 
   const started = await deps.startGrokBotFill({
     formId: formKey,
