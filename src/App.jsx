@@ -12,7 +12,7 @@ import MiniFormGuest from './MiniFormGuest.jsx'
 import SessionExpiryGuard from './SessionExpiryGuard.jsx'
 import { generateFormUUID } from './lib/formId.js'
 import { listFormBlobsFromApi, fetchFormBlobPayload } from './lib/formBlob.js'
-import { isAuthenticated, clearToken, refreshStaffSession, authHeaders } from './lib/auth.js'
+import { isAuthenticated, clearToken, refreshStaffSession, authHeaders, isAdmin } from './lib/auth.js'
 
 /** @typedef {'requests'|'groups'|'archive'|'settings'} PortalTab */
 
@@ -69,6 +69,7 @@ export default function App() {
   const [seedParentName, setSeedParentName] = useState('')
   /** @type {[PortalTab, React.Dispatch<PortalTab>]} */
   const [activeTab, setActiveTab] = useState('requests')
+  const [staffIsAdmin, setStaffIsAdmin] = useState(() => isAdmin())
   const [pendingGroupKey, setPendingGroupKey] = useState(null)
   const didInitRef = useRef(false)
   const unsavedCheckRef = useRef(() => false)
@@ -146,6 +147,9 @@ export default function App() {
     const formId = parseFormRoute(path)
     if (formId) {
       setScreen('portal')
+      void refreshStaffSession().then((session) => {
+        if (session) setStaffIsAdmin(session.role === 'ADMIN' && session.shared !== true)
+      })
       setOpeningPathname(formId)
       ;(async () => {
         try {
@@ -171,13 +175,18 @@ export default function App() {
     }
 
     setScreen('portal')
-    void refreshStaffSession()
+    void refreshStaffSession().then((session) => {
+      if (session) setStaffIsAdmin(session.role === 'ADMIN' && session.shared !== true)
+    })
   }, [applyLoadedForm])
 
   const handleLogin = useCallback(() => {
     setScreen('portal')
     window.history.replaceState({}, '', '/')
-    void refreshStaffSession()
+    setStaffIsAdmin(isAdmin())
+    void refreshStaffSession().then((session) => {
+      if (session) setStaffIsAdmin(session.role === 'ADMIN' && session.shared !== true)
+    })
   }, [])
 
   const handleLogout = useCallback(async () => {
@@ -194,6 +203,8 @@ export default function App() {
     window.history.replaceState({}, '', '/login')
     setScreen('login')
     setFormOpen(false)
+    setStaffIsAdmin(false)
+    setActiveTab('requests')
   }, [formOpen, confirmLeave])
 
   const openNewForm = useCallback((parentId, parentName) => {
@@ -224,7 +235,12 @@ export default function App() {
     setActiveTab('requests')
   }, [applyLoadedForm])
 
+  useEffect(() => {
+    if (activeTab === 'settings' && !staffIsAdmin) setActiveTab('requests')
+  }, [activeTab, staffIsAdmin])
+
   const handleSwitchTab = useCallback(async (/** @type {PortalTab} */ tabId) => {
+    if (tabId === 'settings' && !staffIsAdmin) return
     if (tabId === activeTab && !formOpen) return
     if (formOpen) {
       const ok = await confirmLeave()
@@ -237,7 +253,7 @@ export default function App() {
       window.history.pushState({}, '', '/')
     }
     setActiveTab(tabId)
-  }, [activeTab, formOpen, confirmLeave])
+  }, [activeTab, formOpen, confirmLeave, staffIsAdmin])
 
   const handleOpenGroup = useCallback(async (groupKey) => {
     if (formOpen) {
@@ -441,7 +457,7 @@ export default function App() {
 
           {/* Tab nav — hidden when a form is open on mobile */}
           <nav aria-label="ניווט ראשי" className={`${formOpen ? 'hidden md:flex' : 'flex'} h-10 items-end gap-0.5 overflow-x-auto ${PAGE_GUTTER} scrollbar-none`}>
-            {PORTAL_TABS.map((tab) => {
+            {PORTAL_TABS.filter((tab) => tab.id !== 'settings' || staffIsAdmin).map((tab) => {
               const isActive = activeTab === tab.id && !formOpen
               return (
                 <button
@@ -485,7 +501,7 @@ export default function App() {
                     />
                   </ListFrame>
                 )
-                : activeTab === 'settings'
+                : activeTab === 'settings' && staffIsAdmin
                   ? (
                     <div className="min-h-0 w-full flex-1 overflow-y-auto">
                       <Settings />

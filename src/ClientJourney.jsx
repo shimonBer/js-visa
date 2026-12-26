@@ -50,31 +50,3 @@ export default function ClientJourney({ step = 1, compact = false }) {
     </div>
   )
 }
-
-export function PostSubmitCard({ kind = 'initial' }) {
-  const resubmit = kind === 'correction' || kind === 'after_refusal'
-  return (
-    <section className="rounded-2xl border border-brand/25 bg-white p-4 shadow-sm" dir="rtl" aria-label="הטופס התקבל">
-      <p className="text-xs font-semibold text-brand">מה קורה אחר כך</p>
-      <h2 className="mt-1 text-lg font-bold text-ink">הטופס נשלח להפקת DS-160</h2>
-      <p className="mt-2 text-sm leading-6 text-slate-700">
-        הפרטים נשמרו להפקה. הטופס הרשמי עדיין לא מוכן.
-      </p>
-      <div className="mt-4">
-        <ClientJourney step={2} compact />
-      </div>
-      <ol className="mt-4 space-y-1.5 text-sm leading-6 text-slate-700">
-        <li>הפקת טופס DS-160 רשמי</li>
-        <li>עדכון עם מספר אישור וקובצי PDF</li>
-      </ol>
-      <p className="mt-3 rounded-xl bg-brand-soft px-3 py-2 text-sm leading-6 text-brand-dark">
-        אין צורך בפעולה כרגע — נעדכן אותך אם חסר פרט.
-      </p>
-      {resubmit && (
-        <p className="mt-2 text-sm leading-6 text-slate-700">
-          היסטוריית ההגשות נשמרת. לסבב החדש יופק מספר אישור DS-160 חדש.
-        </p>
-      )}
-    </section>
-  )
-}

@@ -25,12 +25,6 @@ function isWorking(stage, liveIds) {
   return liveIds.includes(stage.id)
 }
 
-function modeLabel(mode) {
-  if (mode === 'auto') return 'אוטומטי'
-  if (mode === 'manual') return 'ידני'
-  return ''
-}
-
 function RerunIcon() {
   return (
     <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" aria-hidden="true">
@@ -120,11 +114,9 @@ function RetryButton({ busy, onClick, inline = false, label = 'הרץ שוב' })
   )
 }
 
-function stageTitle(stage, staff) {
-  const mode = staff ? modeLabel(stage.mode) : ''
+function stageTitle(stage) {
   const reason = stage.failureNote ? ` · ${stage.failureNote}` : ''
-  const base = `${stage.title}: ${STATE_LABEL[stage.state] || ''}${reason}`
-  return mode ? `${base} · ${mode}` : base
+  return `${stage.title}: ${STATE_LABEL[stage.state] || ''}${reason}`
 }
 
 function StageFailureReason({ stage, align = 'center' }) {
@@ -185,7 +177,7 @@ export default function FlowPipeline({
                   aria-current={stage.state === 'current' ? 'step' : undefined}
                   aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
                   aria-busy={isWorking(stage, liveIds) ? 'true' : undefined}
-                  title={stageTitle(stage, staff)}
+                  title={stageTitle(stage)}
                 >
                   {index > 0 && (
                     <span
@@ -248,7 +240,7 @@ export default function FlowPipeline({
               return (
                 <span key={stage.id} className="flex flex-col items-center">
                   <span
-                    title={stageTitle(stage, staff)}
+                    title={stageTitle(stage)}
                     aria-busy={working ? 'true' : undefined}
                     className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600"
                   >
@@ -282,7 +274,7 @@ export default function FlowPipeline({
               aria-current={stage.state === 'current' ? 'step' : undefined}
               aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
               aria-busy={isWorking(stage, liveIds) ? 'true' : undefined}
-              title={stageTitle(stage, staff)}
+              title={stageTitle(stage)}
             >
               <span className={`block h-1.5 rounded-full ${isWorking(stage, liveIds) ? 'stage-blink' : BAR[stage.state]}`} />
               <span className="sr-only">{stage.failureNote || `${stage.label} ${STATE_LABEL[stage.state]}`}</span>
@@ -309,7 +301,7 @@ export default function FlowPipeline({
             aria-current={stage.state === 'current' ? 'step' : undefined}
             aria-disabled={stage.state === 'disabled' ? 'true' : undefined}
             aria-busy={isWorking(stage, liveIds) ? 'true' : undefined}
-            title={stageTitle(stage, staff)}
+            title={stageTitle(stage)}
           >
             <div className="flex justify-center">
               <StepMark index={stage.step} state={stage.state} working={isWorking(stage, liveIds)} background={stage.background} />
@@ -327,9 +319,6 @@ export default function FlowPipeline({
                 : stage.id === 'signup'
                   ? <span dir="ltr">{stage.label}</span>
                   : stage.label}
-              {staff && modeLabel(stage.mode) ? (
-                <span className="ms-1 text-xs font-medium text-slate-500">{modeLabel(stage.mode)}</span>
-              ) : null}
             </p>
             <p className={`text-[11px] leading-tight ${
               stage.state === 'failed' ? 'text-red-600' : stage.state === 'existing' ? 'text-amber-800' : 'text-slate-500'

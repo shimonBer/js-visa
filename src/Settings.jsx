@@ -3,7 +3,7 @@
  * Shows integration status, field mapping, and activity log.
  */
 import { useEffect, useState } from 'react'
-import { authHeaders, can } from './lib/auth.js'
+import { authHeaders, can, isAdmin } from './lib/auth.js'
 import ErrorNotice from './ErrorNotice.jsx'
 import UsersSettings from './UsersSettings.jsx'
 
@@ -29,8 +29,10 @@ export default function Settings() {
   const [config, setConfig] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const allowed = isAdmin()
 
   useEffect(() => {
+    if (!allowed) return undefined
     let cancelled = false
     ;(async () => {
       setLoading(true)
@@ -46,12 +48,14 @@ export default function Settings() {
       }
     })()
     return () => { cancelled = true }
-  }, [])
+  }, [allowed])
 
   const mondayEnabled = config?.stages?.some?.((s) => s.id === 'monday' && s.enabled !== false) ?? false
   const translationEnabled = config?.stages?.some?.((s) => s.id === 'translation' && s.enabled !== false) ?? true
   const signupEnabled = config?.stages?.some?.((s) => s.id === 'signup' && s.enabled !== false) ?? false
   const ds160Enabled = config?.stages?.some?.((s) => s.id === 'ds-160' && s.enabled !== false) ?? true
+
+  if (!allowed) return null
 
   return (
     <div dir="rtl" className="min-h-full bg-paper font-sans text-right">

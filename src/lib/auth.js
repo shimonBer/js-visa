@@ -68,7 +68,8 @@ export function isAuthenticated() {
 }
 
 export function isAdmin() {
-  return getStaffSession()?.role === 'ADMIN'
+  const session = getStaffSession()
+  return session?.role === 'ADMIN' && session?.shared !== true
 }
 
 export function can(permission) {

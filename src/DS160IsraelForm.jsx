@@ -73,7 +73,7 @@ import CopyFromFormButton, { GuestModeContext, SectionCopyHeader } from './CopyF
 import DocumentVerificationPanel from './DocumentVerificationPanel.jsx'
 import ReturningClientCard from './ReturningClientCard.jsx'
 import SubmitActionBar from './SubmitActionBar.jsx'
-import ClientJourney, { PostSubmitCard } from './ClientJourney.jsx'
+import ClientJourney from './ClientJourney.jsx'
 import { MissingFieldsList } from './MissingFieldsPanel.jsx'
 import { compareOcrPasses, runTwoPassOcr } from './lib/ocrReview.js'
 import {
@@ -2128,7 +2128,6 @@ export default function DS160IsraelForm({
   )
   const [previousSubmissionsOpen, setPreviousSubmissionsOpen] = useState(false)
   const [newSubmissionBusy, setNewSubmissionBusy] = useState(false)
-  const [postSubmitKind, setPostSubmitKind] = useState('')
   const [baselineVersion, setBaselineVersion] = useState(0)
   const [formReadyTick, setFormReadyTick] = useState(0)
   const [i94State, setI94State] = useState({ status: 'idle', error: '', data: null })
@@ -4412,7 +4411,6 @@ export default function DS160IsraelForm({
       commit() {
         submissionBaselineRef.current = snapshot
         setBaselineVersion((version) => version + 1)
-        setPostSubmitKind(next[next.length - 1].kind)
         setReturnMode('choose')
       },
     }
@@ -5614,7 +5612,6 @@ export default function DS160IsraelForm({
       setPaymentDetail('')
       applyApplicantStatus('draft', stamp, '')
       setReturnMode('edit')
-      setPostSubmitKind('')
       setSubmittedPdfMonday({ status: '', itemId: '', message: '' })
       setGrokFillNote('')
       setGrokFillFailed(false)
@@ -5672,7 +5669,7 @@ export default function DS160IsraelForm({
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h1 className="max-w-[20rem] truncate text-xl font-bold text-ink">{displayTitle}</h1>
             {!guestMode && (
-              <PerformingAgentTag email={initialBlob?.performingAgentEmail} label={initialBlob?.performingAgentLabel || 'טרם שויך'} />
+              <PerformingAgentTag email={initialBlob?.performingAgentEmail} label={initialBlob?.performingAgentLabel} />
             )}
             {!guestMode && initialBlob?.createdSource && (
               <span className="text-[11px] text-slate-500">
@@ -5873,12 +5870,6 @@ export default function DS160IsraelForm({
             })}
           </div>
         </div>
-
-      {postSubmitKind && (
-        <div className="mx-auto mt-3 w-full max-w-4xl space-y-3 px-4 md:px-6">
-          <PostSubmitCard kind={postSubmitKind} />
-        </div>
-      )}
 
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_11rem] lg:items-start lg:gap-3 lg:px-3">
       <div className="mx-auto mt-4 w-full min-w-0 max-w-4xl rounded-2xl border border-line bg-white shadow-sm">
