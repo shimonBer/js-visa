@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import ErrorNotice from './ErrorNotice.jsx'
 import BrandMark from './BrandMark.jsx'
 import DS160IsraelForm from './DS160IsraelForm.jsx'
-import FormLanding from './FormLanding.jsx'
 import WorkQueue from './WorkQueue.jsx'
 import GroupsArea from './GroupsArea.jsx'
 import Archive from './Archive.jsx'
@@ -10,9 +9,6 @@ import Settings from './Settings.jsx'
 import LoginPage from './LoginPage.jsx'
 import MiniFormGuest from './MiniFormGuest.jsx'
 import SessionExpiryGuard from './SessionExpiryGuard.jsx'
-import { activeStageCountPhrase, numberedStageIndex, visibleFlowStageDefs } from './lib/flowStages.js'
-import { useFlowConfig } from './lib/useFlowConfig.js'
-import MondayLogo from './MondayLogo.jsx'
 import { generateFormUUID } from './lib/formId.js'
 import { listFormBlobsFromApi, fetchFormBlobPayload } from './lib/formBlob.js'
 import { isAuthenticated, clearToken } from './lib/auth.js'
@@ -47,7 +43,6 @@ function parseFillRoute(path) {
 }
 
 export default function App() {
-  const { stages: flowStages } = useFlowConfig()
   const [screen, setScreen] = useState('loading')
   const [guestToken, setGuestToken] = useState('')
   const [formMountKey, setFormMountKey] = useState(0)
@@ -352,8 +347,6 @@ export default function App() {
   /** Renders the work area on the requests tab (form open → full-width, else → WorkQueue) */
   const renderRequestsContent = () => (
     <div className="relative flex min-h-0 flex-1">
-      {/* FormLanding sidebar removed — WorkQueue is the list view */}
-
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
         {openingPathname && !formOpen ? (
           <div className="flex min-h-[40vh] items-center justify-center text-sm text-slate-500">
