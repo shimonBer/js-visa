@@ -12,6 +12,7 @@ import { groupAutofillTargets, translateFormOnly } from './lib/groupAutofill.js'
 import ErrorNotice from './ErrorNotice.jsx'
 import { MondayText } from './MondayLogo.jsx'
 import PerformingAgentTag, { groupAgentLabel } from './PerformingAgentTag.jsx'
+import { hebrewAgo } from './lib/relativeTime.js'
 
 function relativeTime(iso) {
   if (!iso) return ''
@@ -21,10 +22,11 @@ function relativeTime(iso) {
   if (Number.isNaN(date.getTime())) return ''
   const diff = Date.now() - date.getTime()
   const mins = Math.floor(diff / 60000)
-  if (mins < 60) return `${mins} דקות לפני`
+  if (mins < 1) return 'עכשיו'
+  if (mins < 60) return hebrewAgo(mins, 'minute')
   const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours} שעות לפני`
-  return `לפני ${Math.floor(hours / 24)} ימים`
+  if (hours < 24) return hebrewAgo(hours, 'hour')
+  return hebrewAgo(Math.floor(hours / 24), 'day')
 }
 
 function memberStatus(form) {

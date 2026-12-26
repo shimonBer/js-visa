@@ -16,6 +16,7 @@ import { currentUserId } from './lib/auth.js'
 import { authHeaders } from './lib/auth.js'
 import { useFlowConfig } from './lib/useFlowConfig.js'
 import { workStageIssue, workStageOf, workStageTabs, workStageTag } from './lib/workQueueStages.js'
+import { hebrewAgo } from './lib/relativeTime.js'
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -28,11 +29,11 @@ function relativeTime(iso) {
   const diff = Date.now() - date.getTime()
   const mins = Math.floor(diff / 60000)
   if (mins < 1) return 'עכשיו'
-  if (mins < 60) return `${mins} דקות לפני`
+  if (mins < 60) return hebrewAgo(mins, 'minute')
   const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours} שעות לפני`
+  if (hours < 24) return hebrewAgo(hours, 'hour')
   const days = Math.floor(hours / 24)
-  if (days < 7) return `לפני ${days} ימים`
+  if (days < 7) return hebrewAgo(days, 'day')
   return new Intl.DateTimeFormat('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Jerusalem' }).format(date)
 }
 
