@@ -1,5 +1,6 @@
 import { firstFile } from './uploadFormDocuments.js'
 import { serializeFormValuesForJson } from './serializeFormPayload.js'
+import { authHeaders } from './auth.js'
 
 /**
  * Read a File as base64 (no data: prefix).
@@ -60,7 +61,7 @@ export async function translateFormToEnglish(values, opts = {}) {
 
   const res = await fetch('/api/translate-form', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify({
       data: safeData,
       fileMeta,

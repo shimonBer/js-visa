@@ -1,3 +1,5 @@
+import { authHeaders } from './auth.js'
+
 /**
  * I-94 travel history lookup.
  *
@@ -77,7 +79,7 @@ async function fetchViaPolling(input, opts = {}) {
   onStatus('יוצר סשן…')
   const createRes = await fetch('/api/i94-lookup', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify({ action: 'create', ...input }),
   })
   const createJson = await parseResponse(createRes, 'create')
@@ -94,7 +96,7 @@ async function fetchViaPolling(input, opts = {}) {
 
     const pollRes = await fetch('/api/i94-lookup', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({ action: 'poll', sessionId, ...input }),
     })
     const pollJson = await parseResponse(pollRes, `poll #${pollCount}`)

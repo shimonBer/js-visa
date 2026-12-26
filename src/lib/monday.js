@@ -2,6 +2,7 @@
  * Browser client for POST /api/monday (Vercel serverless).
  * Secrets stay on the server; this module only sends applicant name + PDF base64.
  */
+import { authHeaders } from './auth.js'
 
 /**
  * Full URL or path to the Monday integration handler (POST).
@@ -38,7 +39,7 @@ export async function searchMondayItem({ phone, email } = {}, opts = {}) {
   const emailStr = String(email || '').trim()
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify({
       ...(phoneStr ? { phone: phoneStr } : {}),
       ...(emailStr ? { email: emailStr } : {}),
@@ -94,7 +95,7 @@ export async function sendPdfToMonday(payload, opts = {}) {
 
   const res = await fetch(postUrl, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify({
       applicantName: payload.applicantName,
       pdfBase64: payload.pdfBase64,

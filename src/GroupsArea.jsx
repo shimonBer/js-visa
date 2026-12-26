@@ -11,6 +11,7 @@ import { resolveShownFillStatus } from '../lib/applicantFillStatus.js'
 import { groupAutofillTargets, translateFormOnly } from './lib/groupAutofill.js'
 import ErrorNotice from './ErrorNotice.jsx'
 import { MondayText } from './MondayLogo.jsx'
+import PerformingAgentTag, { groupAgentLabel } from './PerformingAgentTag.jsx'
 
 function relativeTime(iso) {
   if (!iso) return ''
@@ -174,7 +175,10 @@ function GroupDetail({ groupKey, forms, onOpenForm, onBack, onSaveBeforeLeave })
                     {isOpening && <span className="mr-2 text-xs text-slate-400">טוען…</span>}
                   </td>
                   <td className="py-3 px-3 text-right">
-                    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`}>{text}</span>
+                    <div className="flex flex-col items-start gap-1">
+                      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`}>{text}</span>
+                      <PerformingAgentTag email={member.performingAgentEmail} label={member.performingAgentLabel} compact />
+                    </div>
                   </td>
                   <td className="py-3 px-3 text-right hidden md:table-cell">
                     <span className="text-sm text-ink-secondary">{issue}</span>
@@ -326,6 +330,7 @@ export default function GroupsArea({ onOpenForm, onSaveBeforeLeave, initialGroup
                   <tr key={row.key} className="border-t border-line hover:bg-slate-50 transition-colors cursor-pointer" onClick={() => setSelectedGroupKey(row.parentId)}>
                     <td className="py-3 px-6 text-right">
                       <span className="font-semibold text-ink">{name}</span>
+                      <div className="mt-1"><PerformingAgentTag {...groupAgentLabel(people)} compact /></div>
                     </td>
                     <td className="py-3 px-3 text-right">
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-ink-secondary">{people.length}</span>

@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import ErrorNotice from './ErrorNotice.jsx'
+import PerformingAgentTag from './PerformingAgentTag.jsx'
 import { useForm, useFieldArray, useWatch } from 'react-hook-form'
 import { saveFormDraftToBrowser, loadFormDraftFromBrowser } from './lib/formStorage.js'
 import { serializeFormValuesForJson } from './lib/serializeFormPayload.js'
@@ -5670,6 +5671,15 @@ export default function DS160IsraelForm({
         <div dir="rtl" className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-6">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h1 className="max-w-[20rem] truncate text-xl font-bold text-ink">{displayTitle}</h1>
+            {!guestMode && (
+              <PerformingAgentTag email={initialBlob?.performingAgentEmail} label={initialBlob?.performingAgentLabel || 'טרם שויך'} />
+            )}
+            {!guestMode && initialBlob?.createdSource && (
+              <span className="text-[11px] text-slate-500">
+                מקור: {initialBlob.createdSource === 'monday' ? 'Monday' : 'פורטל'}
+                {initialBlob.performingAgentSource ? ` · שיוך: ${initialBlob.performingAgentSource}` : ''}
+              </span>
+            )}
             {!guestMode && linkedToParent && (
               <span className="max-w-[14rem] truncate rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-900">
                 מקושר אל {parentLinkName || 'טופס אחר'}

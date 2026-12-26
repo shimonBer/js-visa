@@ -5,7 +5,7 @@
  */
 
 import { DeleteObjectCommand, S3Client } from '@aws-sdk/client-s3'
-import { verifyRequest } from '../lib/verifyToken.js'
+import { authorizeStaff } from '../lib/staffAuthorize.js'
 import { deleteFormObject, formStoreMode, formStoreReady, getFormObject } from '../lib/formObjectStore.js'
 import { ds160SubmittedPdfKeys } from '../lib/ds160SubmittedPdfs.js'
 import { translationPdfKey } from '../lib/translationPdf.js'
@@ -96,7 +96,7 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' })
   }
 
-  const authResult = verifyRequest(req)
+  const authResult = await authorizeStaff(req, 'documentsDelete')
   if (!authResult.ok) {
     return res.status(authResult.status).json({ error: authResult.error })
   }

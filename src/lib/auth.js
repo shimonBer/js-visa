@@ -1,11 +1,11 @@
 /**
- * Client-side auth helpers.
- * Token is stored in sessionStorage so it clears when the browser tab closes.
- * Format: <base64-payload>.<hmac-signature>
- * Payload: { u: userId, a: isAdmin, e: expiryEpochMs }
+ * Client-side staff session helpers.
+ * The HttpOnly cookie is the server session. The token copy in sessionStorage
+ * lets the existing Authorization header keep working for portal API calls.
  */
 
 const TOKEN_KEY = 'ds160_auth_token'
+const SESSION_KEY = 'jvisa_staff_session'
 
 export function setToken(token) {
   try {
@@ -26,12 +26,29 @@ export function getToken() {
 export function clearToken() {
   try {
     sessionStorage.removeItem(TOKEN_KEY)
+    sessionStorage.removeItem(SESSION_KEY)
   } catch {
     // ignore
   }
 }
 
-/** Decode the payload portion of the token without verifying the signature. */
+export function setStaffSession(session) {
+  try {
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(session || {}))
+  } catch {
+    // ignore
+  }
+}
+
+export function getStaffSession() {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
 function decodePayload(token) {
   if (!token) return null
   try {
@@ -42,7 +59,6 @@ function decodePayload(token) {
   }
 }
 
-/** Returns true if a valid, non-expired token exists in sessionStorage. */
 export function isAuthenticated() {
   const token = getToken()
   if (!token) return false
@@ -51,14 +67,27 @@ export function isAuthenticated() {
   return Date.now() < payload.e
 }
 
-/** Returns true if the token carries an isAdmin=true claim. */
 export function isAdmin() {
-  const payload = decodePayload(getToken())
-  return !!payload?.a
+  return getStaffSession()?.role === 'ADMIN'
 }
 
-/** Returns the Authorization header object for admin API calls. */
+export function can(permission) {
+  return getStaffSession()?.permissions?.[permission] === true
+}
+
+export function currentUserId() {
+  return getStaffSession()?.user?.id || decodePayload(getToken())?.u || ''
+}
+
 export function authHeaders() {
   const token = getToken()
   return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+export async function refreshStaffSession() {
+  const res = await fetch('/api/staff?action=me', { headers: authHeaders(), credentials: 'include' })
+  if (!res.ok) return null
+  const json = await res.json()
+  setStaffSession(json)
+  return json
 }

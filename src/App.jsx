@@ -7,11 +7,12 @@ import GroupsArea from './GroupsArea.jsx'
 import Archive from './Archive.jsx'
 import Settings from './Settings.jsx'
 import LoginPage from './LoginPage.jsx'
+import ActivatePage from './ActivatePage.jsx'
 import MiniFormGuest from './MiniFormGuest.jsx'
 import SessionExpiryGuard from './SessionExpiryGuard.jsx'
 import { generateFormUUID } from './lib/formId.js'
 import { listFormBlobsFromApi, fetchFormBlobPayload } from './lib/formBlob.js'
-import { isAuthenticated, clearToken } from './lib/auth.js'
+import { isAuthenticated, clearToken, refreshStaffSession, authHeaders } from './lib/auth.js'
 
 /** @typedef {'requests'|'groups'|'archive'|'settings'} PortalTab */
 
@@ -124,6 +125,11 @@ export default function App() {
       return
     }
 
+    if (path === '/activate' || path === '/reset') {
+      setScreen(path === '/reset' ? 'reset' : 'activate')
+      return
+    }
+
     const fillToken = parseFillRoute(path)
     if (fillToken) {
       setGuestToken(fillToken)
@@ -165,17 +171,24 @@ export default function App() {
     }
 
     setScreen('portal')
+    void refreshStaffSession()
   }, [applyLoadedForm])
 
   const handleLogin = useCallback(() => {
     setScreen('portal')
     window.history.replaceState({}, '', '/')
+    void refreshStaffSession()
   }, [])
 
   const handleLogout = useCallback(async () => {
     if (formOpen) {
       const ok = await confirmLeave()
       if (!ok) return
+    }
+    try {
+      await fetch('/api/staff?action=logout', { method: 'POST', headers: authHeaders(), credentials: 'include' })
+    } catch {
+      // Keep local logout even if the session revoke call fails.
     }
     clearToken()
     window.history.replaceState({}, '', '/login')
@@ -290,6 +303,11 @@ export default function App() {
         return
       }
 
+      if (path === '/activate' || path === '/reset') {
+        setScreen(path === '/reset' ? 'reset' : 'activate')
+        return
+      }
+
       if (!isAuthenticated()) {
         window.history.replaceState({}, '', '/login')
         setScreen('login')
@@ -348,6 +366,10 @@ export default function App() {
 
   if (screen === 'login') {
     return <LoginPage onLogin={handleLogin} />
+  }
+
+  if (screen === 'activate' || screen === 'reset') {
+    return <ActivatePage purpose={screen === 'reset' ? 'reset' : 'activate'} />
   }
 
   if (screen === 'fill') {

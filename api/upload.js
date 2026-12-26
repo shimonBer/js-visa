@@ -163,7 +163,13 @@ export default async function handler(req, res) {
   const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY?.trim()
   const sessionToken = process.env.AWS_SESSION_TOKEN?.trim()
 
+  const { authorizeStaffIfPresent } = await import('../lib/staffAuthorize.js')
   if (req.method === 'GET' || req.method === 'HEAD') {
+    const downloadAuth = await authorizeStaffIfPresent(req, 'documentsDownload')
+    if (!downloadAuth.ok) {
+      res.status(downloadAuth.status).json({ error: downloadAuth.error })
+      return
+    }
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
     const rawKeyParam = url.searchParams.get('key')
     const wantsDownload = rawKeyParam != null && String(rawKeyParam).trim() !== ''
@@ -288,6 +294,12 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'GET, HEAD, POST, OPTIONS')
     res.status(405).json({ error: 'Method not allowed' })
+    return
+  }
+
+  const uploadAuth = await authorizeStaffIfPresent(req, 'documentsUpload')
+  if (!uploadAuth.ok) {
+    res.status(uploadAuth.status).json({ error: uploadAuth.error })
     return
   }
 

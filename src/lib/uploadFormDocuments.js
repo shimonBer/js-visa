@@ -1,3 +1,5 @@
+import { authHeaders } from './auth.js'
+
 /** Target bucket for DS-160 document uploads (must match server `S3_BUCKET` default) */
 export const S3_DOCUMENTS_BUCKET = 'jvisa-us'
 
@@ -56,6 +58,7 @@ export async function uploadFormDocumentsToS3(formId, items, opts = {}) {
         'Content-Type': contentType,
         'X-Form-Id': formId,
         'X-File-Name': fileName,
+        ...authHeaders(),
       },
       body: file,
     })

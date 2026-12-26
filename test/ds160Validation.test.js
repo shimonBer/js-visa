@@ -4,6 +4,8 @@ import test from 'node:test'
 
 import { buildGrokFillPackage } from '../lib/grokBotFill.js'
 import { handleGrokFill } from '../lib/grokBotRoutes.js'
+import { setPermissionsReaderForTests, resetPermissionsCacheForTests } from '../lib/permissions.js'
+import { memoryStaffStore, setStaffStoreForTests } from '../lib/staffStore.js'
 import {
   appendConfirmedLogicalWarnings,
   CONFIRMED_WARNINGS_HEADING,
@@ -239,6 +241,28 @@ test('confirmed warnings stay in the review that the filler receives', () => {
 
 test('handleGrokFill refuses a review with missing CEAC fields before dispatch', async () => {
   process.env.JWT_SECRET = 'test-jwt-secret'
+  setStaffStoreForTests(memoryStaffStore())
+  setPermissionsReaderForTests(async () => ({
+    schemaVersion: 1,
+    revision: 1,
+    ADMIN: {
+      casesRead: true, casesCreate: true, casesEdit: true, groupsManage: true, groupUpdate: true, casesCopy: true,
+      documentsRead: true, documentsUpload: true, documentsDownload: true, linksManage: true, i94Check: true,
+      translate: true, translateGroup: true, editTranslation: true, approveTranslation: true, fillDS160: true,
+      submitDS160: true, embassyRegister: true, mondaySync: true, archive: true, restore: true, renew: true,
+      caseHistory: true, usersManage: true, documentsDelete: true, settingsManage: true, integrationsManage: true,
+      bulkExport: true, securityLogRead: true, endMigration: true,
+    },
+    AGENT: {
+      casesRead: true, casesCreate: true, casesEdit: true, groupsManage: true, groupUpdate: true, casesCopy: true,
+      documentsRead: true, documentsUpload: true, documentsDownload: true, linksManage: true, i94Check: true,
+      translate: true, translateGroup: true, editTranslation: true, approveTranslation: true, fillDS160: true,
+      submitDS160: true, embassyRegister: true, mondaySync: true, archive: true, restore: true, renew: true,
+      caseHistory: true, usersManage: false, documentsDelete: false, settingsManage: false, integrationsManage: false,
+      bulkExport: false, securityLogRead: false, endMigration: false,
+    },
+  }))
+  resetPermissionsCacheForTests()
   process.env.GROK_BOT_WEBHOOK_KEY = SECRET
   process.env.JVISA_WEBHOOK_URL = 'https://bot.example/hook'
   process.env.JVISA_WEBHOOK_SECRET = 'webhook-secret'

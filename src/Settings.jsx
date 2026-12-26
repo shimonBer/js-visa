@@ -3,8 +3,9 @@
  * Shows integration status, field mapping, and activity log.
  */
 import { useEffect, useState } from 'react'
-import { authHeaders } from './lib/auth.js'
+import { authHeaders, can } from './lib/auth.js'
 import ErrorNotice from './ErrorNotice.jsx'
+import UsersSettings from './UsersSettings.jsx'
 
 function StatusDot({ ok, label }) {
   return (
@@ -71,6 +72,8 @@ export default function Settings() {
 
         {!loading && (
           <>
+            {can('usersManage') && <UsersSettings />}
+
             <Section title="שלבי הטיפול">
               <div className="space-y-2">
                 <StatusDot ok={translationEnabled} label={`תרגום — ${translationEnabled ? 'פעיל' : 'כבוי'}`} />

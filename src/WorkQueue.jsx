@@ -11,6 +11,8 @@ import { groupAutofillTargets, translateFormOnly } from './lib/groupAutofill.js'
 import { buildFormRows, groupKeyFor } from './lib/leadGroups.js'
 import { compareFormsByLastModifiedDesc, formLastModifiedMs } from '../lib/formTimestamps.js'
 import MondayLogo from './MondayLogo.jsx'
+import PerformingAgentTag, { groupAgentLabel } from './PerformingAgentTag.jsx'
+import { currentUserId } from './lib/auth.js'
 import { authHeaders } from './lib/auth.js'
 import { useFlowConfig } from './lib/useFlowConfig.js'
 import { workStageIssue, workStageOf, workStageTabs, workStageTag } from './lib/workQueueStages.js'
@@ -85,6 +87,7 @@ export default function WorkQueue({
   const [notice, setNotice] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [activeTab, setActiveTab] = useState('all')
+  const [agentFilter, setAgentFilter] = useState('all')
   const [expandedGroups, setExpandedGroups] = useState(new Set())
   const [currentPage, setCurrentPage] = useState(1)
   const [openingPathname, setOpeningPathname] = useState('')
@@ -183,18 +186,26 @@ export default function WorkQueue({
     })
   }, [searchQuery, activeForms, fuse])
 
+  const agentFilteredForms = useMemo(() => {
+    const me = currentUserId()
+    if (agentFilter === 'all') return searchedForms
+    if (agentFilter === 'mine') return searchedForms.filter((form) => form.performingAgentUserId === me)
+    if (agentFilter === 'none') return searchedForms.filter((form) => !form.performingAgentUserId)
+    return searchedForms.filter((form) => form.performingAgentUserId === agentFilter)
+  }, [agentFilter, searchedForms])
+
   const tabFilteredForms = useMemo(() => {
-    if (activeTab === 'all') return searchedForms
-    return searchedForms.filter((f) => {
+    if (activeTab === 'all') return agentFilteredForms
+    return agentFilteredForms.filter((f) => {
       if (f.familyShell) {
         // Show shell if any child matches the tab
         const childKey = String(f.formId || '').trim()
-        const children = searchedForms.filter((c) => String(c.parentId || '').trim() === childKey)
+        const children = agentFilteredForms.filter((c) => String(c.parentId || '').trim() === childKey)
         return children.some((c) => stageOf(c).stage === activeTab)
       }
       return stageOf(f).stage === activeTab
     })
-  }, [activeTab, searchedForms, stageOf])
+  }, [activeTab, agentFilteredForms, stageOf])
 
   const rows = useMemo(() => {
     const built = buildFormRows(tabFilteredForms)
@@ -375,7 +386,10 @@ export default function WorkQueue({
 
         {/* Status */}
         <td className="py-3 px-3 text-right">
-          <StatusTag status={status} />
+          <div className="flex flex-col items-start gap-1">
+            <StatusTag status={status} />
+            <PerformingAgentTag email={form.performingAgentEmail} label={form.performingAgentLabel} compact />
+          </div>
         </td>
 
         {/* Issue */}
@@ -459,6 +473,7 @@ export default function WorkQueue({
               <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-xs text-ink-secondary">
                 {people.length} נוסעים
               </span>
+              <PerformingAgentTag {...groupAgentLabel(people)} compact />
               {/* Row click opens group — no extra button needed */}
             </div>
           </td>
@@ -527,6 +542,33 @@ export default function WorkQueue({
           >
             + בקשה חדשה
           </button>
+        </div>
+
+        <div className="mb-3 flex flex-wrap gap-2">
+          {[
+            { id: 'all', label: 'כל הבקשות' },
+            { id: 'mine', label: 'בטיפולי' },
+            { id: 'none', label: 'ללא סוכן משויך' },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setAgentFilter(item.id)}
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${agentFilter === item.id ? 'bg-brand text-white' : 'bg-slate-100 text-ink-secondary'}`}
+            >
+              {item.label}
+            </button>
+          ))}
+          <select
+            value={['all', 'mine', 'none'].includes(agentFilter) ? '' : agentFilter}
+            onChange={(e) => setAgentFilter(e.target.value || 'all')}
+            className="rounded-full border border-line bg-white px-3 py-1 text-xs"
+          >
+            <option value="">בחירה לפי עובד</option>
+            {[...new Map(forms.filter((form) => form.performingAgentUserId).map((form) => [form.performingAgentUserId, form.performingAgentEmail || form.performingAgentName])).entries()].map(([id, label]) => (
+              <option key={id} value={id}>{label}</option>
+            ))}
+          </select>
         </div>
 
         {/* Search */}

@@ -1,27 +1,30 @@
 import { useState } from 'react'
 import ErrorNotice from './ErrorNotice.jsx'
 import BrandMark from './BrandMark.jsx'
-import { setToken } from './lib/auth.js'
+import { setStaffSession, setToken } from './lib/auth.js'
 import { numberedStageIndex, visibleFlowStageDefs } from './lib/flowStages.js'
 import { useFlowConfig } from './lib/useFlowConfig.js'
 import MondayLogo from './MondayLogo.jsx'
 
 export default function LoginPage({ onLogin }) {
   const { stages: flowStages } = useFlowConfig()
-  const [userId, setUserId] = useState('')
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [linkMode, setLinkMode] = useState(false)
+  const [linkMessage, setLinkMessage] = useState('')
 
   async function handleSubmit(e) {
     e.preventDefault()
     setError('')
     setLoading(true)
     try {
-      const res = await fetch('/api/guest-form?action=login', {
+      const res = await fetch('/api/staff?action=login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: userId.trim(), password }),
+        credentials: 'include',
+        body: JSON.stringify({ email: email.trim(), userId: email.trim(), password }),
       })
       const json = await res.json()
       if (!res.ok) {
@@ -29,9 +32,29 @@ export default function LoginPage({ onLogin }) {
         return
       }
       setToken(json.token)
+      setStaffSession(json)
       onLogin()
-    } catch (e) {
-      setError(e?.message || 'שגיאת רשת')
+    } catch (err) {
+      setError(err?.message || 'שגיאת רשת')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function handleRequestLink(e) {
+    e.preventDefault()
+    setError('')
+    setLoading(true)
+    try {
+      const res = await fetch('/api/staff?action=request-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim() }),
+      })
+      const json = await res.json().catch(() => ({}))
+      setLinkMessage(json.message || 'אם הכתובת רשומה והחשבון זמין, נשלח אליך קישור להמשך')
+    } catch (err) {
+      setError(err?.message || 'שגיאת רשת')
     } finally {
       setLoading(false)
     }
@@ -65,51 +88,67 @@ export default function LoginPage({ onLogin }) {
       </section>
 
       <section className="flex items-center justify-center px-4 py-10">
-        <form onSubmit={handleSubmit} className="w-full max-w-sm space-y-5">
+        <form onSubmit={linkMode ? handleRequestLink : handleSubmit} className="w-full max-w-sm space-y-5">
           <div>
-            <h2 className="text-xl font-semibold text-ink">כניסה למערכת</h2>
-            <p className="mt-1 text-sm text-slate-500">לצוות הסוכנות</p>
+            <h2 className="text-xl font-semibold text-ink">כניסה לצוות</h2>
+            <p className="mt-1 text-sm text-slate-500">אימייל וסיסמה, או שם המשתמש המשותף בתקופת המעבר</p>
           </div>
 
           <div>
-            <label htmlFor="userId" className="mb-1 block text-sm font-medium text-slate-700">
-              שם משתמש
+            <label htmlFor="email" className="mb-1 block text-sm font-medium text-slate-700">
+              כתובת אימייל
             </label>
             <input
-              id="userId"
+              id="email"
               type="text"
               autoComplete="username"
               required
-              value={userId}
-              onChange={(e) => setUserId(e.target.value)}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
               disabled={loading}
               className="min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-base text-right focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-50"
-              placeholder="user_id"
+              placeholder="agent@example.com"
             />
           </div>
 
-          <div>
-            <label htmlFor="password" className="mb-1 block text-sm font-medium text-slate-700">
-              סיסמה
-            </label>
-            <input
-              id="password"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={loading}
-              className="min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-base text-right focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-50"
-            />
-          </div>
+          {!linkMode && (
+            <div>
+              <label htmlFor="password" className="mb-1 block text-sm font-medium text-slate-700">
+                סיסמה
+              </label>
+              <input
+                id="password"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={loading}
+                className="min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-base text-right focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-50"
+              />
+            </div>
+          )}
+
+          {linkMessage && <p className="text-sm text-ink">{linkMessage}</p>}
 
           <button
             type="submit"
             disabled={loading}
             className="min-h-11 w-full rounded-xl bg-brand px-4 py-3 text-base font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
           >
-            {loading ? 'מתחבר…' : 'כניסה'}
+            {loading ? 'שולח…' : linkMode ? 'שליחת קישור' : 'כניסה'}
+          </button>
+
+          <button
+            type="button"
+            className="w-full text-sm font-semibold text-brand"
+            onClick={() => {
+              setLinkMode((value) => !value)
+              setLinkMessage('')
+              setError('')
+            }}
+          >
+            {linkMode ? 'חזרה לכניסה' : 'כניסה ראשונה או שכחתי סיסמה'}
           </button>
         </form>
       </section>

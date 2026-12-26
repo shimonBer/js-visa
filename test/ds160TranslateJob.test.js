@@ -29,7 +29,7 @@ import {
 const PRESIGN = 'https://files.example/passport.jpg?X-Amz-Signature=sig'
 const SECRET = 'webhook-secret-value'
 const NOTE = "Applicant's maiden name LEVI entered as other surname."
-const WEBHOOK_KEYS = ['applicantName', 'callbackUrl', 'formId', 'jobId', 'jobToken', 'jobUrl', 'task']
+const WEBHOOK_KEYS = ['agent_email', 'applicantName', 'callbackUrl', 'formId', 'jobId', 'jobToken', 'jobUrl', 'task']
 
 function pdfStreams(bytes) {
   const raw = Buffer.from(bytes).toString('latin1')

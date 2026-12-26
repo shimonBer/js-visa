@@ -525,6 +525,10 @@ export default async function handler(req, res) {
     return jsonResponse(res, 405, { success: false, error: 'Method not allowed' })
   }
 
+  const { authorizeStaff } = await import('../lib/staffAuthorize.js')
+  const auth = await authorizeStaff(req, 'mondaySync')
+  if (!auth.ok) return jsonResponse(res, auth.status, { success: false, error: auth.error })
+
   let mondayEnv
   try {
     mondayEnv = requireMondayEnv()

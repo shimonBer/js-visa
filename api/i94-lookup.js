@@ -220,6 +220,10 @@ export default async function handler(req, res) {
     return jsonResponse(res, 405, { error: 'Method not allowed' })
   }
 
+  const { authorizeStaffIfPresent } = await import('../lib/staffAuthorize.js')
+  const auth = await authorizeStaffIfPresent(req, 'i94Check')
+  if (!auth.ok) return jsonResponse(res, auth.status, { error: auth.error })
+
   if (process.env.VITE_I94_ENABLED === 'false') {
     return jsonResponse(res, 503, { error: 'I-94 lookup is disabled', code: 'I94_DISABLED' })
   }

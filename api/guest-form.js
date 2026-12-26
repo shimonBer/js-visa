@@ -17,25 +17,16 @@
  *   → Merges only the allowed missing fields into the blob, saves it back
  */
 import crypto from 'crypto'
-import { verifyRequest } from '../lib/verifyToken.js'
+import { authorizeStaff } from '../lib/staffAuthorize.js'
+import { handleStaffApi } from '../lib/staffActions.js'
 import { deleteFormObject, formStoreReady, getFormObject, listFormObjects, putFormObject } from '../lib/formObjectStore.js'
 import { pathnameForSave } from '../lib/formPathname.js'
-import { findStaffUser, verifyPassword } from '../lib/staffAuth.js'
 import { calculateCompleteness } from '../src/lib/formCompleteness.js'
 import { resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
 import { nextStoredName } from '../lib/applicantListName.js'
 import { fillStatusOnSave, i94StatusFields, paymentStatusFields, resolveShownFillStatus, signupStatusFields } from '../lib/applicantFillStatus.js'
 import { mondayIndexFields } from '../lib/mondayFormLink.js'
 import { mergeGuestPayload } from '../lib/guestFormSave.js'
-
-function buildToken(userId, isAdmin) {
-  const secret = process.env.JWT_SECRET
-  if (!secret) throw new Error('JWT_SECRET not configured')
-  const exp = Date.now() + 8 * 60 * 60 * 1000
-  const payload = Buffer.from(JSON.stringify({ u: userId, a: isAdmin, e: exp })).toString('base64')
-  const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64')
-  return `${payload}.${sig}`
-}
 
 const PREFIX = 'forms/'
 const STATUS_PATH = 'forms-meta/status.json'
@@ -113,37 +104,16 @@ export default async function handler(req, res) {
   const guestToken = url.searchParams.get('token')
 
   try {
-    // ── POST ?action=login ────────────────────────────────────────────────
-    if (req.method === 'POST' && action === 'login') {
-      const token = process.env.BLOB_READ_WRITE_TOKEN
-      if (!token) return res.status(503).json({ error: 'Blob not configured' })
-      const body = await readBodyJson(req)
-      const { userId, password } = body
-      if (!userId || !password) {
-        return res.status(400).json({ error: 'Missing userId or password' })
-      }
-      const user = await findStaffUser(token, userId)
-      if (!user || !verifyPassword(String(password), user.password_hash)) {
-        return res.status(401).json({ error: 'שם משתמש או סיסמה שגויים' })
-      }
-      const sessionToken = buildToken(user.user_id, user.is_admin)
-      return res.status(200).json({ token: sessionToken, isAdmin: user.is_admin })
-    }
-
-    // ── POST ?action=refresh ──────────────────────────────────────────────
-    // Extends session: validates current Bearer token → issues fresh 8h token.
-    if (req.method === 'POST' && action === 'refresh') {
-      const auth = verifyRequest(req)
-      if (!auth.ok) return res.status(auth.status).json({ error: auth.error })
-      const newToken = buildToken(auth.userId, auth.isAdmin)
-      return res.status(200).json({ token: newToken })
+    // Personal login, shared migration login, and session refresh.
+    if ((req.method === 'POST' && (action === 'login' || action === 'refresh' || action === 'logout'))) {
+      return handleStaffApi(req, res)
     }
 
     if (!formStoreReady()) return res.status(503).json({ error: 'Form store is not configured' })
 
     // ── POST ?action=generate ─────────────────────────────────────────────
     if (req.method === 'POST' && action === 'generate') {
-      const auth = verifyRequest(req)
+      const auth = await authorizeStaff(req, 'linksManage')
       if (!auth.ok) return res.status(auth.status).json({ error: auth.error })
 
       const body = await readBodyJson(req)

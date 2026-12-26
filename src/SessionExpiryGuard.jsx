@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import ErrorNotice from './ErrorNotice.jsx'
-import { getToken, setToken } from './lib/auth.js'
+import { getToken, setToken, getStaffSession, setStaffSession } from './lib/auth.js'
 import { authHeaders } from './lib/auth.js'
 
 const WARN_BEFORE_MS = 10 * 60 * 1000  // warn 10 min before expiry
@@ -51,9 +51,10 @@ export default function SessionExpiryGuard({ onExpiredLogout }) {
     setExtending(true)
     setExtendError('')
     try {
-      const res = await fetch('/api/guest-form?action=refresh', {
+      const res = await fetch('/api/staff?action=refresh', {
         method: 'POST',
         headers: { ...authHeaders() },
+        credentials: 'include',
       })
       const json = await res.json()
       if (!res.ok) { setExtendError(json.error || 'שגיאה'); return }
@@ -69,10 +70,8 @@ export default function SessionExpiryGuard({ onExpiredLogout }) {
   }
 
   function getUserId() {
-    try {
-      const payload = JSON.parse(atob(getToken().split('.')[0]))
-      return payload.u || ''
-    } catch { return '' }
+    const session = getStaffSession()
+    return session?.user?.email || session?.user?.login || ''
   }
 
   async function handleReLogin(e) {
@@ -80,14 +79,16 @@ export default function SessionExpiryGuard({ onExpiredLogout }) {
     setLoginError('')
     setLoginLoading(true)
     try {
-      const res = await fetch('/api/guest-form?action=login', {
+      const res = await fetch('/api/staff?action=login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: getUserId(), password }),
+        credentials: 'include',
+        body: JSON.stringify({ email: getUserId(), userId: getUserId(), password }),
       })
       const json = await res.json()
       if (!res.ok) { setLoginError(json.error || 'שגיאת אימות'); return }
       setToken(json.token)
+      setStaffSession(json)
       setPassword('')
       setPhase('ok')
       setSuccessMsg('הסשן חודש ✓')

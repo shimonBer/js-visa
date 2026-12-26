@@ -1518,6 +1518,10 @@ export default async function handler(req, res) {
     return jsonResponse(res, 405, { error: 'Method not allowed' })
   }
 
+  const { authorizeStaff } = await import('../lib/staffAuthorize.js')
+  const auth = await authorizeStaff(req, 'translate')
+  if (!auth.ok) return jsonResponse(res, auth.status, { error: auth.error })
+
   const stageGate = await gateStageDispatch('translation')
   if (!stageGate.ok) return jsonResponse(res, stageGate.status, stageGate.body)
 

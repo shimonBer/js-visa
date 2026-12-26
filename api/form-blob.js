@@ -1,4 +1,5 @@
-import { verifyRequest } from '../lib/verifyToken.js'
+import { authorizeStaff } from '../lib/staffAuthorize.js'
+import { applyCreatorAssignment, assignmentFields, decorateFormsWithAgents } from '../lib/performingAgent.js'
 import { deleteFormObject, formStoreMode, formStoreReady, getFormObject, listFormObjects, putFormObject } from '../lib/formObjectStore.js'
 import { pathnameForSave } from '../lib/formPathname.js'
 import { effectiveDs160FilledAt, fillStatusOnSave, i94StatusFields, normalizeFillStatus, paymentStatusFields, signupStatusFields } from '../lib/applicantFillStatus.js'
@@ -226,8 +227,8 @@ export default async function handler(req, res) {
     return
   }
 
-  // All endpoints require a valid admin session
-  const auth = verifyRequest(req)
+  const permission = req.method === 'GET' ? 'casesRead' : 'casesEdit'
+  const auth = await authorizeStaff(req, permission)
   if (!auth.ok) {
     return res.status(auth.status).json({ error: auth.error })
   }
@@ -273,7 +274,17 @@ export default async function handler(req, res) {
           res.status(500).json({ error: 'Invalid JSON in blob' })
           return
         }
-        res.status(200).json({ payload, pathname })
+        const status = (await readStatusIndex())[pathname] || {}
+        const [decorated] = await decorateFormsWithAgents([{ pathname, ...assignmentFields(status) }])
+        res.status(200).json({
+          payload: {
+            ...payload,
+            ...assignmentFields(status),
+            performingAgentEmail: decorated?.performingAgentEmail || '',
+            performingAgentLabel: decorated?.performingAgentLabel || 'טרם שויך',
+          },
+          pathname,
+        })
         return
       }
 
@@ -367,6 +378,7 @@ export default async function handler(req, res) {
                 createdAt: resolveCreatedAt(prev, payload, null),
                 updatedAt: resolveUpdatedAt(prev, { uploadedAt: f.uploadedAt }),
                 ...storedName,
+                ...assignmentFields(prev),
               }
               return f.pathname
             } catch {
@@ -405,18 +417,24 @@ export default async function handler(req, res) {
           parentId: typeof status?.parentId === 'string' ? status.parentId : '',
           createdAt: status?.createdAt ?? null,
           updatedAt: resolveUpdatedAt(status, { uploadedAt: f.uploadedAt }),
+          ...assignmentFields(status),
         }
       })
 
       forms.sort(compareFormsByLastModifiedDesc)
 
-      res.status(200).json({ forms })
+      res.status(200).json({ forms: await decorateFormsWithAgents(forms) })
       return
     }
 
     if (req.method === 'POST') {
       const body = await readBodyJson(req)
       if (body?.resetSteps && typeof body.resetSteps === 'object' && body.payload == null) {
+        const renewAuth = await authorizeStaff(req, 'renew')
+        if (!renewAuth.ok) {
+          res.status(renewAuth.status).json({ error: renewAuth.error })
+          return
+        }
         const saved = await resetApplicantSteps(body.resetSteps.formId)
         if (!saved.ok) {
           res.status(saved.status || 500).json({ error: saved.error || 'Could not reset steps' })
@@ -426,6 +444,11 @@ export default async function handler(req, res) {
         return
       }
       if (body?.fillStatus && typeof body.fillStatus === 'object' && body.payload == null) {
+        const fillAuth = await authorizeStaff(req, 'fillDS160')
+        if (!fillAuth.ok) {
+          res.status(fillAuth.status).json({ error: fillAuth.error })
+          return
+        }
         const requested = normalizeFillStatus(body.fillStatus.status)
         if (requested !== 'draft' && requested !== 'submitted_for_autofill') {
           res.status(400).json({ error: 'Status must be draft or submitted_for_autofill' })
@@ -448,6 +471,15 @@ export default async function handler(req, res) {
       }
       const requested = typeof pathnameOverride === 'string' ? pathnameOverride : ''
       const pathname = pathnameForSave(requested, payload)
+      const existingIndex = await readStatusIndex()
+      const isCreate = !existingIndex[pathname] && !(requested && existingIndex[requested])
+      if (isCreate) {
+        const createAuth = await authorizeStaff(req, 'casesCreate')
+        if (!createAuth.ok) {
+          res.status(createAuth.status).json({ error: createAuth.error })
+          return
+        }
+      }
 
       // Calculate completeness and attach to payload
       const formData = payload?.data && typeof payload.data === 'object' ? payload.data : {}
@@ -505,6 +537,11 @@ export default async function handler(req, res) {
         createdAt,
         updatedAt,
         ...nextStoredName(prev, formData),
+        ...assignmentFields(
+          isCreate
+            ? applyCreatorAssignment({ createdSource: 'portal' }, auth.user)
+            : { ...prev, lastEditorUserId: auth.userId },
+        ),
       }
       if (!parentId && mondayItemId) {
         copyMondayItemToChildren(statusIndex, parseListEntry(pathname).formId, mondayItemId, nowIso)
