@@ -3,6 +3,7 @@ import { deleteFormObject, formStoreMode, formStoreReady, getFormObject, listFor
 import { pathnameForSave } from '../lib/formPathname.js'
 import { effectiveDs160FilledAt, fillStatusOnSave, i94StatusFields, normalizeFillStatus, paymentStatusFields, signupStatusFields } from '../lib/applicantFillStatus.js'
 import {
+  payloadHasTranslation,
   pipelineSnapshot,
   readApplicantFillStatus,
   readStatusIndex as readSharedStatusIndex,
@@ -320,8 +321,13 @@ export default async function handler(req, res) {
         return Number.isNaN(ms) ? 0 : ms
       }
       needsHebrewName.sort((a, b) => rowTime(b) - rowTime(a))
+      const queued = new Set([...needsHebrewName, ...missing].map((f) => f.pathname))
+      const needsTranslationFlag = blobPage.filter((f) => {
+        const row = statusIndex[f.pathname]
+        return row?.isComplete === true && row.hasTranslation === undefined && !queued.has(f.pathname)
+      })
       let statusDirty = false
-      const toRead = [...needsHebrewName, ...missing].slice(0, 80)
+      const toRead = [...needsHebrewName, ...missing, ...needsTranslationFlag].slice(0, 80)
       if (toRead.length > 0) {
         const toFetch = toRead
         const backfilled = await Promise.allSettled(
@@ -345,6 +351,7 @@ export default async function handler(req, res) {
                 ...prev,
                 isComplete,
                 missingCount: missingFields.length,
+                hasTranslation: payloadHasTranslation(payload),
                 guestToken: prev.guestToken ?? null,
                 completedAt: isComplete ? (prev.completedAt || null) : null,
                 mondayItemId: mondayItemId || prev.mondayItemId || null,
@@ -394,6 +401,7 @@ export default async function handler(req, res) {
           ...i94StatusFields(status),
           ...paymentStatusFields(status),
           translationRunning: status?.translationRunning === true,
+          hasTranslation: status?.hasTranslation === true,
           parentId: typeof status?.parentId === 'string' ? status.parentId : '',
           createdAt: status?.createdAt ?? null,
           updatedAt: resolveUpdatedAt(status, { uploadedAt: f.uploadedAt }),
@@ -469,6 +477,7 @@ export default async function handler(req, res) {
       statusIndex[pathname] = {
         isComplete: completeness.isComplete,
         missingCount: completeness.missingFields.length,
+        hasTranslation: payloadHasTranslation(payload),
         guestToken: prev.guestToken ?? null,
         completedAt: completeness.isComplete
           ? (prev.completedAt || nowIso)

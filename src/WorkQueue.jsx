@@ -10,9 +10,10 @@ import { listFormBlobsFromApi, fetchFormBlobPayload, fetchPipelineStatuses } fro
 import { groupAutofillTargets, translateFormOnly } from './lib/groupAutofill.js'
 import { buildFormRows, groupKeyFor } from './lib/leadGroups.js'
 import { compareFormsByLastModifiedDesc, formLastModifiedMs } from '../lib/formTimestamps.js'
-import { resolveShownFillStatus } from '../lib/applicantFillStatus.js'
 import MondayLogo from './MondayLogo.jsx'
 import { authHeaders } from './lib/auth.js'
+import { useFlowConfig } from './lib/useFlowConfig.js'
+import { workStageIssue, workStageOf, workStageTabs, workStageTag } from './lib/workQueueStages.js'
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -37,57 +38,35 @@ function shortId(id) {
   return id ? String(id).slice(-6).toUpperCase() : ''
 }
 
-/** Work tab category for a single non-shell form. */
-function formWorkCategory(form) {
-  if (form?.familyShell) return null
-  const fill = resolveShownFillStatus(form)
-  if (fill === 'finished_success' || fill === 'sent_to_monday') return 'done'
-  if (fill === 'submitted_for_autofill' || fill === 'querying_request' || fill === 'starting_request') return 'in-fill'
-  if (fill === 'finished_failure') return 'needs-review'
-  if (form?.translationRunning) return 'in-translation'
-  if (form?.isComplete === true) return 'ready-for-translation'
-  return 'needs-info'
+const GROUP_SUMMARY_COPY = {
+  filling: 'ממתינים למבקש',
+  translation: 'מוכנים לתרגום',
+  'ds-160': 'מוכנים למילוי DS-160',
+  signup: 'מוכנים להרשמה',
 }
 
-/** Derives what needs attention for a single form row. */
-function formIssueText(form) {
-  if (form?.familyShell) return ''
-  const fill = resolveShownFillStatus(form)
-  if (fill === 'finished_failure') return form.fillDetail || 'המילוי הרשמי נכשל'
-  if (form?.translationRunning) return 'התרגום רץ ברקע'
-  if (form?.missingCount > 0) return `${form.missingCount === 1 ? 'שדה אחד חסר' : `${form.missingCount} שדות חסרים`}`
-  if (form?.isComplete === true) return 'כל הפרטים אושרו'
-  if (!fill || fill === 'draft') return 'ממתין להשלמת פרטים'
-  return ''
-}
-
-/** Summary text for a group row (shown when collapsed). */
-function groupSummary(members) {
+/** Summary text for a group row. */
+function groupSummary(members, stageOf) {
   const people = (members || []).filter((m) => !m?.familyShell)
-  const counts = { 'ready-for-translation': 0, 'in-translation': 0, 'needs-info': 0, 'needs-review': 0, 'in-fill': 0, done: 0 }
+  const counts = {}
   for (const m of people) {
-    const cat = formWorkCategory(m)
-    if (cat && counts[cat] !== undefined) counts[cat]++
+    const { stage } = stageOf(m)
+    counts[stage] = (counts[stage] || 0) + 1
   }
-  const total = people.length
-  const parts = []
-  if (counts['ready-for-translation'] > 0) parts.push(`${counts['ready-for-translation']} מתוך ${total} מוכנים לתרגום`)
-  if (counts['in-translation'] > 0) parts.push(`${counts['in-translation']} בבדיקת תרגום`)
-  if (counts['needs-info'] > 0) parts.push(`${counts['needs-info']} ממתינים למידע`)
-  if (counts['needs-review'] > 0) parts.push(`${counts['needs-review']} דורשים בדיקה`)
-  if (counts['in-fill'] > 0) parts.push(`${counts['in-fill']} במילוי רשמי`)
-  if (!parts.length && counts.done === total) return 'כל הבקשות הושלמו'
-  return parts.slice(0, 3).join(' · ')
+  if (counts.done === people.length) return 'כל הבקשות הושלמו'
+  return Object.entries(GROUP_SUMMARY_COPY)
+    .filter(([stage]) => counts[stage] > 0)
+    .map(([stage, text]) => `${counts[stage]} ${text}`)
+    .join(' · ')
 }
 
-const WORK_TABS = [
-  { id: 'all', label: 'כל הפעילות' },
-  { id: 'needs-info', label: 'ממתינות למבקש' },
-  { id: 'needs-review', label: 'דורשות בדיקה' },
-  { id: 'ready-for-translation', label: 'מוכנות לתרגום' },
-  { id: 'in-translation', label: 'בבדיקת תרגום' },
-  { id: 'in-fill', label: 'מוכנות למילוי רשמי' },
-]
+const TAG_TONES = {
+  waiting: 'bg-amber-50 text-amber-800',
+  ready: 'bg-brand-soft text-brand-dark',
+  live: 'bg-blue-50 text-blue-800',
+  danger: 'bg-danger-soft text-danger',
+  done: 'bg-success-soft text-success',
+}
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -112,6 +91,9 @@ export default function WorkQueue({
   const [translatingGroup, setTranslatingGroup] = useState('')
   const [guestPanels, setGuestPanels] = useState({})
   const [copiedPathname, setCopiedPathname] = useState('')
+  const { stages: flowConfig } = useFlowConfig()
+  const workTabs = useMemo(() => [{ id: 'all', label: 'כל הפעילות' }, ...workStageTabs(flowConfig)], [flowConfig])
+  const stageOf = useCallback((form) => workStageOf(form, flowConfig), [flowConfig])
 
   // ── Data loading ────────────────────────────────────────────────────────────
 
@@ -151,12 +133,19 @@ export default function WorkQueue({
         if (cancelled || !data?.statuses) return
         setForms((prev) => prev.map((form) => {
           const row = data.statuses[form.pathname]
-          if (!row?.fillStatus && !row?.i94Status && row?.translationRunning !== true) return form
-          const sameFill = form.fillStatus === row.fillStatus && form.fillStatusAt === row.fillStatusAt
-          const sameI94 = (form.i94Status || '') === (row.i94Status || '')
-          const sameTranslation = Boolean(form.translationRunning) === (row.translationRunning === true)
-          if (sameFill && sameI94 && sameTranslation) return form
-          return { ...form, fillStatus: row.fillStatus, fillStatusAt: row.fillStatusAt, fillDetail: row.fillDetail || '', i94Status: row.i94Status || '', translationRunning: row.translationRunning === true }
+          if (!row) return form
+          const next = {
+            fillStatus: row.fillStatus,
+            fillStatusAt: row.fillStatusAt,
+            fillDetail: row.fillDetail || '',
+            i94Status: row.i94Status || '',
+            signupStatus: row.signupStatus || '',
+            signupDetail: row.signupDetail || '',
+            translationRunning: row.translationRunning === true,
+            hasTranslation: row.hasTranslation === true,
+          }
+          const same = Object.keys(next).every((key) => (form[key] ?? '') === (next[key] ?? ''))
+          return same ? form : { ...form, ...next }
         }))
       } catch { /* keep last list */ }
     }
@@ -174,10 +163,12 @@ export default function WorkQueue({
     ignoreLocation: true,
   }), [activeForms])
 
+  const searching = searchQuery.trim() !== ''
+
+  // Groups stay out of the activity list; a search that hits a group member brings its group in.
   const searchedForms = useMemo(() => {
     const q = searchQuery.trim()
-    if (!q) return activeForms
-    // Normalize phone queries
+    if (!q) return activeForms.filter((f) => !groupKeyFor(f, activeForms))
     const matched = fuse.search(q).map((r) => r.item)
     // Also include group siblings of matched members
     const paths = new Set(matched.map((f) => f.pathname))
@@ -199,11 +190,11 @@ export default function WorkQueue({
         // Show shell if any child matches the tab
         const childKey = String(f.formId || '').trim()
         const children = searchedForms.filter((c) => String(c.parentId || '').trim() === childKey)
-        return children.some((c) => formWorkCategory(c) === activeTab)
+        return children.some((c) => stageOf(c).stage === activeTab)
       }
-      return formWorkCategory(f) === activeTab
+      return stageOf(f).stage === activeTab
     })
-  }, [activeTab, searchedForms])
+  }, [activeTab, searchedForms, stageOf])
 
   const rows = useMemo(() => {
     const built = buildFormRows(tabFilteredForms)
@@ -222,19 +213,25 @@ export default function WorkQueue({
 
   // Tab counts (over all searchedForms)
   const tabCounts = useMemo(() => {
-    const counts = {}
-    for (const tab of WORK_TABS) {
-      if (tab.id === 'all') { counts.all = searchedForms.filter((f) => !f.familyShell).length; continue }
-      counts[tab.id] = searchedForms.filter((f) => !f.familyShell && formWorkCategory(f) === tab.id).length
+    const people = searchedForms.filter((f) => !f.familyShell)
+    const counts = { all: people.length }
+    for (const f of people) {
+      const { stage } = stageOf(f)
+      counts[stage] = (counts[stage] || 0) + 1
     }
     return counts
-  }, [searchedForms])
+  }, [searchedForms, stageOf])
+
+  useEffect(() => {
+    if (!workTabs.some((tab) => tab.id === activeTab)) setActiveTab('all')
+  }, [workTabs, activeTab])
 
   const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
   const safePage = Math.min(currentPage, totalPages)
   const pagedRows = rows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
 
   useEffect(() => { setCurrentPage(1) }, [activeTab, searchQuery])
+  useEffect(() => { setExpandedGroups(new Set()) }, [searching])
 
   // ── Actions ─────────────────────────────────────────────────────────────────
 
@@ -339,20 +336,10 @@ export default function WorkQueue({
 
   // ── Rendering helpers ───────────────────────────────────────────────────────
 
-  function StatusTag({ form }) {
-    const fill = resolveShownFillStatus(form)
-    const cat = formWorkCategory(form)
-    const labels = {
-      'needs-info': ['bg-amber-50 text-amber-800', 'ממתין למידע'],
-      'needs-review': ['bg-danger-soft text-danger', 'דורש בדיקה'],
-      'ready-for-translation': ['bg-brand-soft text-brand-dark', 'מוכן לתרגום'],
-      'in-translation': ['bg-blue-50 text-blue-800', 'בתרגום'],
-      'in-fill': ['bg-indigo-50 text-indigo-800', 'במילוי רשמי'],
-      done: ['bg-success-soft text-success', 'הושלם'],
-    }
-    const [tone, text] = labels[cat] || ['bg-slate-100 text-slate-600', fill || 'לא ידוע']
+  function StatusTag({ status }) {
+    const { text, tone } = workStageTag(status)
     return (
-      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`}>
+      <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${TAG_TONES[tone]}`}>
         {text}
       </span>
     )
@@ -361,7 +348,8 @@ export default function WorkQueue({
   function ApplicantRow({ form, inGroup = false }) {
     const isSelected = form.pathname === selectedPathname
     const isOpening = openingPathname === form.pathname
-    const issue = formIssueText(form)
+    const status = stageOf(form)
+    const issue = workStageIssue(form, status)
     const panel = guestPanels[form.pathname]
     const lastUpdate = form.updatedAt || form.createdAt || ''
     const linkedMonday = Boolean(String(form.mondayItemId || '').trim())
@@ -387,7 +375,7 @@ export default function WorkQueue({
 
         {/* Status */}
         <td className="py-3 px-3 text-right">
-          <StatusTag form={form} />
+          <StatusTag status={status} />
         </td>
 
         {/* Issue */}
@@ -439,10 +427,11 @@ export default function WorkQueue({
   }
 
   function GroupRow({ row }) {
-    const isExpanded = expandedGroups.has(row.key)
+    // A group only shows up for a search hit, so it opens expanded; the toggle collapses it.
+    const isExpanded = searching ? !expandedGroups.has(row.key) : expandedGroups.has(row.key)
     const people = row.members.filter((m) => !m?.familyShell)
     const readyCount = groupAutofillTargets(row.members).length
-    const summary = groupSummary(row.members)
+    const summary = groupSummary(row.members, stageOf)
     const lastUpdate = Math.max(0, ...row.members.map(formLastModifiedMs))
     const groupName = row.familyName || row.surname
       ? `${row.familyName || row.surname}`
@@ -554,7 +543,7 @@ export default function WorkQueue({
 
         {/* Work tabs */}
         <div className="flex gap-0 overflow-x-auto -mb-px">
-          {WORK_TABS.map((tab) => {
+          {workTabs.map((tab) => {
             const count = tabCounts[tab.id] ?? 0
             const active = activeTab === tab.id
             return (
@@ -615,7 +604,7 @@ export default function WorkQueue({
         {!loading && forms.length > 0 && rows.length === 0 && (
           <div className="flex flex-col items-center justify-center py-20 gap-2">
             <p className="text-sm text-ink-secondary">
-              {searchQuery.trim() ? 'לא נמצאו תוצאות לחיפוש.' : `אין בקשות בלשונית "${WORK_TABS.find((t) => t.id === activeTab)?.label}".`}
+              {searchQuery.trim() ? 'לא נמצאו תוצאות לחיפוש.' : `אין בקשות בלשונית "${workTabs.find((t) => t.id === activeTab)?.label}".`}
             </p>
             {searchQuery.trim() && (
               <button type="button" onClick={() => setSearchQuery('')} className="text-sm text-brand hover:underline">
