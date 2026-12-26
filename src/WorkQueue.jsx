@@ -11,7 +11,7 @@ import { groupAutofillTargets, translateFormOnly } from './lib/groupAutofill.js'
 import { buildFormRows, assignGroupTab, membersOfGroup, groupKeyFor } from './lib/leadGroups.js'
 import { compareFormsByLastModifiedDesc, formLastModifiedMs } from '../lib/formTimestamps.js'
 import { resolveShownFillStatus } from '../lib/applicantFillStatus.js'
-import { MondayText } from './MondayLogo.jsx'
+import MondayLogo from './MondayLogo.jsx'
 import { authHeaders } from './lib/auth.js'
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -120,6 +120,7 @@ export default function WorkQueue({
   const [openingPathname, setOpeningPathname] = useState('')
   const [translatingGroup, setTranslatingGroup] = useState('')
   const [guestPanels, setGuestPanels] = useState({})
+  const [copiedPathname, setCopiedPathname] = useState('')
 
   // ── Data loading ────────────────────────────────────────────────────────────
 
@@ -309,7 +310,15 @@ export default function WorkQueue({
     if (failed.length) setError(failed.join(' · '))
   }, [translatingGroup, onSaveBeforeLeave])
 
-  const handleGenerateGuestLink = useCallback(async (f) => {
+  const handleClientFillLink = useCallback(async (f, e) => {
+    e?.stopPropagation()
+    const existing = guestPanels[f.pathname]?.link
+    const copy = async (link) => {
+      try { await navigator.clipboard.writeText(link) } catch { window.prompt('הקישור:', link) }
+      setCopiedPathname(f.pathname)
+      setTimeout(() => setCopiedPathname((p) => p === f.pathname ? '' : p), 2000)
+    }
+    if (existing) { void copy(existing); return }
     setGuestPanels((prev) => ({ ...prev, [f.pathname]: { loading: true, link: '', error: '' } }))
     try {
       const res = await fetch('/api/guest-form?action=generate', {
@@ -320,10 +329,11 @@ export default function WorkQueue({
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'שגיאה')
       setGuestPanels((prev) => ({ ...prev, [f.pathname]: { loading: false, link: json.guestLink, error: '' } }))
-    } catch (e) {
-      setGuestPanels((prev) => ({ ...prev, [f.pathname]: { loading: false, link: '', error: e?.message || 'שגיאה' } }))
+      void copy(json.guestLink)
+    } catch (err) {
+      setGuestPanels((prev) => ({ ...prev, [f.pathname]: { loading: false, link: '', error: err?.message || 'שגיאה' } }))
     }
-  }, [])
+  }, [guestPanels])
 
   const toggleGroup = useCallback((key) => {
     setExpandedGroups((prev) => {
@@ -367,95 +377,74 @@ export default function WorkQueue({
     const linkedMonday = Boolean(String(form.mondayItemId || '').trim())
     const fid = shortId(form.formId)
 
+    const isCopied = copiedPathname === form.pathname
+
     return (
-      <>
-        <tr
-          className={`group/row transition-colors ${isSelected ? 'bg-brand-soft' : 'hover:bg-slate-50'} ${inGroup ? 'border-t border-line/50' : 'border-t border-line'}`}
-        >
-          {/* Name + ID */}
-          <td className={`py-3 ${inGroup ? 'pl-4 pr-10' : 'px-4'} text-right`}>
-            <div className="flex items-center gap-2">
+      <tr
+        className={`cursor-pointer transition-colors ${isSelected ? 'bg-brand-soft' : 'hover:bg-slate-50'} ${inGroup ? 'border-t border-line/50' : 'border-t border-line'}`}
+        onClick={() => { if (!busy) void handleOpenForm(form.pathname) }}
+      >
+        {/* Name + ID */}
+        <td className={`py-3 ${inGroup ? 'pl-4 pr-10' : 'px-4'} text-right`}>
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 font-semibold text-ink truncate max-w-[180px] group-hover/row:text-brand">
+              {form.displayName}
+            </span>
+            {fid && <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">JV{fid}</span>}
+            {isOpening && <span className="text-xs text-slate-400">טוען…</span>}
+          </div>
+        </td>
+
+        {/* Status */}
+        <td className="py-3 px-3 text-right">
+          <StatusTag form={form} />
+        </td>
+
+        {/* Issue */}
+        <td className="py-3 px-3 text-right hidden lg:table-cell">
+          <span className="text-sm text-ink-secondary line-clamp-1">{issue}</span>
+        </td>
+
+        {/* Last update */}
+        <td className="py-3 px-3 text-right hidden md:table-cell">
+          <span className="text-sm text-ink-secondary whitespace-nowrap">{relativeTime(lastUpdate)}</span>
+        </td>
+
+        {/* Actions */}
+        <td className="py-3 px-3 text-left" onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center gap-1 justify-end">
+            {/* Client fill link — generate + copy in one step */}
+            {!form.isComplete && (
               <button
                 type="button"
-                onClick={() => { void handleOpenForm(form.pathname) }}
-                disabled={busy}
-                className="min-w-0 text-right font-semibold text-ink hover:text-brand hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={panel?.loading}
+                onClick={(e) => { void handleClientFillLink(form, e) }}
+                className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-40 whitespace-nowrap ${
+                  isCopied
+                    ? 'border-success/30 bg-success-soft text-success'
+                    : 'border-line text-ink-secondary hover:bg-slate-50'
+                }`}
               >
-                <span className="block truncate max-w-[180px]">{form.displayName}</span>
+                {panel?.loading ? 'יוצר…' : isCopied ? '✓ הועתק' : 'מילוי טופס על ידי הלקוח'}
               </button>
-              {fid && <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">JV{fid}</span>}
-              {isOpening && <span className="text-xs text-slate-400">טוען…</span>}
-            </div>
-          </td>
-
-          {/* Status */}
-          <td className="py-3 px-3 text-right">
-            <StatusTag form={form} />
-          </td>
-
-          {/* Issue */}
-          <td className="py-3 px-3 text-right hidden lg:table-cell">
-            <span className="text-sm text-ink-secondary line-clamp-1">{issue}</span>
-          </td>
-
-          {/* Last update */}
-          <td className="py-3 px-3 text-right hidden md:table-cell">
-            <span className="text-sm text-ink-secondary whitespace-nowrap">{relativeTime(lastUpdate)}</span>
-          </td>
-
-          {/* Action */}
-          <td className="py-3 px-3 text-left">
-            <div className="flex items-center gap-1 justify-end">
-              <button
-                type="button"
-                onClick={() => { void handleOpenForm(form.pathname) }}
-                disabled={busy}
-                className="shrink-0 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark disabled:opacity-40 whitespace-nowrap"
+            )}
+            {/* Monday card link */}
+            {linkedMonday && (
+              <a
+                href={String(form.mondayItemUrl || '')}
+                target="_blank"
+                rel="noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="shrink-0 rounded-lg border border-line p-1.5 text-ink-secondary hover:bg-slate-50"
+                title="כרטיס Monday"
+                aria-label="פתח כרטיס Monday"
               >
-                {action}
-              </button>
-              {linkedMonday && (
-                <a
-                  href={String(form.mondayItemUrl || '')}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="shrink-0 rounded-lg border border-line px-2 py-1.5 text-xs text-ink-secondary hover:bg-slate-50"
-                  title="כרטיס Monday"
-                >
-                  <MondayText logoSize={11}>M</MondayText>
-                </a>
-              )}
-              {!form.isComplete && (
-                <button
-                  type="button"
-                  disabled={busy || panel?.loading}
-                  onClick={() => { void handleGenerateGuestLink(form) }}
-                  className="shrink-0 rounded-lg border border-line px-2 py-1.5 text-xs text-ink-secondary hover:bg-slate-50 disabled:opacity-40"
-                  title="קישור למבקש"
-                >
-                  🔗
-                </button>
-              )}
-            </div>
-          </td>
-        </tr>
-        {/* Guest link panel */}
-        {panel?.link && (
-          <tr>
-            <td colSpan={5} className="pb-2 px-4">
-              <div className="flex items-center gap-2 rounded-lg border border-brand/20 bg-brand-soft px-3 py-2 text-sm">
-                <span className="text-xs font-medium text-brand-dark shrink-0">קישור למבקש:</span>
-                <span className="min-w-0 flex-1 truncate font-mono text-xs text-slate-600 ltr" dir="ltr">{panel.link}</span>
-                <button
-                  type="button"
-                  onClick={() => navigator.clipboard?.writeText(panel.link).catch(() => window.prompt('', panel.link))}
-                  className="shrink-0 rounded bg-brand px-2 py-0.5 text-xs font-semibold text-white"
-                >העתק</button>
-              </div>
-            </td>
-          </tr>
-        )}
-      </>
+                <MondayLogo size={14} />
+              </a>
+            )}
+          </div>
+        </td>
+      </tr>
     )
   }
 
@@ -471,9 +460,12 @@ export default function WorkQueue({
 
     return (
       <>
-        <tr className="border-t border-line bg-slate-50/60 hover:bg-slate-100/60 transition-colors">
-          {/* Group name + toggle */}
-          <td className="py-3 px-4 text-right" colSpan={1}>
+        <tr
+          className="border-t border-line bg-slate-50/60 hover:bg-slate-100/60 transition-colors cursor-pointer"
+          onClick={() => { if (typeof onOpenGroup === 'function') onOpenGroup(row.parentId) }}
+        >
+          {/* Group name + expand toggle */}
+          <td className="py-3 px-4 text-right" colSpan={1} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -488,15 +480,7 @@ export default function WorkQueue({
               <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-xs text-ink-secondary">
                 {people.length} נוסעים
               </span>
-              {typeof onOpenGroup === 'function' && (
-                <button
-                  type="button"
-                  onClick={() => onOpenGroup(row.parentId)}
-                  className="shrink-0 text-xs text-brand hover:underline hidden sm:inline"
-                >
-                  פתיחת קבוצה
-                </button>
-              )}
+              {/* Row click opens group — no extra button needed */}
             </div>
           </td>
 
@@ -511,7 +495,7 @@ export default function WorkQueue({
           </td>
 
           {/* Actions */}
-          <td className="py-3 px-3 text-left">
+          <td className="py-3 px-3 text-left" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-1 justify-end">
               {readyCount > 0 && (
                 <button
@@ -522,15 +506,6 @@ export default function WorkQueue({
                   className="shrink-0 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark disabled:opacity-40 whitespace-nowrap"
                 >
                   {translatingGroup === row.key ? 'מתרגם…' : `תרגום (${readyCount})`}
-                </button>
-              )}
-              {typeof onOpenGroup === 'function' && (
-                <button
-                  type="button"
-                  onClick={() => onOpenGroup(row.parentId)}
-                  className="shrink-0 rounded-lg border border-line px-2 py-1.5 text-xs text-ink-secondary hover:bg-slate-50 sm:hidden"
-                >
-                  פתיחה
                 </button>
               )}
             </div>
