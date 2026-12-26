@@ -31,7 +31,6 @@ export default function Archive({ onOpenForm, onSaveBeforeLeave }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
-  const [selectedFormId, setSelectedFormId] = useState(null)
   const [openingPathname, setOpeningPathname] = useState('')
 
   useEffect(() => {
@@ -132,7 +131,6 @@ export default function Archive({ onOpenForm, onSaveBeforeLeave }) {
                 <th className="py-2.5 px-4 text-right font-semibold text-ink-secondary text-xs">מבקש</th>
                 <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs hidden md:table-cell">מצב</th>
                 <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs hidden md:table-cell">תאריך סיום</th>
-                <th className="py-2.5 px-3 text-left font-semibold text-ink-secondary text-xs">פעולה</th>
               </tr>
             </thead>
             <tbody>
@@ -141,9 +139,14 @@ export default function Archive({ onOpenForm, onSaveBeforeLeave }) {
                 const isOpening = openingPathname === form.pathname
                 const fillLabel = fill === 'finished_success' || fill === 'sent_to_monday' ? 'DS-160 הוגש' : 'הושלם'
                 return (
-                  <tr key={form.pathname} className="border-t border-line hover:bg-slate-50 transition-colors">
+                  <tr
+                    key={form.pathname}
+                    onClick={() => { if (!openingPathname) void handleOpen(form) }}
+                    className="cursor-pointer border-t border-line hover:bg-slate-50 transition-colors"
+                  >
                     <td className="py-3 px-4 text-right">
                       <span className="font-semibold text-ink">{form.displayName}</span>
+                      {isOpening && <span className="mr-2 text-xs text-slate-400">טוען…</span>}
                       {form.formId && (
                         <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
                           JV{String(form.formId).slice(-6).toUpperCase()}
@@ -157,16 +160,6 @@ export default function Archive({ onOpenForm, onSaveBeforeLeave }) {
                     </td>
                     <td className="py-3 px-3 text-right hidden md:table-cell">
                       <span className="text-sm text-ink-secondary">{relativeDate(form.fillStatusAt || form.updatedAt)}</span>
-                    </td>
-                    <td className="py-3 px-3 text-left">
-                      <button
-                        type="button"
-                        onClick={() => { void handleOpen(form) }}
-                        disabled={!!openingPathname}
-                        className="rounded-lg border border-line px-3 py-1.5 text-xs text-ink-secondary hover:bg-slate-50 disabled:opacity-40"
-                      >
-                        {isOpening ? 'טוען…' : 'צפייה בתיק'}
-                      </button>
                     </td>
                   </tr>
                 )

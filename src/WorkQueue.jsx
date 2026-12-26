@@ -3,12 +3,12 @@
  * Replaces the narrow FormLanding sidebar when no form is open.
  * Shows individual applicants and traveller-groups with expand/collapse.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Fuse from 'fuse.js'
 import ErrorNotice from './ErrorNotice.jsx'
 import { listFormBlobsFromApi, fetchFormBlobPayload, fetchPipelineStatuses } from './lib/formBlob.js'
 import { groupAutofillTargets, translateFormOnly } from './lib/groupAutofill.js'
-import { buildFormRows, assignGroupTab, membersOfGroup, groupKeyFor } from './lib/leadGroups.js'
+import { buildFormRows, groupKeyFor } from './lib/leadGroups.js'
 import { compareFormsByLastModifiedDesc, formLastModifiedMs } from '../lib/formTimestamps.js'
 import { resolveShownFillStatus } from '../lib/applicantFillStatus.js'
 import MondayLogo from './MondayLogo.jsx'
@@ -59,15 +59,6 @@ function formIssueText(form) {
   if (form?.isComplete === true) return 'כל הפרטים אושרו'
   if (!fill || fill === 'draft') return 'ממתין להשלמת פרטים'
   return ''
-}
-
-/** Primary action label for a single form row. */
-function primaryActionLabel(form) {
-  const fill = resolveShownFillStatus(form)
-  if (fill === 'finished_failure') return 'לבדיקת הכישלון'
-  if (form?.translationRunning) return 'בדיקת תרגום'
-  if (!form?.isComplete) return 'השלמת פרטים'
-  return 'פתיחת שאלון'
 }
 
 /** Summary text for a group row (shown when collapsed). */
@@ -371,7 +362,6 @@ export default function WorkQueue({
     const isSelected = form.pathname === selectedPathname
     const isOpening = openingPathname === form.pathname
     const issue = formIssueText(form)
-    const action = primaryActionLabel(form)
     const panel = guestPanels[form.pathname]
     const lastUpdate = form.updatedAt || form.createdAt || ''
     const linkedMonday = Boolean(String(form.mondayItemId || '').trim())

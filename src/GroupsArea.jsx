@@ -154,7 +154,6 @@ function GroupDetail({ groupKey, forms, onOpenForm, onBack, onSaveBeforeLeave })
               <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs">מצב הבקשה</th>
               <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs hidden md:table-cell">מה דורש טיפול</th>
               <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs">מקור</th>
-              <th className="py-2.5 px-3 text-left font-semibold text-ink-secondary text-xs">פעולה</th>
             </tr>
           </thead>
           <tbody>
@@ -165,17 +164,14 @@ function GroupDetail({ groupKey, forms, onOpenForm, onBack, onSaveBeforeLeave })
               const source = member.mondayItemId ? 'Subitem' : 'ידני'
 
               return (
-                <tr key={member.pathname} className="border-t border-line hover:bg-slate-50 transition-colors">
+                <tr
+                  key={member.pathname}
+                  onClick={() => { if (!openingPathname) void handleOpenMember(member.pathname) }}
+                  className="cursor-pointer border-t border-line hover:bg-slate-50 transition-colors"
+                >
                   <td className="py-3 px-4 text-right">
-                    <button
-                      type="button"
-                      onClick={() => { void handleOpenMember(member.pathname) }}
-                      disabled={!!openingPathname}
-                      className="font-semibold text-ink hover:text-brand hover:underline disabled:opacity-50"
-                    >
-                      {member.displayName}
-                    </button>
-                    {isOpening && <span className="ml-2 text-xs text-slate-400">טוען…</span>}
+                    <span className="font-semibold text-ink">{member.displayName}</span>
+                    {isOpening && <span className="mr-2 text-xs text-slate-400">טוען…</span>}
                   </td>
                   <td className="py-3 px-3 text-right">
                     <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`}>{text}</span>
@@ -185,16 +181,6 @@ function GroupDetail({ groupKey, forms, onOpenForm, onBack, onSaveBeforeLeave })
                   </td>
                   <td className="py-3 px-3 text-right">
                     <span className="text-xs text-ink-secondary">{source}</span>
-                  </td>
-                  <td className="py-3 px-3 text-left">
-                    <button
-                      type="button"
-                      onClick={() => { void handleOpenMember(member.pathname) }}
-                      disabled={!!openingPathname}
-                      className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark disabled:opacity-40"
-                    >
-                      {member.isComplete ? 'פתיחת שאלון' : 'השלמת פרטים'}
-                    </button>
                   </td>
                 </tr>
               )
@@ -326,7 +312,6 @@ export default function GroupsArea({ onOpenForm, onSaveBeforeLeave, initialGroup
                 <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs">מבקשים</th>
                 <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs hidden md:table-cell">סיכום</th>
                 <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs hidden md:table-cell">עדכון</th>
-                <th className="py-2.5 px-3 text-left font-semibold text-ink-secondary text-xs">פעולה</th>
               </tr>
             </thead>
             <tbody>
@@ -350,15 +335,6 @@ export default function GroupsArea({ onOpenForm, onSaveBeforeLeave, initialGroup
                     </td>
                     <td className="py-3 px-3 text-right hidden md:table-cell">
                       <span className="text-sm text-ink-secondary">{lastUpdate ? relativeTime(new Date(lastUpdate).toISOString()) : ''}</span>
-                    </td>
-                    <td className="py-3 px-3 text-left">
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); setSelectedGroupKey(row.parentId) }}
-                        className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark"
-                      >
-                        פתיחת קבוצה
-                      </button>
                     </td>
                   </tr>
                 )
