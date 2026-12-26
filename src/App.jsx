@@ -349,24 +349,10 @@ export default function App() {
 
   // ── Tab content helpers ──────────────────────────────────────────────────────
 
-  /** Renders the work area on the requests tab (form open → split layout, else → WorkQueue) */
+  /** Renders the work area on the requests tab (form open → full-width, else → WorkQueue) */
   const renderRequestsContent = () => (
     <div className="relative flex min-h-0 flex-1">
-      {/* Sidebar: show on requests tab, collapse when form open (except 2xl) */}
-      <aside
-        className={`${
-          formOpen
-            ? 'hidden 2xl:flex 2xl:w-[28rem] 2xl:max-w-[28rem] 2xl:border-e'
-            : 'hidden'
-        } h-full min-h-0 shrink-0 flex-col overflow-hidden overscroll-contain border-line bg-white`}
-      >
-        <FormLanding
-          onNewForm={openNewForm}
-          onOpenForm={openFormFromBlob}
-          selectedPathname={loadedBlobKey}
-          onSaveBeforeLeave={confirmLeave}
-        />
-      </aside>
+      {/* FormLanding sidebar removed — WorkQueue is the list view */}
 
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
         {openingPathname && !formOpen ? (
@@ -414,19 +400,6 @@ export default function App() {
           <div className="flex h-11 items-center justify-between border-b border-white/10 px-4">
             <div className="flex min-w-0 items-center gap-3">
               <BrandMark light />
-              {formOpen && (
-                <>
-                  <span className="h-4 w-px shrink-0 bg-white/15" aria-hidden="true" />
-                  <button
-                    type="button"
-                    onClick={() => { void clearSelectedForm() }}
-                    className="truncate text-xs font-medium text-white/80 hover:text-white"
-                  >
-                    <span className="sm:hidden">← לרשימה</span>
-                    <span className="hidden sm:inline">← חזרה לרשימת הבקשות</span>
-                  </button>
-                </>
-              )}
             </div>
             <button
               type="button"
