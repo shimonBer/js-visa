@@ -78,6 +78,12 @@ function installEnv(policy = INITIAL_PERMISSIONS) {
   return { store, mailed }
 }
 
+test('password policy accepts 8 characters and rejects 7', async () => {
+  const { passwordPolicyError } = await import('../lib/staffPassword.js')
+  assert.equal(passwordPolicyError('1234567'), 'הסיסמה חייבת להכיל לפחות 8 תווים')
+  assert.equal(passwordPolicyError('12345678'), '')
+})
+
 test('argon2 hashes differ for the same password and both verify', async () => {
   const first = await hashPassword('correct-horse-battery')
   const second = await hashPassword('correct-horse-battery')
@@ -375,6 +381,7 @@ test('pending account sets a first password from email without a mail link', asy
     body: { email: 'dana@example.com', password: 'short', confirm: 'short' },
   })
   assert.equal(short.status, 400)
+  assert.match(short.json.error, /8/)
 
   const saved = await call('first-password', {
     body: { email: 'dana@example.com', password: 'correct-horse-battery', confirm: 'correct-horse-battery' },

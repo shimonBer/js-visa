@@ -217,7 +217,7 @@ export default function LoginPage({ onLogin }) {
                   type="password"
                   autoComplete="new-password"
                   required
-                  minLength={15}
+                  minLength={8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   disabled={loading}
@@ -233,7 +233,7 @@ export default function LoginPage({ onLogin }) {
                   type="password"
                   autoComplete="new-password"
                   required
-                  minLength={15}
+                  minLength={8}
                   value={confirm}
                   onChange={(e) => setConfirm(e.target.value)}
                   disabled={loading}
