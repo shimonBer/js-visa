@@ -164,11 +164,6 @@ export default function LoginPage({ onLogin }) {
             <h2 className="text-xl font-semibold text-ink">
               {mode === 'first' ? 'קביעת סיסמה ראשונה' : mode === 'forgot' ? 'שכחתי סיסמה' : 'כניסה לצוות'}
             </h2>
-            <p className="mt-1 text-sm text-slate-500">
-              {mode === 'first'
-                ? 'הזינו את כתובת האימייל הרשומה, ואז בחרו סיסמה'
-                : 'אימייל וסיסמה, או שם המשתמש המשותף בתקופת המעבר'}
-            </p>
           </div>
 
           <div>
