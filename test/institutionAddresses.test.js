@@ -173,8 +173,20 @@ test('a portal street the applicant already typed is not a candidate', () => {
     employerName: 'Elbit Systems',
     employerStreet: 'HaKabaim 11',
     employerCity: 'Haifa',
+    employerZip: '1234567',
   })
   assert.equal(missing.length, 0)
+
+  const needsPostal = listPortalInstitutionsMissingStreet({
+    currentOccupation: 'BUSINESS',
+    employerName: 'Elbit Systems',
+    employerStreet: 'HaKabaim 11',
+    employerCity: 'Haifa',
+    employerZip: '',
+  })
+  assert.equal(needsPostal.length, 1)
+  assert.equal(needsPostal[0].postalMissing, true)
+  assert.equal(needsPostal[0].zipPath, 'employerZip')
 })
 
 // ─── Sanitizing ──────────────────────────────────────────────────────────────
@@ -357,6 +369,23 @@ test('portal streets already typed are left unchanged after lookup', async () =>
   })
   assert.equal(result.data.employerStreet, 'HaKabaim 11')
   assert.equal(result.changed, false)
+})
+
+test('a typed employer street still receives a verified postal code', async () => {
+  const result = await resolvePortalInstitutionStreets({
+    currentOccupation: 'BUSINESS',
+    employerName: 'Elbit Systems',
+    employerStreet: 'HaKabaim 11',
+    employerCity: 'Haifa',
+    employerZip: '',
+    employerZipDoesNotApply: true,
+  }, 'key', {
+    fetchImpl: stubFetch('{"street":"Wrong Street 1","postal_code":"3303201","confidence":"high"}'),
+  })
+  assert.equal(result.data.employerStreet, 'HaKabaim 11')
+  assert.equal(result.data.employerZip, '3303201')
+  assert.equal(result.data.employerZipDoesNotApply, false)
+  assert.equal(result.changed, true)
 })
 
 test('an in-form miss offers the city and never the institution fragment', async () => {

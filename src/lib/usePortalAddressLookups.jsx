@@ -22,6 +22,7 @@ function snapshotForm(watch) {
     employerState: watch('employerState'),
     employerStateDoesNotApply: watch('employerStateDoesNotApply'),
     employerCountry: watch('employerCountry'),
+    employerZip: watch('employerZip'),
     studentInstitutionName: watch('studentInstitutionName'),
     studentInstitutionStreet: watch('studentInstitutionStreet'),
     studentInstitutionCity: watch('studentInstitutionCity'),
@@ -68,6 +69,8 @@ export function usePortalAddressLookups({ control, getValues, setValue }) {
         key: institutionLookupKey(institution),
         kind: 'institution',
         cityPath: institution.cityPath,
+        zipPath: institution.zipPath,
+        zipNaPath: institution.zipNaPath,
         body: {
           kind: 'institution',
           name: institution.name,
@@ -154,10 +157,11 @@ export function usePortalAddressLookups({ control, getValues, setValue }) {
               const patch = institutionLookupPatch({
                 currentStreet: getValues(job.field),
                 currentCity: job.cityPath ? getValues(job.cityPath) : 'kept',
+                currentPostal: job.zipPath ? getValues(job.zipPath) : 'kept',
                 previousStreet: writtenStreetRef.current.get(job.field) || '',
                 result,
               })
-              if (!patch.street && !patch.city) {
+              if (!patch.street && !patch.city && !patch.postalCode) {
                 if (streetStillEmpty(getValues(job.field))) {
                   setHints((current) => ({ ...current, [job.field]: LOOKUP_HINTS.institutionFailed }))
                 }
@@ -176,12 +180,20 @@ export function usePortalAddressLookups({ control, getValues, setValue }) {
                 })}`)
                 setValue(job.cityPath, patch.city, { shouldDirty: true })
               }
+              if (patch.postalCode && job.zipPath) {
+                setValue(job.zipPath, patch.postalCode, { shouldDirty: true })
+                if (job.zipNaPath) setValue(job.zipNaPath, false, { shouldDirty: true })
+              }
               setHints((current) => ({
                 ...current,
-                [job.field]: result.source === 'city' ? LOOKUP_HINTS.institutionCity : LOOKUP_HINTS.institutionFound,
+                ...(patch.street || patch.city
+                  ? { [job.field]: result.source === 'city' ? LOOKUP_HINTS.institutionCity : LOOKUP_HINTS.institutionFound }
+                  : {}),
+                ...(patch.postalCode && job.zipPath ? { [job.zipPath]: LOOKUP_HINTS.postalFound } : {}),
               }))
               return
             }
+            const currentValue = getValues(job.field)
             if (!postalStillEmpty(currentValue)) return
             const postalCode = String(result.postalCode || '').trim()
             if (!postalCode) {

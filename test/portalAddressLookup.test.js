@@ -38,6 +38,7 @@ test('the lookup endpoint never returns the OpenAI key', async () => {
   assert.deepEqual(JSON.parse(res.body), {
     street: 'Emek Harod 9',
     city: '',
+    postalCode: '',
     source: 'lookup',
     found: true,
   })
@@ -82,18 +83,19 @@ test('a lookup can fill an empty street and city, and leaves a typed street', ()
       currentStreet: '',
       currentCity: '',
       previousStreet: '',
-      result: { street: 'Ramat Aviv', city: 'Tel Aviv', source: 'lookup' },
+      result: { street: 'Ramat Aviv', city: 'Tel Aviv', postalCode: '6997801', source: 'lookup' },
     }),
-    { street: 'Ramat Aviv', city: 'Tel Aviv' },
+    { street: 'Ramat Aviv', city: 'Tel Aviv', postalCode: '6997801' },
   )
   assert.deepEqual(
     institutionLookupPatch({
       currentStreet: 'Herzl 1',
       currentCity: 'Haifa',
+      currentPostal: '1234567',
       previousStreet: '',
-      result: { street: 'Other 2', city: 'Haifa' },
+      result: { street: 'Other 2', city: 'Haifa', postalCode: '9999999' },
     }),
-    { street: '', city: '' },
+    { street: '', city: '', postalCode: '' },
   )
   assert.equal(
     institutionLookupPatch({

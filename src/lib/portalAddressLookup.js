@@ -25,16 +25,19 @@ export function streetStillEmpty(value) {
  * Decide what an institution lookup may write. A street the applicant typed
  * stays. A street this lookup wrote can be replaced when the city changes.
  */
-export function institutionLookupPatch({ currentStreet, currentCity, previousStreet, result }) {
+export function institutionLookupPatch({ currentStreet, currentCity, currentPostal, previousStreet, result }) {
   const street = String(result?.street || '').trim()
   const city = String(result?.city || '').trim()
+  const postalCode = isMissingPostalCode(result?.postalCode) ? '' : String(result.postalCode).trim()
   const currentStreetText = String(currentStreet ?? '').trim()
   const canWriteStreet = streetStillEmpty(currentStreetText)
     || (previousStreet && currentStreetText === previousStreet)
   const canWriteCity = streetStillEmpty(currentCity)
+  const canWritePostal = isMissingPostalCode(currentPostal)
   return {
     street: canWriteStreet && street ? street : '',
     city: canWriteCity && city ? city : '',
+    postalCode: canWritePostal && postalCode ? postalCode : '',
   }
 }
 
