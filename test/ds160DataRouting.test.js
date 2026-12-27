@@ -756,6 +756,21 @@ test('previous U.S. travel visits and visa are parsed from source', () => {
   assert.equal(parsed.tenPrinted, false)
 })
 
+test('an explicit No previous visa is not overridden by a leftover visa number', () => {
+  const parsed = parsePrevTravelFromSource([
+    'Have you ever been issued a U.S. Visa? No',
+    'Visa Number: L9066286',
+    'Have you ever been in the United States? No',
+    'Arrival Date: 19/01/2019',
+    'Length of Stay: 21 days',
+  ].join('\n'))
+  assert.equal(parsed.issuedVisaAnswer, false)
+  assert.equal(parsed.issuedVisa, false)
+  assert.equal(parsed.beenInUsAnswer, false)
+  assert.equal(parsed.beenInUs, false)
+  assert.equal(parsed.visaNumber, 'L9066286')
+})
+
 test('CEAC 5-visit cap keeps the most recent previous U.S. visits', () => {
   const visits = parsePrevTravelFromSource([
     'Arrival Date: 19/01/2019',

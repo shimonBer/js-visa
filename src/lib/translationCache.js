@@ -1,10 +1,11 @@
+import { previousVisaTranslationAgrees } from './previousVisaIntake.js'
 import { serializeFormValuesForJson } from './serializeFormPayload.js'
 import { firstFile } from './uploadFormDocuments.js'
 
 const DB_NAME = 'ds160_form_app'
 const DB_VERSION = 1
 const STORE = 'translation_cache'
-const TRANSLATION_SCHEMA_VERSION = 'israeli-passport-book-na-v5'
+const TRANSLATION_SCHEMA_VERSION = 'form-edits-invalidate-translation-v6'
 
 const DOC_FIELDS = [
   'passportScan',
@@ -119,6 +120,22 @@ export function normalizeStoredTranslation(raw) {
       : [],
     savedAt: typeof raw.savedAt === 'string' && raw.savedAt ? raw.savedAt : null,
   }
+}
+
+/**
+ * Translation saved for this form, only when it was built from these values.
+ * A later edit, including "no previous visa", must not reuse the old text.
+ * @param {unknown} record
+ * @param {Record<string, unknown>} values
+ * @param {{ field?: string, key?: string }[]} [s3Documents]
+ * @param {Record<string, string>} [cleanFileSigs]
+ */
+export function translationMatchesForm(record, values, s3Documents = [], cleanFileSigs = {}) {
+  const stored = normalizeStoredTranslation(record)
+  if (!stored) return null
+  if (stored.fingerprint !== buildTranslationFingerprint(values, s3Documents, cleanFileSigs)) return null
+  if (!previousVisaTranslationAgrees(stored.translated, values)) return null
+  return stored
 }
 
 /**

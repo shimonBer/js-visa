@@ -208,6 +208,33 @@ test('the webhook body is the small v2 contract and a running job is reused', as
     assert.equal(jobJson.documents[0].field, 'passportScan')
     assert.equal(JSON.stringify(jobJson).includes('abc123/passport.jpg'), false)
 
+    const noVisa = baseDeps({
+      loadForm: async () => ({
+        payload: {
+          data: {
+            firstNameEnglish: 'Limor',
+            lastNameEnglish: 'Elbaz',
+            hadUSVisa: 'no',
+            visaNumber: 'L9066286',
+            lastVisaIssueDate: '2016-11-07',
+          },
+          s3Documents: [
+            { field: 'passportScan', key: 'limor/passport.jpg' },
+            { field: 'existingVisaScan', key: 'limor/visa.jpg' },
+          ],
+        },
+      }),
+    })
+    const limor = sent(await postStart(noVisa, { formId: 'limor' }))
+    assert.equal(limor.status, 200)
+    const limorJob = await noVisa.store.get('limor')
+    assert.equal(limorJob.snapshot.data.hadUSVisa, 'no')
+    assert.equal(limorJob.snapshot.data.visaNumber, '')
+    assert.equal(limorJob.snapshot.data.lastVisaIssueDate, '')
+    assert.equal(limorJob.snapshot.documents.some((doc) => doc.field === 'existingVisaScan'), false)
+    assert.equal(limorJob.snapshot.documents.some((doc) => doc.field === 'passportScan'), true)
+    assert.equal(String(limorJob.fingerprint).includes('L9066286'), true)
+
     const wrong = mockRes()
     await handleTranslateJob(mockReq({
       method: 'GET',

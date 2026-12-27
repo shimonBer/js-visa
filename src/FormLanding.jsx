@@ -9,6 +9,7 @@ import FlowPipeline from './FlowPipeline.jsx'
 import { useFlowConfig } from './lib/useFlowConfig.js'
 import { MondayText } from './MondayLogo.jsx'
 import { groupAutofillTargets, translateFormOnly } from './lib/groupAutofill.js'
+import { translationMatchesForm } from './lib/translationCache.js'
 import { assignGroupTab, buildFormRows, formsMatchingQuery } from './lib/leadGroups.js'
 import { compareFormsByLastModifiedDesc, formLastModifiedMs } from '../lib/formTimestamps.js'
 
@@ -206,10 +207,13 @@ export default function FormLanding({
     setRerunPathname(form.pathname)
     try {
       const { payload } = await fetchFormBlobPayload(form.pathname)
-      const reviewText = String(payload?.translation?.translated || '').trim()
       const data = payload?.data && typeof payload.data === 'object' ? payload.data : {}
+      const s3Documents = Array.isArray(payload?.s3Documents) ? payload.s3Documents : []
+      const reviewText = String(
+        translationMatchesForm(payload?.translation, data, s3Documents, {})?.translated || '',
+      ).trim()
       if (!reviewText) {
-        setError('אין תרגום שמור להרצה מחדש. פתחו את הטופס ושלחו אותו שוב.')
+        setError('הטופס השתנה מאז התרגום. פתחו אותו ושלחו שוב למילוי, כדי שהתרגום ייבנה מהנתונים העדכניים.')
         return
       }
       const missingFields = missingFieldsInReviewText(reviewText)

@@ -3,7 +3,7 @@ import { fetchFormBlobPayload, saveFormBlobPayload, setApplicantStatus } from '.
 import { startGrokBotFill } from './grokBotFill.js'
 import { startDs160Translation } from './ds160TranslateClient.js'
 import { translateFormToEnglish } from './translateForm.js'
-import { buildTranslationFingerprint, normalizeStoredTranslation, saveTranslationCache } from './translationCache.js'
+import { buildTranslationFingerprint, normalizeStoredTranslation, saveTranslationCache, translationMatchesForm } from './translationCache.js'
 import { uploadTranslationPdf } from './translationPdf.js'
 
 const ALREADY_HANDLED = new Set([
@@ -72,12 +72,13 @@ export async function translateFormOnly(form, overrides = {}) {
 
   const fingerprint = buildTranslationFingerprint(data, s3Documents, {})
   const stored = normalizeStoredTranslation(payload.translation)
-  let translated = stored && stored.fingerprint === fingerprint ? stored.translated : ''
-  let attachmentLabels = stored && stored.fingerprint === fingerprint ? stored.attachmentLabels : []
+  const matched = translationMatchesForm(payload.translation, data, s3Documents, {})
+  let translated = matched?.translated || ''
+  let attachmentLabels = matched?.attachmentLabels || []
   let nextDocs = s3Documents
 
   if (!translated) {
-    const started = await deps.startDs160Translation({ formId: formKey })
+    const started = await deps.startDs160Translation({ formId: formKey, force: Boolean(stored) })
     if (started?.mode !== 'openai') {
       return { queued: true, jobId: started?.jobId || '', formId: formKey }
     }
@@ -142,9 +143,10 @@ export async function submitFormToAutofill(form, overrides = {}) {
   const formKey = String(data.formUUID || form.formId || '').trim()
   if (!formKey) throw new Error('חסר מזהה טופס')
 
-  const stored = normalizeStoredTranslation(payload.translation)
-  const translated = String(stored?.translated || '').trim()
-  if (!translated) throw new Error('אין תרגום שמור — יש לתרגם תחילה')
+  const s3Documents = Array.isArray(payload.s3Documents) ? payload.s3Documents : []
+  const matched = translationMatchesForm(payload.translation, data, s3Documents, {})
+  const translated = String(matched?.translated || '').trim()
+  if (!translated) throw new Error('הטופס השתנה מאז התרגום. יש לתרגם מחדש לפני המילוי.')
 
   const started = await deps.startGrokBotFill({
     formId: formKey,

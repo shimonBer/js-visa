@@ -29,6 +29,7 @@ import {
 } from '../lib/ds160CityLength.js'
 import { appendConfirmedLogicalWarnings } from '../lib/ds160LogicalWarnings.js'
 import { translateMode } from '../lib/ds160TranslateJob.js'
+import { omitInactivePreviousVisa } from '../src/lib/previousVisaIntake.js'
 import {
   stripMoneyFields,
   translationCopiesForPdfAndAutofill,
@@ -622,6 +623,11 @@ PERSON/ENTITY PAYING FOR TRIP
 
 
 * Have you ever been issued a U.S. Visa? YES/NO
+  Rule: hadUSVisa "yes" → YES. Any other value, including "no" or blank → NO.
+
+  * IF NO:
+    Answer NO and stop. Do not include a visa number, issue date, or any previous-visa follow-up.
+    Ignore visaNumber, lastVisaIssueDate, and existingVisaScan. Those belong only to YES.
 
   * IF YES:
     Rule: populate from existingVisaScan attachment first; fall back to hadUSVisa JSON fields.
@@ -1329,7 +1335,9 @@ passportScan:
 
 existingVisaScan:
 
-* primary source for PREVIOUS U.S. VISA fields
+* use only when hadUSVisa is "yes"
+* if hadUSVisa is not "yes", ignore this attachment completely, even if a visa number is visible on it
+* when hadUSVisa is "yes": primary source for PREVIOUS U.S. VISA fields
 * extract: visa class, issue date, expiration date, visa number, entries
 * if existingVisaScan is absent and hadUSVisa is "yes" → use N/A for sub-fields that cannot be determined
 
@@ -1566,6 +1574,10 @@ export default async function handler(req, res) {
     }
 
     const attachments = Array.isArray(body.attachments) ? body.attachments : []
+    const promptData = omitInactivePreviousVisa(data)
+    const dropVisaScan = promptData !== data
+    const fileMeta = body.fileMeta && typeof body.fileMeta === 'object' ? { ...body.fileMeta } : null
+    if (dropVisaScan && fileMeta) delete fileMeta.existingVisaScan
     /** @type {{ field: string, fileName: string, mimeType: string, bytes: Uint8Array }[]} */
     const binaryAttachments = []
     /** @type {{ field: string, fileName: string }[]} */
@@ -1576,14 +1588,15 @@ export default async function handler(req, res) {
         text:
           USER_PREAMBLE +
           '\n\n--- Form fields (JSON) ---\n' +
-          JSON.stringify(data, null, 2) +
-          (body.fileMeta && typeof body.fileMeta === 'object'
-            ? '\n\n--- File metadata (names only) ---\n' + JSON.stringify(body.fileMeta, null, 2)
+          JSON.stringify(promptData, null, 2) +
+          (fileMeta
+            ? '\n\n--- File metadata (names only) ---\n' + JSON.stringify(fileMeta, null, 2)
             : ''),
       },
     ]
 
     for (const att of attachments) {
+      if (dropVisaScan && String(att?.field || '') === 'existingVisaScan') continue
       const mime = String(att?.mimeType || 'application/octet-stream').split(';')[0].trim()
       const b64 = String(att?.base64 || '').replace(/\s/g, '')
       if (!b64) continue
@@ -1626,6 +1639,7 @@ export default async function handler(req, res) {
     const s3List = Array.isArray(body.s3Documents) ? body.s3Documents : []
 
     for (const field of UPLOAD_DOC_FIELDS) {
+      if (dropVisaScan && field === 'existingVisaScan') continue
       if (fieldsAttached.has(field)) continue
       const meta = s3List.find((d) => d && String(d.field) === field && String(d.key || '').trim())
       if (!meta) continue

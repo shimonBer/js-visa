@@ -4786,9 +4786,10 @@ export function parsePrevTravelFromSource(sectionText) {
   const visaLooksReal = Boolean(visaNumber) && !/^n\/?a|do not know|does not apply$/i.test(visaNumber)
 
   return {
-    // Infer Yes from listed visits/visa numbers so a missed question never clicks No.
-    beenInUs: beenInUsAnswer === true || visits.length > 0,
-    issuedVisa: issuedVisaAnswer === true || visaLooksReal,
+    // Infer Yes from listed visits/visa numbers only when the question itself is missing.
+    // An explicit No wins, even if an older visa number is still sitting in the text.
+    beenInUs: beenInUsAnswer === true || (beenInUsAnswer == null && visits.length > 0),
+    issuedVisa: issuedVisaAnswer === true || (issuedVisaAnswer == null && visaLooksReal),
     beenInUsAnswer,
     issuedVisaAnswer,
     visits,

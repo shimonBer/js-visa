@@ -54,6 +54,7 @@ import {
   loadTranslationCache,
   normalizeStoredTranslation,
   saveTranslationCache,
+  translationMatchesForm,
 } from './lib/translationCache.js'
 import { restoreS3DocumentsIntoForm } from './lib/restoreFormDocumentsFromS3.js'
 import {
@@ -1928,6 +1929,7 @@ export default function DS160IsraelForm({
   ))
   const [pendingSubmit, setPendingSubmit] = useState(false)
   const saveLockRef = useRef(false)
+  const saveWaitRef = useRef(Promise.resolve())
   const executionRef = useRef(
     initialBlob?.execution && typeof initialBlob.execution.snapshot === 'string'
       ? initialBlob.execution
@@ -2192,6 +2194,8 @@ export default function DS160IsraelForm({
   const officialFillSentRef = useRef(false)
   const mondayUploadFlightRef = useRef(false)
   const rememberedTranslateJobRef = useRef('')
+  const translationAwaitingRef = useRef(null)
+  const pendingFillAfterTranslationRef = useRef(false)
   const translatePollApiRef = useRef({ apply: () => {}, start: () => {}, stop: () => {} })
   const [grokFillBusy, setGrokFillBusy] = useState(false)
   const [grokFillNote, setGrokFillNote] = useState('')
@@ -2517,7 +2521,6 @@ export default function DS160IsraelForm({
     const snapshot = getSerializableSnapshot()
     executionRef.current = { submittedAt: now.toISOString(), snapshot }
     baselineRef.current = snapshot
-    lastSavedSnapshotRef.current = snapshot
     userEditedRef.current = false
     editGestureAtRef.current = 0
     setSubmittedAt(now)
@@ -2823,6 +2826,7 @@ export default function DS160IsraelForm({
     const quiet = options?.quiet === true
     const persistDocuments = options?.persistDocuments === true
     const values = getValues()
+    const writtenSnapshot = JSON.stringify(serializeFormValuesForJson(values).data)
     const missingHebrewName = !String(values.firstName || '').trim() || !String(values.lastName || '').trim()
     if (!guestMode && missingHebrewName && !(persistDocuments && loadedBlobKeyRef.current)) {
       if (!quiet) {
@@ -2838,7 +2842,12 @@ export default function DS160IsraelForm({
       }
       return true
     }
-    if (saveLockRef.current) return false
+    if (saveLockRef.current) {
+      try { await saveWaitRef.current } catch { /* the in-flight save reports its own result */ }
+      if (!hasUnsavedChanges()) return true
+    }
+    let releaseSave = () => {}
+    saveWaitRef.current = new Promise((resolve) => { releaseSave = resolve })
     saveLockRef.current = true
     if (quiet) setSavePhase('saving')
     else setAsyncFlow({ phase: 'working', message: '' })
@@ -2866,7 +2875,7 @@ export default function DS160IsraelForm({
       if (blobResult?.pathname && typeof blobResult.pathname === 'string') {
         loadedBlobKeyRef.current = blobResult.pathname
       }
-      lastSavedSnapshotRef.current = getSerializableSnapshot()
+      lastSavedSnapshotRef.current = writtenSnapshot
       const savedAt = new Date()
       setSavedAtDate(savedAt)
       setSavePhase('saved')
@@ -2916,6 +2925,7 @@ export default function DS160IsraelForm({
       return false
     } finally {
       saveLockRef.current = false
+      releaseSave()
     }
   }
   onSaveDraftRef.current = onSaveDraft
@@ -4199,7 +4209,13 @@ export default function DS160IsraelForm({
       return
     }
     const source = String(translateUi.text || '').trim()
+    const current = await savedTranslationText()
     if (!source || grokFillBusy) return
+    if (!current || source !== current) {
+      setGrokFillFailed(true)
+      setGrokFillNote('הטופס השתנה מאז התרגום. הריצו תרגום מחדש לפני המילוי.')
+      return
+    }
     const reviewMissing = missingFieldsInReviewText(source)
     if (reviewMissing.length) {
       setGrokFillFailed(true)
@@ -4355,10 +4371,54 @@ export default function DS160IsraelForm({
   }
 
   async function savedTranslationText() {
-    let source = String(translateUi.text || translationRef.current?.translated || '').trim()
-    if (source) return source
-    const cached = await loadTranslationCache(storageFormId).catch(() => null)
-    return String(cached?.translated || '').trim()
+    const pathname = loadedBlobKeyRef.current
+    if (!pathname) return ''
+    const loaded = await fetchFormBlobPayload(pathname).catch(() => null)
+    const payload = loaded?.payload && typeof loaded.payload === 'object' ? loaded.payload : null
+    const data = payload?.data && typeof payload.data === 'object' ? payload.data : null
+    if (!data) return ''
+    const docs = Array.isArray(payload.s3Documents) ? payload.s3Documents : []
+    const matched = translationMatchesForm(payload.translation, data, docs, {})
+    if (!matched) return ''
+    translationRef.current = matched
+    return String(matched.translated || '').trim()
+  }
+
+  async function sendCurrentFormToAutofill(source, { retry }) {
+    const reviewMissing = missingFieldsInReviewText(source)
+    if (reviewMissing.length) {
+      setAsyncFlow({
+        phase: 'error',
+        message: `אי אפשר להתחיל מילוי DS-160. חסרים שדות: ${reviewMissing.join(' · ')}`,
+      })
+      return false
+    }
+    const values = getValues()
+    const formKey = formUUIDRef.current || storageFormId
+    const result = await startGrokBotFill({
+      formId: formKey,
+      reviewText: source,
+      firstName: values.firstNameEnglish || values.firstName,
+      lastName: values.lastNameEnglish || values.lastName,
+      retry,
+    })
+    if (!result.started) {
+      setAsyncFlow({
+        phase: 'error',
+        message: result.missingFields?.length
+          ? `אי אפשר להתחיל מילוי DS-160. חסרים שדות: ${result.missingFields.join(' · ')}`
+          : (stageDispatchNote(result.error) || 'ההרצה מחדש לא התחילה.'),
+      })
+      return false
+    }
+    const saved = await setApplicantStatus(formKey, 'submitted_for_autofill', { restart: true })
+    applyApplicantStatus(saved.fillStatus || 'submitted_for_autofill', saved.fillStatusAt)
+    officialFillSentRef.current = true
+    recordExecution()
+    void onSaveDraft({ quiet: true })
+    void requestTranslationMondayUpload(formKey)
+    setAsyncFlow({ phase: 'idle', message: retry ? 'נשלח שוב למילוי אוטומטי.' : 'נשלח למילוי אוטומטי.' })
+    return true
   }
 
   async function handleRerunSignup() {
@@ -4420,45 +4480,31 @@ export default function DS160IsraelForm({
     setRerunBusy(true)
     setAsyncFlow({ phase: 'working', message: '' })
     try {
-      const source = await savedTranslationText()
+      const persisted = await onSaveDraft({ quiet: true })
+      if (!persisted) {
+        setAsyncFlow({ phase: 'error', message: 'השמירה נכשלה, המילוי לא נשלח.' })
+        return
+      }
+      let source = await savedTranslationText()
       if (!source) {
-        setAsyncFlow({ phase: 'error', message: 'אין תרגום שמור להרצה מחדש. שלחו את הטופס שוב.' })
+        pendingFillAfterTranslationRef.current = true
+        setAsyncFlow({ phase: 'working', message: 'הטופס השתנה מאז התרגום. מתרגמים מחדש לפני המילוי.' })
+        const started = await handleTranslateToEnglish({ withSave: true, force: true, fresh: true })
+        source = await savedTranslationText()
+        if (source) {
+          pendingFillAfterTranslationRef.current = false
+          await sendCurrentFormToAutofill(source, { retry: ran })
+          return
+        }
+        pendingFillAfterTranslationRef.current = Boolean(started)
+        setAsyncFlow(started
+          ? { phase: 'idle', message: 'הטופס השתנה מאז התרגום. המילוי יישלח כשהתרגום החדש יהיה מוכן.' }
+          : { phase: 'idle', message: '' })
         return
       }
-      const reviewMissing = missingFieldsInReviewText(source)
-      if (reviewMissing.length) {
-        setAsyncFlow({
-          phase: 'error',
-          message: `אי אפשר להתחיל מילוי DS-160. חסרים שדות: ${reviewMissing.join(' · ')}`,
-        })
-        return
-      }
-      const values = getValues()
-      const formKey = formUUIDRef.current || storageFormId
-      const result = await startGrokBotFill({
-        formId: formKey,
-        reviewText: source,
-        firstName: values.firstNameEnglish || values.firstName,
-        lastName: values.lastNameEnglish || values.lastName,
-        retry: ran,
-      })
-      if (!result.started) {
-        setAsyncFlow({
-          phase: 'error',
-          message: result.missingFields?.length
-            ? `אי אפשר להתחיל מילוי DS-160. חסרים שדות: ${result.missingFields.join(' · ')}`
-            : (stageDispatchNote(result.error) || 'ההרצה מחדש לא התחילה.'),
-        })
-        return
-      }
-      const saved = await setApplicantStatus(formKey, 'submitted_for_autofill', { restart: true })
-      applyApplicantStatus(saved.fillStatus || 'submitted_for_autofill', saved.fillStatusAt)
-      officialFillSentRef.current = true
-      recordExecution()
-      void onSaveDraft({ quiet: true })
-      void requestTranslationMondayUpload(formKey)
-      setAsyncFlow({ phase: 'idle', message: ran ? 'נשלח שוב למילוי אוטומטי.' : 'נשלח למילוי אוטומטי.' })
+      await sendCurrentFormToAutofill(source, { retry: ran })
     } catch (e) {
+      pendingFillAfterTranslationRef.current = false
       setAsyncFlow({ phase: 'error', message: e?.message || 'ההרצה מחדש נכשלה.' })
     } finally {
       setRerunBusy(false)
@@ -4623,14 +4669,23 @@ export default function DS160IsraelForm({
     const jobId = String(status?.jobId || '')
     const translated = String(status?.reviewText || '').trim()
     if (!jobId || !translated || rememberedTranslateJobRef.current === jobId) return
-    rememberedTranslateJobRef.current = jobId
-    const values = getValues()
+    const fingerprint = String(status?.fingerprint || '')
+    const pathname = loadedBlobKeyRef.current
+    // Only the snapshot this job translated may be stored. A newer edit must not inherit it.
+    if (!fingerprint || !pathname) return
+    const loaded = await fetchFormBlobPayload(pathname).catch(() => null)
+    const payload = loaded?.payload && typeof loaded.payload === 'object' ? loaded.payload : null
+    const data = payload?.data && typeof payload.data === 'object' ? payload.data : null
+    if (!data) return
+    const docs = Array.isArray(payload.s3Documents) ? payload.s3Documents : []
     const record = {
-      fingerprint: buildTranslationFingerprint(values, s3DocumentsRef.current, cleanDocSigRef.current),
+      fingerprint,
       translated,
       attachmentLabels: [],
       savedAt: new Date().toISOString(),
     }
+    if (!translationMatchesForm(record, data, docs, {})) return
+    rememberedTranslateJobRef.current = jobId
     translationRef.current = record
     try {
       await saveTranslationCache(storageFormId, { ...record, pdfBase64: '' })
@@ -4638,10 +4693,7 @@ export default function DS160IsraelForm({
       console.warn('[translation cache] save failed', e)
     }
     try {
-      await saveFormBlobPayload(
-        buildN8nBody('draft', values, s3DocumentsRef.current),
-        loadedBlobKeyRef.current ?? undefined,
-      )
+      await saveFormBlobPayload({ ...payload, translation: record }, pathname)
       translationPersistedRef.current = true
     } catch (e) {
       console.warn('[translation blob] save failed', e)
@@ -4688,7 +4740,29 @@ export default function DS160IsraelForm({
         mondayUploadError: officialFillSentRef.current ? (status.mondayUploadError || '') : '',
         detail: '',
       }))
-      void rememberRoutineTranslation(status)
+      void rememberRoutineTranslation(status).then(async () => {
+        if (!pendingFillAfterTranslationRef.current) return
+        const awaitingId = String(translationAwaitingRef.current?.jobId || '')
+        if (awaitingId && String(status.jobId || '') !== awaitingId) return
+        const source = await savedTranslationText()
+        if (!source) {
+          pendingFillAfterTranslationRef.current = false
+          setAsyncFlow({
+            phase: 'error',
+            message: 'התרגום החדש לא תואם את הטופס הנוכחי. בדקו את התרגום ושלחו שוב למילוי.',
+          })
+          return
+        }
+        pendingFillAfterTranslationRef.current = false
+        setRerunBusy(true)
+        try {
+          await sendCurrentFormToAutofill(source, { retry: true })
+        } catch (e) {
+          setAsyncFlow({ phase: 'error', message: e?.message || 'המילוי לא התחיל.' })
+        } finally {
+          setRerunBusy(false)
+        }
+      })
       return
     }
     if (status.status === 'invalid') {
@@ -4704,9 +4778,23 @@ export default function DS160IsraelForm({
         detail: '',
         jobId: status.jobId || state.jobId,
       }))
+      if (pendingFillAfterTranslationRef.current) {
+        const awaitingId = String(translationAwaitingRef.current?.jobId || '')
+        if (!awaitingId || awaitingId === String(status.jobId || '')) {
+          pendingFillAfterTranslationRef.current = false
+          setAsyncFlow({ phase: 'error', message: 'התרגום החדש לא הושלם, אז המילוי לא נשלח.' })
+        }
+      }
       return
     }
     const failed = status.status === 'timeout' ? 'timeout' : 'error'
+    if (pendingFillAfterTranslationRef.current) {
+      const awaitingId = String(translationAwaitingRef.current?.jobId || '')
+      if (!awaitingId || awaitingId === String(status.jobId || '')) {
+        pendingFillAfterTranslationRef.current = false
+        setAsyncFlow({ phase: 'error', message: 'התרגום החדש לא הושלם, אז המילוי לא נשלח.' })
+      }
+    }
     setTranslateUi((state) => ({
       ...state,
       open: reviewDialogOpen(state, reveal),
@@ -4877,24 +4965,29 @@ export default function DS160IsraelForm({
     }
     setErrorsRevealed(false)
     recordExecution()
-    if (withSave) {
-      try { await onSaveDraft() } catch { /* non-blocking */ }
-    } else {
-      try { await onSaveDraft({ quiet: true }) } catch { /* the handoff is already recorded */ }
+    const persisted = await onSaveDraft(withSave ? undefined : { quiet: true })
+    if (!persisted) {
+      setTranslateUi((state) => ({
+        ...state,
+        loading: false,
+        error: 'השמירה נכשלה, אז התרגום לא התחיל.',
+      }))
+      return false
     }
     const valuesForTranslate = getValues()
     const fp = buildTranslationFingerprint(
-      valuesForTranslate,
+      serializeFormValuesForJson(valuesForTranslate).data,
       s3DocumentsRef.current,
-      cleanDocSigRef.current,
+      {},
     )
     translateDismissedRef.current = false
     const forceJob = force
       || translateUi.phase === 'error'
       || translateUi.phase === 'timeout'
       || translateUi.phase === 'invalid'
-    const cached = normalizeStoredTranslation(translationRef.current)
-    if (!fresh && !forceJob && cached && cached.fingerprint === fp) {
+    const savedText = !fresh && !forceJob ? await savedTranslationText() : ''
+    const cached = savedText ? normalizeStoredTranslation(translationRef.current) : null
+    if (cached) {
       setTranslateUi({
         open: true,
         text: cached.translated,
@@ -4960,11 +5053,15 @@ export default function DS160IsraelForm({
     const formKey = formUUIDRef.current || storageFormId
     try {
       const started = await startDs160Translation({ formId: formKey, force: forceJob })
+      if (started?.jobId) {
+        translationAwaitingRef.current = { fingerprint: fp, jobId: String(started.jobId) }
+      }
       if (started?.mode === 'openai') {
         stopTranslatePoll()
         let translated = ''
         let attachmentLabels = []
         let pdfBase64 = ''
+        let resolvedPostalCodes = null
         try {
           const result = await translateFormToEnglish(valuesForTranslate, {
             s3Documents: s3DocumentsRef.current,
@@ -4972,11 +5069,12 @@ export default function DS160IsraelForm({
           translated = result.translated
           attachmentLabels = result.attachmentLabels
           pdfBase64 = result.pdfBase64
-          if (result.resolvedPostalCodes?.addressZip) {
-            setValue('addressZip', result.resolvedPostalCodes.addressZip, { shouldDirty: true })
+          resolvedPostalCodes = result.resolvedPostalCodes || null
+          if (resolvedPostalCodes?.addressZip) {
+            setValue('addressZip', resolvedPostalCodes.addressZip, { shouldDirty: true })
           }
-          if (result.resolvedPostalCodes?.mailingZip) {
-            setValue('mailingZip', result.resolvedPostalCodes.mailingZip, { shouldDirty: true })
+          if (resolvedPostalCodes?.mailingZip) {
+            setValue('mailingZip', resolvedPostalCodes.mailingZip, { shouldDirty: true })
           }
         } catch (e) {
           setTranslateUi((s) => ({
@@ -4998,8 +5096,16 @@ export default function DS160IsraelForm({
             console.warn('[translation pdf] upload failed', e)
           }
         }
+        const fingerprinted = { ...valuesForTranslate }
+        if (resolvedPostalCodes?.addressZip) fingerprinted.addressZip = resolvedPostalCodes.addressZip
+        if (resolvedPostalCodes?.mailingZip) fingerprinted.mailingZip = resolvedPostalCodes.mailingZip
+        const savedFp = buildTranslationFingerprint(
+          serializeFormValuesForJson(fingerprinted).data,
+          s3DocumentsRef.current,
+          {},
+        )
         const record = {
-          fingerprint: fp,
+          fingerprint: savedFp,
           translated,
           attachmentLabels,
           savedAt: new Date().toISOString(),
@@ -5007,7 +5113,7 @@ export default function DS160IsraelForm({
         translationRef.current = record
         try {
           await saveFormBlobPayload(
-            buildN8nBody('draft', valuesForTranslate, s3DocumentsRef.current),
+            buildN8nBody('draft', fingerprinted, s3DocumentsRef.current),
             loadedBlobKeyRef.current ?? undefined,
           )
           translationPersistedRef.current = true
@@ -5016,7 +5122,7 @@ export default function DS160IsraelForm({
         }
         try {
           await saveTranslationCache(storageFormId, {
-            fingerprint: fp,
+            fingerprint: savedFp,
             translated,
             attachmentLabels,
             pdfBase64,
@@ -5733,6 +5839,8 @@ export default function DS160IsraelForm({
       stopTranslatePoll()
       translateDismissedRef.current = true
       rememberedTranslateJobRef.current = ''
+      translationAwaitingRef.current = null
+      pendingFillAfterTranslationRef.current = false
       officialFillSentRef.current = false
       setTranslateUi({
         open: false,

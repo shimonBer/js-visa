@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { groupAutofillTargets, translateAndSubmitForm } from '../src/lib/groupAutofill.js'
+import { groupAutofillTargets, submitFormToAutofill, translateAndSubmitForm } from '../src/lib/groupAutofill.js'
 import { buildTranslationFingerprint } from '../src/lib/translationCache.js'
 
 const ready = { pathname: 'forms/a.json', formId: 'a', isComplete: true, fillStatus: 'draft' }
@@ -144,4 +144,69 @@ test('routine mode queues the translation and does not send it to autofill', asy
   assert.equal(result.jobId, 'job-9')
   assert.equal(translated, false)
   assert.equal(filled, false)
+})
+
+test('a changed form is translated again before it is sent to fill', async () => {
+  const current = { firstName: 'Limor', hadUSVisa: 'no', visaNumber: '', formUUID: 'form-limor' }
+  const previous = { firstName: 'Limor', hadUSVisa: 'yes', visaNumber: 'L9066286', formUUID: 'form-limor' }
+  let review = ''
+  await translateAndSubmitForm(
+    { pathname: 'forms/limor.json', formId: 'form-limor' },
+    {
+      fetchFormBlobPayload: async () => ({
+        payload: {
+          data: current,
+          s3Documents: [],
+          translation: {
+            fingerprint: buildTranslationFingerprint(previous, [], {}),
+            translated: 'Have you ever been issued a U.S. Visa? Yes\nVisa Number: L9066286',
+            attachmentLabels: [],
+          },
+        },
+      }),
+      startDs160Translation: async (input) => {
+        assert.equal(input.force, true)
+        return { mode: 'openai' }
+      },
+      translateFormToEnglish: async () => ({
+        translated: 'Have you ever been issued a U.S. Visa? No',
+        attachmentLabels: [],
+        pdfBase64: '',
+      }),
+      uploadTranslationPdf: async () => null,
+      saveFormBlobPayload: async () => {},
+      saveTranslationCache: async () => {},
+      startGrokBotFill: async (input) => {
+        review = input.reviewText
+        return { started: true }
+      },
+      setApplicantStatus: async () => ({ fillStatus: 'submitted_for_autofill' }),
+    },
+  )
+  assert.equal(review, 'Have you ever been issued a U.S. Visa? No')
+})
+
+test('submit refuses a stored translation from an older version of the form', async () => {
+  const current = { firstName: 'Limor', hadUSVisa: 'no', formUUID: 'form-limor' }
+  const previous = { firstName: 'Limor', hadUSVisa: 'yes', visaNumber: 'L9066286', formUUID: 'form-limor' }
+  await assert.rejects(
+    () => submitFormToAutofill(
+      { pathname: 'forms/limor.json', formId: 'form-limor' },
+      {
+        fetchFormBlobPayload: async () => ({
+          payload: {
+            data: current,
+            s3Documents: [],
+            translation: {
+              fingerprint: buildTranslationFingerprint(previous, [], {}),
+              translated: 'Visa Number: L9066286',
+            },
+          },
+        }),
+        startGrokBotFill: async () => { throw new Error('should not fill') },
+        setApplicantStatus: async () => { throw new Error('should not mark sent') },
+      },
+    ),
+    /הטופס השתנה מאז התרגום/,
+  )
 })
