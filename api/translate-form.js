@@ -7,6 +7,7 @@
  */
 
 import { answerSheetSchema, fieldCatalogue } from '../autofill/ds160-fields.js'
+import { syncAttendedHighSchool } from '../lib/syncAttendedHighSchool.js'
 import { buildTranslationPdf } from '../lib/buildTranslationPdf.js'
 import {
   fillMissingInstitutionAddressesInText,
@@ -1497,6 +1498,7 @@ function normalizeUsContactEitherOr(data) {
 
 export function normalizeDs160SourceData(source) {
   const data = applyMilitarySpecializedSkillsToSourceData({ ...source })
+  syncAttendedHighSchool(data)
   const isIsraeliPassport = [data.passportIssuingCountry, data.nationality]
     .some((value) => /^israel(?:i)?$/i.test(String(value || '').trim()))
   if (isIsraeliPassport) {

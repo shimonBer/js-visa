@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "regions": ["arn1"],
-  "buildCommand": "vite build",
+  "buildCommand": "node scripts/fix-attended-high-school.js || true; vite build",
   "outputDirectory": "dist",
   "functions": {
     "api/monday/webhook.js": {

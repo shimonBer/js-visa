@@ -17,6 +17,7 @@ import { mondayIndexFields } from '../lib/mondayFormLink.js'
 import { hasDs160AutofillSuccess } from '../lib/ds160SubmittedPdfs.js'
 import { compareFormsByLastModifiedDesc, resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
 import { isHebrewFullName, isPlaceholderApplicantName, nextStoredName, shownApplicantName } from '../lib/applicantListName.js'
+import { syncAttendedHighSchool } from '../lib/syncAttendedHighSchool.js'
 
 const PREFIX = 'forms/'
 const STATUS_PATH = 'forms-meta/status.json'
@@ -484,6 +485,7 @@ export default async function handler(req, res) {
       // Calculate completeness and attach to payload
       const formData = payload?.data && typeof payload.data === 'object' ? payload.data : {}
       formData.spouseBirthCountryNA = false
+      syncAttendedHighSchool(payload)
       const completeness = calculateCompleteness(formData)
       const nowIso = new Date().toISOString()
       const statusIndex = await readStatusIndex()

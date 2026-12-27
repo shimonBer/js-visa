@@ -27,6 +27,7 @@ import { nextStoredName } from '../lib/applicantListName.js'
 import { fillStatusOnSave, i94StatusFields, paymentStatusFields, resolveShownFillStatus, signupStatusFields } from '../lib/applicantFillStatus.js'
 import { mondayIndexFields } from '../lib/mondayFormLink.js'
 import { mergeGuestPayload } from '../lib/guestFormSave.js'
+import { syncAttendedHighSchool } from '../lib/syncAttendedHighSchool.js'
 
 const PREFIX = 'forms/'
 const STATUS_PATH = 'forms-meta/status.json'
@@ -174,6 +175,7 @@ export default async function handler(req, res) {
       const merged = mergeGuestPayload(stored, body.payload)
       const formData = merged.data && typeof merged.data === 'object' ? merged.data : {}
       formData.spouseBirthCountryNA = false
+      syncAttendedHighSchool(merged)
       const completeness = calculateCompleteness(formData)
       const nowIso = new Date().toISOString()
       const statusIndex = await readStatusIndex()
@@ -283,6 +285,7 @@ export default async function handler(req, res) {
         }
       }
 
+      syncAttendedHighSchool(mergedData)
       const newCompleteness = calculateCompleteness(mergedData)
       const nowIso = new Date().toISOString()
       const createdAt = resolveCreatedAt(payload, { ...payload, data: mergedData }, null)
