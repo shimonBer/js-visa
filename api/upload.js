@@ -109,7 +109,7 @@ function applyUploadCors(req, res) {
   if (!allowed) return
   res.setHeader('Access-Control-Allow-Origin', origin)
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Form-Id, X-File-Name, Authorization')
-  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, DELETE, OPTIONS')
   res.setHeader('Vary', 'Origin')
 }
 
@@ -291,8 +291,51 @@ export default async function handler(req, res) {
     return
   }
 
+  if (req.method === 'DELETE') {
+    const deleteAuth = await authorizeStaffIfPresent(req, 'documentsUpload')
+    if (!deleteAuth.ok) {
+      res.status(deleteAuth.status).json({ error: deleteAuth.error })
+      return
+    }
+    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
+    let rawKey = url.searchParams.get('key')
+    try {
+      rawKey = rawKey == null ? '' : decodeURIComponent(String(rawKey))
+    } catch {
+      rawKey = url.searchParams.get('key')
+    }
+    const key = sanitizeS3ObjectKeyFromQuery(rawKey)
+    if (!key) {
+      res.status(400).json({ error: 'Invalid key' })
+      return
+    }
+    const { isIntakeDocumentKey } = await import('../src/lib/uploadedDocuments.js')
+    if (!isIntakeDocumentKey(key)) {
+      res.status(400).json({ error: 'Only questionnaire scans can be removed' })
+      return
+    }
+    if (!accessKeyId || !secretAccessKey) {
+      res.status(503).json({
+        error: 'S3 upload not configured',
+        code: 'S3_DISABLED',
+      })
+      return
+    }
+    const bucket = resolveBucket()
+    maybeLogAwsEnvSnapshot(bucket, resolveS3Region(), accessKeyId, secretAccessKey)
+    const client = makeS3Client(accessKeyId, secretAccessKey, sessionToken)
+    try {
+      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }))
+      res.status(200).json({ ok: true, key })
+    } catch (e) {
+      console.error('[upload] DeleteObject', e)
+      res.status(500).json({ error: 'S3 delete failed', code: 'DELETE_FAILED' })
+    }
+    return
+  }
+
   if (req.method !== 'POST') {
-    res.setHeader('Allow', 'GET, HEAD, POST, OPTIONS')
+    res.setHeader('Allow', 'GET, HEAD, POST, DELETE, OPTIONS')
     res.status(405).json({ error: 'Method not allowed' })
     return
   }

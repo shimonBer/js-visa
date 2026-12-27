@@ -4,7 +4,7 @@ import PerformingAgentTag from './PerformingAgentTag.jsx'
 import { useForm, useFieldArray, useWatch } from 'react-hook-form'
 import { saveFormDraftToBrowser, loadFormDraftFromBrowser } from './lib/formStorage.js'
 import { serializeFormValuesForJson } from './lib/serializeFormPayload.js'
-import { firstFile, uploadFormDocumentsToS3 } from './lib/uploadFormDocuments.js'
+import { deleteFormDocumentFromS3, firstFile, uploadFormDocumentsToS3 } from './lib/uploadFormDocuments.js'
 import { buildFormId } from './lib/formId.js'
 import { fetchFillStatus, fetchFormBlobPayload, listFormBlobsFromApi, resetApplicantSteps, saveFormBlobPayload, setApplicantStatus } from './lib/formBlob.js'
 import { effectiveDs160FilledAt } from '../lib/applicantFillStatus.js'
@@ -56,6 +56,12 @@ import {
   saveTranslationCache,
 } from './lib/translationCache.js'
 import { restoreS3DocumentsIntoForm } from './lib/restoreFormDocumentsFromS3.js'
+import {
+  extractedFieldClears,
+  ocrKeyForDocumentField,
+  s3KeyForDocumentField,
+  withoutS3DocumentField,
+} from './lib/uploadedDocuments.js'
 import {
   DS160_APPLICATION_FIELD,
   DS160_APPLICATION_FILE,
@@ -206,6 +212,7 @@ function DocumentFileSlot({
   getFieldError,
   accept = 'image/*',
   onFilePicked,
+  onFileRemoved,
   /** @type {FileList|File|null|undefined} */
   watchedValue,
   variant = 'default',
@@ -226,6 +233,27 @@ function DocumentFileSlot({
     setPickedFileName(file.name)
     onFilePicked?.(file)
   }
+
+  const clearFile = (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    const dt = new DataTransfer()
+    setValue(name, dt.files, { shouldValidate: true, shouldDirty: true })
+    setPickedFileName('')
+    if (inputRef.current) inputRef.current.value = ''
+    onFileRemoved?.()
+  }
+
+  const removeButton = displayName ? (
+    <button
+      type="button"
+      onClick={clearFile}
+      className="text-sm font-medium text-red-500 hover:text-red-700"
+      aria-label="הסרת הקובץ שהועלה"
+    >
+      הסרה
+    </button>
+  ) : null
 
   const dragProps = {
     onDragEnter: (e) => {
@@ -314,6 +342,7 @@ function DocumentFileSlot({
             </>
           )}
         </div>
+        {removeButton ? <div className="mt-2 flex justify-center">{removeButton}</div> : null}
         {fieldError && <span className="text-red-500 text-sm mt-1">{fieldError?.message || 'שגיאה בשדה'}</span>}
       </div>
     )
@@ -331,9 +360,12 @@ function DocumentFileSlot({
         {fileInput}
         <p className="text-xs text-slate-500 mt-3 text-center">גרור קובץ לכאן או בחרו מהמכשיר</p>
         {displayName ? (
-          <p className="text-xs font-medium text-green-700 mt-2 text-center truncate" title={displayName}>
-            נבחר: {displayName}
-          </p>
+          <div className="mt-2 flex items-center justify-center gap-3">
+            <p className="min-w-0 truncate text-xs font-medium text-green-700" title={displayName}>
+              נבחר: {displayName}
+            </p>
+            {removeButton}
+          </div>
         ) : null}
       </div>
       {fieldError && <span className="text-red-500 text-sm mt-1">{fieldError?.message || 'שגיאה בשדה'}</span>}
@@ -1087,12 +1119,16 @@ function DateSelectInput({
   const [lYear, setLYear] = useState(init.year)
 
   useEffect(() => {
-    if (!isThreeField && isoValue) {
-      const p = _parseIso(isoValue)
-      setLYear(p.year); setLMonth(p.month); setLDay(p.day)
+    if (isThreeField) return
+    if (!isoValue) {
+      setLYear('')
+      setLMonth('')
+      setLDay('')
+      return
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isoValue])
+    const p = _parseIso(isoValue)
+    setLYear(p.year); setLMonth(p.month); setLDay(p.day)
+  }, [isoValue, isThreeField])
 
   function write(d, mo, yr) {
     if (!name || !setVal) return
@@ -2540,9 +2576,27 @@ export default function DS160IsraelForm({
 
   /** Latest uploaded S3 keys per field — sent with translate so server can fetch bytes for GPT + PDF appendix. */
   const s3DocumentsRef = useRef(/** @type {{ field: string, key: string, bucket?: string }[]} */ ([]))
+  const removedDocumentFieldsRef = useRef(/** @type {Set<string>} */ (new Set()))
+  const documentEpochRef = useRef(/** @type {Record<string, number>} */ ({}))
+
+  function documentEpoch(fieldName) {
+    return documentEpochRef.current[fieldName] || 0
+  }
+
+  function bumpDocumentEpoch(fieldName) {
+    const next = documentEpoch(fieldName) + 1
+    documentEpochRef.current[fieldName] = next
+    return next
+  }
+
+  function documentEpochMatches(fieldName, epoch) {
+    return epoch == null || documentEpoch(fieldName) === epoch
+  }
 
   useEffect(() => {
     const docs = initialBlob?.s3Documents
+    removedDocumentFieldsRef.current = new Set()
+    documentEpochRef.current = {}
     if (Array.isArray(docs) && docs.length > 0) {
       s3DocumentsRef.current = mergeS3DocumentsByField([], docs)
     } else if (initialBlobKey != null && initialBlob != null && (!Array.isArray(docs) || docs.length === 0)) {
@@ -2673,13 +2727,15 @@ export default function DS160IsraelForm({
     if (!initialBlobKey || !Array.isArray(docs) || docs.length === 0) return undefined
     let cancelled = false
     ;(async () => {
-      const { restored } = await restoreS3DocumentsIntoForm(docs, setValue)
+      const { restored } = await restoreS3DocumentsIntoForm(docs, setValue, {
+        skipField: (field) => removedDocumentFieldsRef.current.has(field),
+      })
       if (cancelled) return
       if (hydratingRef.current) captureCleanSnapshot()
       if (restored > 0) {
         const restoredFields = docs
           .map((doc) => (doc && typeof doc.field === 'string' ? doc.field : ''))
-          .filter(Boolean)
+          .filter((field) => field && !removedDocumentFieldsRef.current.has(field))
         cleanDocSigRef.current = {
           ...cleanDocSigRef.current,
           ...cleanSignaturesForFiles(getValues(), restoredFields),
@@ -2765,14 +2821,20 @@ export default function DS160IsraelForm({
 
   const onSaveDraft = async (options = {}) => {
     const quiet = options?.quiet === true
+    const persistDocuments = options?.persistDocuments === true
     const values = getValues()
-    if (!guestMode && (!String(values.firstName || '').trim() || !String(values.lastName || '').trim())) {
+    const missingHebrewName = !String(values.firstName || '').trim() || !String(values.lastName || '').trim()
+    if (!guestMode && missingHebrewName && !(persistDocuments && loadedBlobKeyRef.current)) {
       if (!quiet) {
         setAsyncFlow({
           phase: 'error',
           message: 'יש למלא שם פרטי ושם משפחה בעברית כדי לשמור טיוטה.',
         })
         return false
+      }
+      if (persistDocuments) {
+        const quickBody = buildN8nBody('draft', values, s3DocumentsRef.current)
+        saveFormDraftToBrowser(storageFormId, { lastEvent: 'draft', ...quickBody })
       }
       return true
     }
@@ -2813,28 +2875,28 @@ export default function DS160IsraelForm({
       window.dispatchEvent(new CustomEvent('ds160-forms-changed'))
       // S3 upload runs after the success message — failures are non-blocking.
       try {
-        const { results: uploads, s3Disabled } = await uploadFormDocumentsToS3(storageFormId, [
-          { name: 'passportScan', file: firstFile(values.passportScan) },
-          { name: 'photoScan', file: firstFile(values.photoScan) },
-          { name: 'existingVisaScan', file: firstFile(values.existingVisaScan) },
-          { name: 'socialSecurityScan', file: firstFile(values.socialSecurityScan) },
-          { name: 'americanLicenseScan', file: firstFile(values.americanLicenseScan) },
-          { name: 'extraDocumentScan1', file: firstFile(values.extraDocumentScan1) },
-          { name: 'extraDocumentScan2', file: firstFile(values.extraDocumentScan2) },
-          { name: 'extraDocumentScan3', file: firstFile(values.extraDocumentScan3) },
-        ])
-        const hasFiles = [
-          values.passportScan, values.photoScan, values.existingVisaScan, values.socialSecurityScan,
-          values.americanLicenseScan, values.extraDocumentScan1, values.extraDocumentScan2, values.extraDocumentScan3,
-        ].some((v) => firstFile(v) instanceof File)
+        const latestValues = getValues()
+        const uploadItems = [
+          { name: 'passportScan', file: firstFile(latestValues.passportScan) },
+          { name: 'photoScan', file: firstFile(latestValues.photoScan) },
+          { name: 'existingVisaScan', file: firstFile(latestValues.existingVisaScan) },
+          { name: 'socialSecurityScan', file: firstFile(latestValues.socialSecurityScan) },
+          { name: 'americanLicenseScan', file: firstFile(latestValues.americanLicenseScan) },
+          { name: 'extraDocumentScan1', file: firstFile(latestValues.extraDocumentScan1) },
+          { name: 'extraDocumentScan2', file: firstFile(latestValues.extraDocumentScan2) },
+          { name: 'extraDocumentScan3', file: firstFile(latestValues.extraDocumentScan3) },
+        ].filter((item) => !removedDocumentFieldsRef.current.has(item.name))
+        const { results: uploads, s3Disabled } = await uploadFormDocumentsToS3(storageFormId, uploadItems)
+        const keptUploads = uploads.filter((item) => !removedDocumentFieldsRef.current.has(item.field))
+        const hasFiles = uploadItems.some((item) => item.file instanceof File)
         if (s3Disabled && hasFiles) {
           setAsyncFlow({ phase: 'error', message: 'שמירה הצליחה, אבל קבצי הסריקה לא הועלו (נסה לשמור שוב).' })
         }
-        s3DocumentsRef.current = mergeS3DocumentsByField(s3DocumentsRef.current, uploads)
-        if (uploads.length > 0) {
+        s3DocumentsRef.current = mergeS3DocumentsByField(s3DocumentsRef.current, keptUploads)
+        if (keptUploads.length > 0) {
           cleanDocSigRef.current = {
             ...cleanDocSigRef.current,
-            ...cleanSignaturesForFiles(values, uploads.map((item) => item.field)),
+            ...cleanSignaturesForFiles(latestValues, keptUploads.map((item) => item.field)),
           }
           const fullBody = buildN8nBody('draft', values, s3DocumentsRef.current)
           await persistPayload(fullBody)
@@ -2905,7 +2967,10 @@ export default function DS160IsraelForm({
       extraDocumentScan2: undefined,
       extraDocumentScan3: undefined,
     })
-    await restoreS3DocumentsIntoForm(snap.s3Documents, setValue)
+    removedDocumentFieldsRef.current = new Set()
+    await restoreS3DocumentsIntoForm(snap.s3Documents, setValue, {
+      skipField: (field) => removedDocumentFieldsRef.current.has(field),
+    })
     if (Array.isArray(snap.s3Documents)) {
       s3DocumentsRef.current = mergeS3DocumentsByField([], snap.s3Documents)
     } else {
@@ -2914,11 +2979,12 @@ export default function DS160IsraelForm({
     setAsyncFlow({ phase: 'idle', message: 'טיוטה נטענה מהדפדפן.' })
   }
 
-  async function runPassportOcrFromFile(file) {
+  async function runPassportOcrFromFile(file, epoch) {
     setPassportOcr({ status: 'loading', message: '' })
     beginDocumentCheck('passport', 'דרכון ישראלי', file)
     try {
       const { first, second, passErrors } = await runTwoPassOcr(extractPassportFieldsFromFile, file)
+      if (!documentEpochMatches('passportScan', epoch)) return
       openDocumentCheck({
         documentKey: 'passport',
         title: 'דרכון ישראלי',
@@ -2960,16 +3026,19 @@ export default function DS160IsraelForm({
         setStatus: (message) => setPassportOcr({ status: 'idle', message }),
       })
     } catch (e) {
+      if (!documentEpochMatches('passportScan', epoch)) return
       failDocumentCheck('passport')
       setPassportOcr({ status: 'error', message: e?.message || 'שגיאה בזיהוי דרכון' })
     }
   }
 
-  async function runForeignPassportOcrFromFile(file, index) {
+  async function runForeignPassportOcrFromFile(file, index, epoch) {
+    const fieldName = `foreignNationalities.${index}.scan`
     setForeignPassportOcr(prev => ({ ...prev, [index]: { status: 'loading', message: '' } }))
     beginDocumentCheck(`foreignPassport_${index}`, `דרכון זר ${index + 1}`, file)
     try {
       const { first, second, passErrors } = await runTwoPassOcr(extractForeignPassportNumber, file)
+      if (!documentEpochMatches(fieldName, epoch)) return
       openDocumentCheck({
         documentKey: `foreignPassport_${index}`,
         title: 'דרכון זר',
@@ -2989,16 +3058,18 @@ export default function DS160IsraelForm({
         })),
       })
     } catch (e) {
+      if (!documentEpochMatches(fieldName, epoch)) return
       failDocumentCheck(`foreignPassport_${index}`)
       setForeignPassportOcr(prev => ({ ...prev, [index]: { status: 'error', message: e?.message || 'שגיאה בזיהוי דרכון' } }))
     }
   }
 
-  async function runSocialSecurityOcrFromFile(file) {
+  async function runSocialSecurityOcrFromFile(file, epoch) {
     setSocialSecurityOcr({ status: 'loading', message: '' })
     beginDocumentCheck('socialSecurity', 'כרטיס Social Security', file)
     try {
       const { first, second, passErrors } = await runTwoPassOcr(extractSocialSecurityNumberFromFile, file)
+      if (!documentEpochMatches('socialSecurityScan', epoch)) return
       openDocumentCheck({
         documentKey: 'socialSecurity',
         title: 'כרטיס Social Security',
@@ -3015,16 +3086,18 @@ export default function DS160IsraelForm({
         setStatus: (message) => setSocialSecurityOcr({ status: 'idle', message }),
       })
     } catch (e) {
+      if (!documentEpochMatches('socialSecurityScan', epoch)) return
       failDocumentCheck('socialSecurity')
       setSocialSecurityOcr({ status: 'error', message: e?.message || 'שגיאה בזיהוי כרטיס Social Security' })
     }
   }
 
-  async function runUsLicenseOcrFromFile(file) {
+  async function runUsLicenseOcrFromFile(file, epoch) {
     setUsLicenseOcr({ status: 'loading', message: '' })
     beginDocumentCheck('usLicense', 'רישיון נהיגה אמריקאי', file)
     try {
       const { first, second, passErrors } = await runTwoPassOcr(extractUsLicenseFieldsFromFile, file)
+      if (!documentEpochMatches('americanLicenseScan', epoch)) return
       openDocumentCheck({
         documentKey: 'usLicense',
         title: 'רישיון נהיגה אמריקאי',
@@ -3049,16 +3122,18 @@ export default function DS160IsraelForm({
         setStatus: (message) => setUsLicenseOcr({ status: 'idle', message }),
       })
     } catch (e) {
+      if (!documentEpochMatches('americanLicenseScan', epoch)) return
       failDocumentCheck('usLicense')
       setUsLicenseOcr({ status: 'error', message: e?.message || 'שגיאה בזיהוי רישיון נהיגה' })
     }
   }
 
-  async function runPreviousVisaOcrFromFile(file) {
+  async function runPreviousVisaOcrFromFile(file, epoch) {
     setPreviousVisaOcr({ status: 'loading', message: '' })
     beginDocumentCheck('previousUsVisa', 'ויזה אמריקאית', file)
     try {
       const { first, second, passErrors } = await runTwoPassOcr(extractUsVisaDatesFromFile, file)
+      if (!documentEpochMatches('existingVisaScan', epoch)) return
       openDocumentCheck({
         documentKey: 'previousUsVisa',
         title: 'ויזה אמריקאית',
@@ -3077,14 +3152,20 @@ export default function DS160IsraelForm({
         setStatus: (message) => setPreviousVisaOcr({ status: 'idle', message }),
       })
     } catch (e) {
+      if (!documentEpochMatches('existingVisaScan', epoch)) return
       failDocumentCheck('previousUsVisa')
       setPreviousVisaOcr({ status: 'error', message: e?.message || 'שגיאה בזיהוי ויזה' })
     }
   }
 
-  async function uploadDocumentImmediately(fieldName, file) {
+  async function uploadDocumentImmediately(fieldName, file, epoch) {
     try {
       const { results: uploads, s3Disabled } = await uploadFormDocumentsToS3(storageFormId, [{ name: fieldName, file }])
+      if (!documentEpochMatches(fieldName, epoch) || removedDocumentFieldsRef.current.has(fieldName)) {
+        const staleKey = uploads[0]?.key
+        if (staleKey) void deleteFormDocumentFromS3(staleKey)
+        return
+      }
       if (s3Disabled) {
         console.warn(`[upload] S3 not configured — ${fieldName} was not uploaded.`)
         return
@@ -3099,6 +3180,73 @@ export default function DS160IsraelForm({
     } catch (e) {
       console.warn(`[upload] immediate upload of ${fieldName} failed:`, e?.message)
     }
+  }
+
+  function clearDocumentReview(documentKey) {
+    if (!documentKey) return
+    delete docApplyRef.current[documentKey]
+    setDocPanels((prev) => {
+      if (!prev[documentKey]) return prev
+      const next = { ...prev }
+      delete next[documentKey]
+      return next
+    })
+    const reviews = { ...(getValues('ocrReviews') || {}) }
+    if (reviews[documentKey]) {
+      delete reviews[documentKey]
+      setValue('ocrReviews', reviews, { shouldDirty: true })
+    }
+  }
+
+  function resetOcrStatusForField(fieldName) {
+    if (fieldName === 'passportScan') setPassportOcr({ status: 'idle', message: '' })
+    if (fieldName === 'existingVisaScan') setPreviousVisaOcr({ status: 'idle', message: '' })
+    if (fieldName === 'socialSecurityScan') setSocialSecurityOcr({ status: 'idle', message: '' })
+    if (fieldName === 'americanLicenseScan') setUsLicenseOcr({ status: 'idle', message: '' })
+    const foreign = /^foreignNationalities\.(\d+)\.scan$/.exec(fieldName)
+    if (foreign) {
+      const index = Number(foreign[1])
+      setForeignPassportOcr((prev) => ({ ...prev, [index]: { status: 'idle', message: '' } }))
+    }
+  }
+
+  async function removeUploadedDocument(fieldName) {
+    const documentKey = ocrKeyForDocumentField(fieldName)
+    const review = documentKey ? getValues(`ocrReviews.${documentKey}`) : null
+    const storedKey = s3KeyForDocumentField(s3DocumentsRef.current, fieldName)
+    bumpDocumentEpoch(fieldName)
+    removedDocumentFieldsRef.current.add(fieldName)
+    s3DocumentsRef.current = withoutS3DocumentField(s3DocumentsRef.current, fieldName)
+    if (cleanDocSigRef.current?.[fieldName]) {
+      const nextSigs = { ...cleanDocSigRef.current }
+      delete nextSigs[fieldName]
+      cleanDocSigRef.current = nextSigs
+    }
+    for (const clear of extractedFieldClears(documentKey, getValues(), review)) {
+      setValue(clear.path, clear.value, { shouldDirty: true })
+    }
+    clearDocumentReview(documentKey)
+    resetOcrStatusForField(fieldName)
+    if (translationRef.current) {
+      translationRef.current = null
+      translationPersistedRef.current = false
+      setTranslationReady(false)
+      void clearTranslationCache(storageFormId)
+    }
+    userEditedRef.current = true
+    if (storedKey) void deleteFormDocumentFromS3(storedKey)
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const saved = await onSaveDraftRef.current({ quiet: true, persistDocuments: true })
+      if (saved) break
+      await new Promise((resolve) => window.setTimeout(resolve, 250))
+    }
+  }
+
+  function pickUploadedDocument(fieldName, file, startOcr) {
+    removedDocumentFieldsRef.current.delete(fieldName)
+    const epoch = bumpDocumentEpoch(fieldName)
+    if (typeof startOcr === 'function') void startOcr(file, epoch)
+    void uploadDocumentImmediately(fieldName, file, epoch)
   }
 
   function submittedPdfNameOptions() {
@@ -5913,10 +6061,8 @@ export default function DS160IsraelForm({
                     getFieldError={getFieldError}
                     watchedValue={passportScanWatch}
                     accept="image/*,application/pdf"
-                    onFilePicked={(f) => {
-                      void runPassportOcrFromFile(f)
-                      void uploadDocumentImmediately('passportScan', f)
-                    }}
+                    onFilePicked={(f) => pickUploadedDocument('passportScan', f, runPassportOcrFromFile)}
+                    onFileRemoved={() => { void removeUploadedDocument('passportScan') }}
                   />
                   {renderDocumentCheck('passport')}
                 </div>
@@ -6137,7 +6283,13 @@ export default function DS160IsraelForm({
                                 getFieldError={getFieldError}
                                 watchedValue={w.foreignNationalities?.[i]?.scan}
                                 accept="image/*,application/pdf"
-                                onFilePicked={(f) => void runForeignPassportOcrFromFile(f, i)}
+                                onFilePicked={(f) => {
+                                  const fieldName = `foreignNationalities.${i}.scan`
+                                  removedDocumentFieldsRef.current.delete(fieldName)
+                                  const epoch = bumpDocumentEpoch(fieldName)
+                                  void runForeignPassportOcrFromFile(f, i, epoch)
+                                }}
+                                onFileRemoved={() => { void removeUploadedDocument(`foreignNationalities.${i}.scan`) }}
                               />
                               {renderDocumentCheck(`foreignPassport_${i}`)}
                               {foreignPassportOcr[i]?.status === 'loading' && (
@@ -6198,10 +6350,8 @@ export default function DS160IsraelForm({
                         getFieldError={getFieldError}
                         watchedValue={socialSecurityScanWatch}
                         accept="image/*,application/pdf"
-                        onFilePicked={(f) => {
-                          void runSocialSecurityOcrFromFile(f)
-                          void uploadDocumentImmediately('socialSecurityScan', f)
-                        }}
+                        onFilePicked={(f) => pickUploadedDocument('socialSecurityScan', f, runSocialSecurityOcrFromFile)}
+                        onFileRemoved={() => { void removeUploadedDocument('socialSecurityScan') }}
                       />
                       {socialSecurityOcr.status === 'loading' && <p className="text-sm text-brand">מזהים את המספר מהכרטיס…</p>}
                       {socialSecurityOcr.status === 'error' && <p className="text-sm text-red-600">{socialSecurityOcr.message}</p>}
@@ -7034,10 +7184,8 @@ export default function DS160IsraelForm({
                           getFieldError={getFieldError}
                           watchedValue={americanLicenseScanWatch}
                           accept="image/*,application/pdf"
-                          onFilePicked={(f) => {
-                            void runUsLicenseOcrFromFile(f)
-                            void uploadDocumentImmediately('americanLicenseScan', f)
-                          }}
+                          onFilePicked={(f) => pickUploadedDocument('americanLicenseScan', f, runUsLicenseOcrFromFile)}
+                          onFileRemoved={() => { void removeUploadedDocument('americanLicenseScan') }}
                         />
                         {renderDocumentCheck('usLicense')}
                       </div>
@@ -7120,10 +7268,8 @@ export default function DS160IsraelForm({
                           getFieldError={getFieldError}
                           watchedValue={existingVisaScanWatch}
                           accept="image/*,application/pdf"
-                          onFilePicked={(f) => {
-                            void runPreviousVisaOcrFromFile(f)
-                            void uploadDocumentImmediately('existingVisaScan', f)
-                          }}
+                          onFilePicked={(f) => pickUploadedDocument('existingVisaScan', f, runPreviousVisaOcrFromFile)}
+                          onFileRemoved={() => { void removeUploadedDocument('existingVisaScan') }}
                         />
                         {renderDocumentCheck('previousUsVisa')}
                       </div>
@@ -8435,7 +8581,8 @@ export default function DS160IsraelForm({
                 getFieldError={getFieldError}
                 watchedValue={extraDocumentScan1Watch}
                 accept="image/*,application/pdf"
-                onFilePicked={(f) => void uploadDocumentImmediately('extraDocumentScan1', f)}
+                onFilePicked={(f) => pickUploadedDocument('extraDocumentScan1', f)}
+                onFileRemoved={() => { void removeUploadedDocument('extraDocumentScan1') }}
               />
               <DocumentFileSlot
                 label="מסמך נוסף 2"
@@ -8445,7 +8592,8 @@ export default function DS160IsraelForm({
                 getFieldError={getFieldError}
                 watchedValue={extraDocumentScan2Watch}
                 accept="image/*,application/pdf"
-                onFilePicked={(f) => void uploadDocumentImmediately('extraDocumentScan2', f)}
+                onFilePicked={(f) => pickUploadedDocument('extraDocumentScan2', f)}
+                onFileRemoved={() => { void removeUploadedDocument('extraDocumentScan2') }}
               />
               <DocumentFileSlot
                 label="מסמך נוסף 3"
@@ -8455,7 +8603,8 @@ export default function DS160IsraelForm({
                 getFieldError={getFieldError}
                 watchedValue={extraDocumentScan3Watch}
                 accept="image/*,application/pdf"
-                onFilePicked={(f) => void uploadDocumentImmediately('extraDocumentScan3', f)}
+                onFilePicked={(f) => pickUploadedDocument('extraDocumentScan3', f)}
+                onFileRemoved={() => { void removeUploadedDocument('extraDocumentScan3') }}
               />
             </div>
           </section>

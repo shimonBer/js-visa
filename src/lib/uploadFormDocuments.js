@@ -83,3 +83,28 @@ export async function uploadFormDocumentsToS3(formId, items, opts = {}) {
   }
   return { results, s3Disabled: false }
 }
+
+/**
+ * Deletes one intake scan from S3. Later translation and fill steps read `s3Documents`,
+ * so a failed delete still leaves the form unused once that list no longer names the file.
+ *
+ * @param {string} key
+ * @param {{ uploadUrl?: string }} [opts]
+ * @returns {Promise<boolean>}
+ */
+export async function deleteFormDocumentFromS3(key, opts = {}) {
+  const base = resolveUploadApiBase(opts)
+  const objectKey = String(key || '').trim()
+  if (!base || !objectKey) return false
+
+  const url = new URL(base, typeof window !== 'undefined' ? window.location.origin : 'http://localhost')
+  url.searchParams.set('key', objectKey)
+  const res = await fetch(url.toString(), {
+    method: 'DELETE',
+    headers: { ...authHeaders() },
+  })
+  if (res.status === 404 || res.ok) return true
+  const text = await res.text()
+  console.warn('[upload] delete failed', { key: objectKey, status: res.status, body: text.slice(0, 300) })
+  return false
+}
