@@ -54,7 +54,7 @@ function GroupDetail({ groupKey, forms, onOpenForm, onBack, onSaveBeforeLeave })
   const groupName = shell?.displayName || people.map((p) => p.displayName?.split(' ').pop()).filter(Boolean)[0] || 'קבוצת נוסעים'
   const lastUpdate = Math.max(0, ...members.map(formLastModifiedMs))
   const readyForTranslation = groupAutofillTargets(members)
-  const linkedMonday = shell?.mondayItemUrl || people[0]?.mondayItemUrl || ''
+  const linkedMonday = shell?.mondayItemUrl || people[0]?.mondayParentItemUrl || people[0]?.mondayItemUrl || ''
 
   const handleOpenMember = useCallback(async (pathname) => {
     if (typeof onSaveBeforeLeave === 'function') {

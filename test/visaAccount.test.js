@@ -697,3 +697,42 @@ test('a credentials Monday update escapes HTML and does not log the password', a
     console.error = original
   }
 })
+
+test('a family member visa-account comment posts to the parent Monday item', async () => {
+  process.env.GROK_BOT_WEBHOOK_KEY = SECRET
+  const familyForm = {
+    ...FORM,
+    parentId: 'parent-form',
+    mondayItemId: '777',
+    mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/777',
+    mondayParentItemId: '100',
+    mondayParentItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/100',
+  }
+  const built = buildVisaAccountPost({
+    formId: 'form-1',
+    data: familyForm,
+    publicOrigin: 'https://portal.example',
+    secret: SECRET,
+  })
+  const reports = []
+  const res = response()
+  await handleVisaAccountStatus(request({
+    token: built.post.statusUpdate.token,
+    body: {
+      formId: 'form-1',
+      status: 'finished_success',
+      username: 'usvisa-dana-cohen-AA00FNI7C7',
+    },
+  }), res, {
+    setStatus: async () => ({ ok: true, signupStatus: 'finished_success', unchanged: false }),
+    loadForm: async () => ({ pathname: 'forms/form-1.json', payload: { data: familyForm } }),
+    saveForm: async () => true,
+    reportUsername: async (input) => {
+      reports.push(input)
+      return { posted: true }
+    },
+  })
+  assert.equal(res.statusCode, 200)
+  assert.equal(JSON.parse(res.body).mondayPosted, true)
+  assert.equal(reports[0].itemId, '100')
+})

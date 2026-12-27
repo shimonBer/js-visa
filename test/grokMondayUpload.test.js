@@ -9,7 +9,7 @@ import {
   submittedPdfUpdateBody,
   uploadGrokPdfToMonday,
 } from '../lib/grokMondayUpload.js'
-import { canonicalMondayLink, mondayContactForMember, mondayItemIdForSave } from '../lib/mondayTarget.js'
+import { canonicalMondayLink, mondayContactForMember, mondayItemIdForSave, mondayPostLink } from '../lib/mondayTarget.js'
 
 const REVIEW = `
 Surname: BITON
@@ -42,13 +42,14 @@ test('form contact wins the same fields the translation upload sends', () => {
   assert.deepEqual(contact.uploadedKeys, ['form-1/nira_biton_ds160-confirmation.pdf'])
 })
 
-test('a linked form uploads Monday files to its own item', () => {
+test('a family member uploads Monday files to the parent item', () => {
   const child = {
     parentId: 'parent',
     phoneCountryCode: '+972',
     phoneNumber: '501111111',
     email: 'child@example.com',
     mondayItemId: 'child-card',
+    mondayParentItemId: 'leader-card',
     mondayDs160PdfKeys: 'child/file.pdf',
   }
   const leader = {
@@ -58,13 +59,13 @@ test('a linked form uploads Monday files to its own item', () => {
     mondayItemId: 'leader-card',
   }
   const routed = mondayContactForMember(child, leader)
-  assert.equal(routed.routedToLeader, false)
-  assert.equal(routed.mondayItemId, 'child-card')
+  assert.equal(routed.routedToLeader, true)
+  assert.equal(routed.mondayItemId, 'leader-card')
   assert.equal(routed.phone, '972502222222')
   assert.equal(routed.email, 'leader@example.com')
   assert.deepEqual(routed.uploadedKeys, ['child/file.pdf'])
 
-  const inherited = mondayContactForMember({ ...child, mondayItemId: '' }, leader)
+  const inherited = mondayContactForMember({ ...child, mondayItemId: '', mondayParentItemId: '' }, leader)
   assert.equal(inherited.routedToLeader, true)
   assert.equal(inherited.mondayItemId, 'leader-card')
 
@@ -91,7 +92,7 @@ test('a portal pulse URL wins over a stale monday item id', () => {
   assert.equal(link.mondayItemUrl, 'https://jvisa-team.monday.com/boards/9/pulses/555001')
 })
 
-test('a family subitem keeps its own pulse URL', () => {
+test('a family member posts to the stored parent pulse, not the subitem', () => {
   const link = canonicalMondayLink({
     formData: {
       parentId: 'parent',
@@ -101,16 +102,47 @@ test('a family subitem keeps its own pulse URL', () => {
     statusRow: { mondayItemId: 'leader-card' },
   })
   assert.equal(link.mondayItemId, '777')
+  const posted = mondayPostLink({
+    formData: {
+      parentId: 'parent',
+      mondayItemId: '777',
+      mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/777',
+      mondayParentItemId: '100',
+      mondayParentItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/100',
+    },
+  })
+  assert.equal(posted.mondayItemId, '100')
   const routed = mondayContactForMember(
     {
       parentId: 'parent',
-      mondayItemId: 'leader-card',
+      mondayItemId: '777',
       mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/777',
     },
-    { mondayItemId: 'leader-card', mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/100' },
+    { mondayItemId: '100', mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/100' },
   )
-  assert.equal(routed.routedToLeader, false)
-  assert.equal(routed.mondayItemId, '777')
+  assert.equal(routed.routedToLeader, true)
+  assert.equal(routed.mondayItemId, '100')
+})
+
+test('a family member without a recoverable parent card is left unlinked', () => {
+  const posted = mondayPostLink({
+    formData: {
+      parentId: 'parent',
+      mondayItemId: '777',
+      mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/777',
+    },
+  })
+  assert.equal(posted.mondayItemId, '')
+  const routed = mondayContactForMember(
+    {
+      parentId: 'parent',
+      mondayItemId: '777',
+      mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/777',
+    },
+    null,
+  )
+  assert.equal(routed.leaderMissing, true)
+  assert.equal(routed.mondayItemId, '')
 })
 
 test('an unlinked form has no Monday card to attach to', () => {
@@ -161,22 +193,80 @@ test('upload uses the pulse id from the portal Monday URL', async () => {
   assert.equal(saved[1].index[form.pathname].mondayItemUrl, 'https://jvisa-team.monday.com/boards/9/pulses/555001')
 })
 
-test('a family subitem upload stays on its own Monday card', async () => {
+test('a family subitem upload goes to the parent Monday card', async () => {
   const { form, index } = formRecord(
     {
       parentId: 'parent-form',
-      mondayItemId: 'leader-card',
+      mondayItemId: '777',
       mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/777',
+      mondayParentItemId: '100',
+      mondayParentItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/100',
     },
-    { mondayItemId: 'leader-card', mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/777' },
+    {
+      parentId: 'parent-form',
+      mondayItemId: '777',
+      mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/777',
+      mondayParentItemId: '100',
+      mondayParentItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/100',
+    },
   )
   const sent = []
+  const saved = []
   const result = await uploadGrokPdfToMonday({
     formId: 'child-form',
     fileName: 'eran_venuno_ds160-application.pdf',
     pdf: Buffer.from('%PDF'),
     readFormUpload: async () => ({ ok: false }),
     loadForm: async () => form,
+    readStatus: async () => index,
+    savePayload: async (pathname, payload) => { saved.push({ pathname, payload }) },
+    writeStatus: async (next) => { saved.push({ index: next }) },
+    sendPdf: async (body) => {
+      sent.push(body.mondayItemId)
+      return { itemId: body.mondayItemId }
+    },
+    mondayEnv: { apiToken: 't', boardId: '9' },
+  })
+  assert.equal(result.itemId, '100')
+  assert.deepEqual(sent, ['100'])
+  assert.equal(saved[0].payload.data.mondayItemId, '777')
+  assert.equal(saved[0].payload.data.mondayItemUrl, 'https://jvisa-team.monday.com/boards/9/pulses/777')
+})
+
+test('a family upload recovers the parent card from the family shell', async () => {
+  const childPath = 'forms/child_child-form.json'
+  const parentPath = 'forms/parent_parent-form.json'
+  const child = {
+    pathname: childPath,
+    payload: {
+      data: {
+        parentId: 'parent-form',
+        mondayItemId: '777',
+        mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/777',
+      },
+    },
+  }
+  const parent = {
+    pathname: parentPath,
+    payload: {
+      data: {
+        familyShell: true,
+        mondayItemId: '100',
+        mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/100',
+      },
+    },
+  }
+  const index = {
+    [childPath]: { parentId: 'parent-form', mondayItemId: '777' },
+    [parentPath]: { mondayItemId: '100', mondayItemUrl: 'https://jvisa-team.monday.com/boards/9/pulses/100' },
+  }
+  const sent = []
+  const result = await uploadGrokPdfToMonday({
+    formId: 'child-form',
+    fileName: 'eran_venuno_ds160-application.pdf',
+    pdf: Buffer.from('%PDF'),
+    readFormUpload: async () => ({ ok: false }),
+    loadForm: async (id) => (id === 'parent-form' ? parent : child),
     readStatus: async () => index,
     savePayload: async () => {},
     writeStatus: async () => {},
@@ -186,8 +276,8 @@ test('a family subitem upload stays on its own Monday card', async () => {
     },
     mondayEnv: { apiToken: 't', boardId: '9' },
   })
-  assert.equal(result.itemId, '777')
-  assert.deepEqual(sent, ['777'])
+  assert.equal(result.itemId, '100')
+  assert.deepEqual(sent, ['100'])
 })
 
 test('an unlinked form is not attached to a searched Monday card', async () => {
