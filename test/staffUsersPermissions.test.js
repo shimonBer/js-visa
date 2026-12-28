@@ -173,6 +173,34 @@ test('agent can treat cases and cannot manage users or delete documents', async 
   assert.equal(adminUsers.status, 200)
 })
 
+test('authorizeStaff on allowed requests does not rewrite the staff store', async () => {
+  const { store } = installEnv()
+  await bootstrapAdmin({ email: 'owner@example.com' })
+  lastMail = []
+  setStaffMailerForTests(async (message) => {
+    lastMail.push(message)
+    return { ok: true }
+  })
+  const token = await loginAfterActivation('owner@example.com')
+  const before = await store.read()
+  let writes = 0
+  const originalWrite = store.write.bind(store)
+  store.write = async (next) => {
+    writes += 1
+    return originalWrite(next)
+  }
+
+  const allowed = await authorizeStaff({ headers: { authorization: `Bearer ${token}` } }, 'casesRead')
+  assert.equal(allowed.ok, true)
+  const denied = await authorizeStaff({ headers: { authorization: `Bearer ${token}` } }, 'notARealPermission')
+  assert.equal(denied.status, 403)
+  assert.equal(writes, 0)
+
+  const after = await store.read()
+  assert.deepEqual(after.sessions, before.sessions)
+  assert.equal(after.audit.length, before.audit.length)
+})
+
 test('permission denial, unknown role shape, string flags, and read failure fail closed', async () => {
   installEnv()
   await bootstrapAdmin({ email: 'owner@example.com' })
