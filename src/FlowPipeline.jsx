@@ -120,10 +120,11 @@ function stageTitle(stage) {
 }
 
 function StageFailureReason({ stage, align = 'center' }) {
-  if (stage.id !== 'signup' || (stage.state !== 'failed' && stage.state !== 'existing') || !stage.failureDetail) return null
+  const onThisStage = stage.id === 'signup' || stage.id === 'ds-160'
+  if (!onThisStage || (stage.state !== 'failed' && stage.state !== 'existing') || !stage.failureDetail) return null
   return (
     <span
-      data-signup-failure=""
+      {...(stage.id === 'signup' ? { 'data-signup-failure': '' } : { 'data-fill-failure': '' })}
       role="status"
       className={`mt-1 whitespace-normal text-[11px] font-medium leading-snug ${
         stage.state === 'existing' ? 'text-amber-800' : 'text-red-700'

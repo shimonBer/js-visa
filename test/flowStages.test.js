@@ -144,6 +144,7 @@ test('a failed official filling does not advance to Monday', () => {
   ])
   assert.match(flow.summary, /captcha/)
   assert.match(flow.nextText, /שוב/)
+  assert.equal(flow.stages.find((stage) => stage.id === 'ds-160').failureDetail, 'captcha')
 })
 
 test('a successful CEAC filing is not painted as waiting for Monday', () => {

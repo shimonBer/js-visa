@@ -267,8 +267,16 @@ function applyStageFailures(stages, record) {
     if (stage.id === 'monday' && record?.mondayFailed && stage.state !== 'disabled') {
       return { ...stage, state: 'failed' }
     }
-    return applyLaterStageState(stage, record)
+    return applyOfficialFillFailure(applyLaterStageState(stage, record), record)
   })
+}
+
+/** The DS-160 agent's failure sits on the official-fill stage, the same way a signup failure sits on registration. */
+function applyOfficialFillFailure(stage, record) {
+  if (stage.id !== 'ds-160' || stage.state !== 'failed') return stage
+  const failureDetail = String(record?.fillDetail || '').trim().slice(0, 300)
+  if (!failureDetail) return stage
+  return { ...stage, failureDetail, failureNote: failureDetail }
 }
 
 function i94StageState(record) {
