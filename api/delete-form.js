@@ -1,16 +1,22 @@
 /**
  * POST /api/delete-form
  * Body: JSON { pathname: string } — must be a `forms/*.json` path.
- * Loads the form JSON, deletes referenced document objects, then deletes the form JSON.
+ * Loads the form JSON, deletes referenced document objects that no remaining
+ * copy of the same form still uses, deletes the form JSON, and drops that
+ * path from the status index.
  */
 
 import { DeleteObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { authorizeStaff } from '../lib/staffAuthorize.js'
+import {
+  collectFormDocumentKeys,
+  formIdFromPayload,
+  isAllowedFormPathname,
+  keysSafeToDelete,
+  listRemainingFormCopies,
+} from '../lib/deleteStoredForm.js'
 import { deleteFormObject, formStoreMode, formStoreReady, getFormObject } from '../lib/formObjectStore.js'
-import { ds160SubmittedPdfKeys } from '../lib/ds160SubmittedPdfs.js'
-import { translationPdfKey } from '../lib/translationPdf.js'
-
-const PREFIX = 'forms/'
+import { removeStatusIndexPath } from '../lib/formStatusIndex.js'
 
 const DEFAULT_BUCKET = 'jvisa-us'
 const DEFAULT_REGION = 'eu-north-1'
@@ -26,32 +32,6 @@ function resolveS3Region() {
     process.env.AWS_S3_REGION?.trim() ||
     process.env.AWS_REGION?.trim()
   return explicit || DEFAULT_REGION
-}
-
-/** Same rules as api/upload.js — only delete keys that pass this gate. */
-function sanitizeFormId(formId) {
-  const s = String(formId ?? '').trim().slice(0, 120)
-  if (!/^[a-zA-Z0-9_-]+$/.test(s)) return null
-  return s
-}
-
-function sanitizeS3ObjectKey(raw) {
-  const s = String(raw ?? '').trim()
-  if (!s || s.length > 920 || s.includes('..')) return null
-  const slash = s.indexOf('/')
-  if (slash < 1) return null
-  const formId = sanitizeFormId(s.slice(0, slash))
-  const rest = s.slice(slash + 1)
-  if (!formId || !rest || rest.includes('/')) return null
-  if (!/^[a-zA-Z0-9_.-]+$/.test(rest) || rest.length > 200) return null
-  return `${formId}/${rest}`
-}
-
-function isAllowedBlobPathname(pathname) {
-  if (typeof pathname !== 'string') return false
-  if (pathname.length > 500 || pathname.includes('..')) return false
-  if (!pathname.startsWith(PREFIX) || !pathname.endsWith('.json')) return false
-  return true
 }
 
 /** @param {import('http').IncomingMessage} req */
@@ -117,7 +97,7 @@ export default async function handler(req, res) {
   }
 
   const pathname = typeof body.pathname === 'string' ? body.pathname.trim() : ''
-  if (!isAllowedBlobPathname(pathname)) {
+  if (!isAllowedFormPathname(pathname)) {
     return res.status(400).json({ error: 'Invalid pathname (expected forms/… .json)' })
   }
 
@@ -141,48 +121,28 @@ export default async function handler(req, res) {
     const accessKeyId = process.env.AWS_ACCESS_KEY_ID?.trim()
     const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY?.trim()
     const sessionToken = process.env.AWS_SESSION_TOKEN?.trim()
+    const collected = collectFormDocumentKeys(payload)
+    s3Errors.push(...collected.errors)
 
     if (accessKeyId && secretAccessKey) {
       const bucket = resolveBucket()
       const client = makeS3Client(accessKeyId, secretAccessKey, sessionToken)
-      const docs = Array.isArray(payload?.s3Documents) ? payload.s3Documents : []
-      const seen = new Set()
-      const keysToDelete = []
-      for (const doc of docs) {
-        const rawKey = doc && typeof doc.key === 'string' ? doc.key : ''
-        const key = sanitizeS3ObjectKey(rawKey)
-        if (!key) {
-          if (rawKey) s3Errors.push({ key: rawKey, error: 'Invalid S3 key in payload' })
-          continue
+      let remainingPayloads = []
+      let remainingScanFailed = false
+      const formId = formIdFromPayload(payload)
+      if (formId) {
+        try {
+          remainingPayloads = await listRemainingFormCopies(formId, pathname)
+        } catch (err) {
+          remainingScanFailed = true
+          console.warn('[delete-form] remaining copy scan failed:', err?.message || err)
         }
-        if (seen.has(key)) continue
-        seen.add(key)
-        keysToDelete.push(key)
       }
-      const formId =
-        (typeof payload?.data?.formUUID === 'string' && payload.data.formUUID.trim()) ||
-        (typeof payload?.formId === 'string' && payload.formId.trim()) ||
-        ''
-      const nameOptions = {
-        firstName: payload?.data?.firstNameEnglish || payload?.data?.firstName,
-        lastName: payload?.data?.lastNameEnglish || payload?.data?.lastName,
-      }
-      for (const item of [
-        ...ds160SubmittedPdfKeys(formId),
-        ...ds160SubmittedPdfKeys(formId, nameOptions),
-      ]) {
-        const key = sanitizeS3ObjectKey(item.key)
-        if (!key || seen.has(key)) continue
-        seen.add(key)
-        keysToDelete.push(key)
-      }
-      const translationKey = sanitizeS3ObjectKey(translationPdfKey(formId))
-      if (translationKey && !seen.has(translationKey)) {
-        seen.add(translationKey)
-        keysToDelete.push(translationKey)
-      }
+      const planned = remainingScanFailed
+        ? { keys: [] }
+        : keysSafeToDelete(payload, remainingPayloads)
 
-      for (const key of keysToDelete) {
+      for (const key of planned.keys) {
         try {
           await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }))
           s3Deleted.push(key)
@@ -200,6 +160,11 @@ export default async function handler(req, res) {
     }
 
     await deleteFormObject(pathname)
+    try {
+      await removeStatusIndexPath(pathname)
+    } catch (err) {
+      console.warn('[delete-form] status index cleanup failed:', err?.message || err)
+    }
 
     return res.status(200).json({
       ok: true,

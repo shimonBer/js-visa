@@ -78,7 +78,11 @@ export async function translateFormOnly(form, overrides = {}) {
   let nextDocs = s3Documents
 
   if (!translated) {
-    const started = await deps.startDs160Translation({ formId: formKey, force: Boolean(stored) })
+    const started = await deps.startDs160Translation({
+      formId: formKey,
+      pathname,
+      force: Boolean(stored),
+    })
     if (started?.mode !== 'openai') {
       return { queued: true, jobId: started?.jobId || '', formId: formKey }
     }

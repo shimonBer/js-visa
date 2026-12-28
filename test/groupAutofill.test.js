@@ -124,6 +124,7 @@ test('routine mode queues the translation and does not send it to autofill', asy
       }),
       startDs160Translation: async (input) => {
         assert.equal(input.formId, 'form-9')
+        assert.equal(input.pathname, 'forms/q.json')
         return { jobId: 'job-9', status: 'queued' }
       },
       translateFormToEnglish: async () => {

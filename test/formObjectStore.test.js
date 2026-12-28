@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   formStoreMode,
+  formStoreReady,
   isFormObjectKey,
   putFormObject,
   shouldCopyFormObject,
@@ -34,6 +35,9 @@ test('FORM_STORE defaults to blob', () => {
   assert.equal(formStoreMode(), 's3')
   process.env.FORM_STORE = 'Blob'
   assert.equal(formStoreMode(), 'blob')
+  process.env.FORM_STORE = 'memory'
+  assert.equal(formStoreMode(), 'memory')
+  assert.equal(formStoreReady(), true)
   if (prev === undefined) delete process.env.FORM_STORE
   else process.env.FORM_STORE = prev
 })

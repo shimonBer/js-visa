@@ -21,11 +21,14 @@ export async function fetchDs160TranslateMode(fetchImpl = globalThis.fetch) {
   return json.mode === 'openai' ? 'openai' : 'routine'
 }
 
-export async function startDs160Translation({ formId, force = false } = {}, fetchImpl = globalThis.fetch) {
+export async function startDs160Translation({ formId, pathname, force = false } = {}, fetchImpl = globalThis.fetch) {
+  const body = { formId, force: force === true }
+  const path = String(pathname || '').trim()
+  if (path) body.pathname = path
   const res = await fetchImpl('/api/ds160/translate/start', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeaders() },
-    body: JSON.stringify({ formId, force: force === true }),
+    body: JSON.stringify(body),
   })
   const json = await readJson(res)
   if (!res.ok) {

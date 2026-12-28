@@ -5054,7 +5054,11 @@ export default function DS160IsraelForm({
     setTranslateUi((s) => ({ ...s, loading: true, error: '', reused: false }))
     const formKey = formUUIDRef.current || storageFormId
     try {
-      const started = await startDs160Translation({ formId: formKey, force: forceJob })
+      const started = await startDs160Translation({
+        formId: formKey,
+        pathname: loadedBlobKeyRef.current || undefined,
+        force: forceJob,
+      })
       if (started?.jobId) {
         translationAwaitingRef.current = { fingerprint: fp, jobId: String(started.jobId) }
       }
