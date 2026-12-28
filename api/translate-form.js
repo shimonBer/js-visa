@@ -152,6 +152,7 @@ For ALL DS-160 YES/NO questions:
 
 * If evidence exists for YES → write YES
 * If no evidence exists → write NO
+* Exception: "Have you attended any educational institutions at a secondary level or above?" is only about schools already finished. A current STUDENT at a high school (תיכון, מקיף, comprehensive school, high school, בי"ס) has not finished. That present school is not evidence for YES. If hasEducation is "no", write No and stop. Do not add the school or its dates, and do not mark Attendance From or Attendance To as ❗ MISSING.
 
 Examples:
 
@@ -1100,7 +1101,10 @@ deceased spouse on its own page.
 🟦 EDUCATION
 
 * Have you attended any educational institutions at a secondary level or above?
-  Rule: use hasEducation field (yes → YES, no → NO); default NO if absent
+  Rule: use hasEducation (yes → YES, no → NO). If hasEducation is absent, write NO.
+  This question is past schools only. A current high-school student has not finished, so NO is a complete answer.
+  Treat the applicant as a current high-school student when currentOccupation is STUDENT and any of these is true: studentLevel is high_school, or the present school name is a high school (תיכון, מקיף, comprehensive, high school, בי"ס), or there is studentStartDate and no end date.
+  The present school (for example בי"ס מקיף אורט הנרי רונסון, started 01/09/2023) stays on Present Work only. Do not copy it here. Do not invent Attendance From or Attendance To. Do not mark those dates ❗ MISSING. Do not override an explicit hasEducation "no" because the present school exists.
 
   * IF YES: iterate over the educationRecords array. For each entry output:
 
@@ -1405,6 +1409,7 @@ The output must:
 * allow Hebrew only as the complete value of "Full Name in Native Alphabet"; no other output may contain Hebrew characters
 * always answer YES/NO questions
 * use NO when no evidence indicates YES
+* a current high-school student who has not finished answers No to secondary education; the present school is not evidence for Yes
 * for every YES/NO question always write the question + answer; if NO, stop there (no sub-fields)
 * use ❗ MISSING only for unavailable required factual information
 * never omit fields or sections

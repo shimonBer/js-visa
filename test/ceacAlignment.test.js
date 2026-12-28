@@ -17,4 +17,6 @@ test('translation prompt keeps the CEAC payer, marital, and security mappings', 
   assert.match(SYSTEM_PROMPT, /interviewLocation "jerusalem" → Jerusalem/)
   assert.match(SYSTEM_PROMPT, /972 \+ 0543344505 → 972543344505/)
   assert.match(SYSTEM_PROMPT, /spouseBirthCityDoNotKnow is true → DO NOT KNOW/)
+  assert.match(SYSTEM_PROMPT, /current high-school student has not finished/)
+  assert.match(SYSTEM_PROMPT, /Do not override an explicit hasEducation "no"/)
 })

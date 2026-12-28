@@ -79,6 +79,7 @@ export const FIELD_META = {
   militaryBranch:           { label: 'זרוע / חיל צבאי' },
   militaryRole:             { label: 'תפקיד צבאי' },
   studentInstitutionName:   { label: 'שם מוסד לימודים' },
+  studentLevel:             { label: 'סוג הלימודים הנוכחיים' },
   studentDegree:            { label: 'תואר / תחום לימוד' },
   studentStartDate:         { label: 'תאריך תחילת לימודים' },
   studentInstitutionPhone:  { label: 'טלפון מוסד לימודים' },
@@ -413,6 +414,7 @@ export function calculateCompleteness(data) {
     req('employmentStartDate')
   }
   if (d.currentOccupation === 'STUDENT') {
+    req('studentLevel')
     req('studentInstitutionName')
     req('studentDegree')
     req('studentStartDate')

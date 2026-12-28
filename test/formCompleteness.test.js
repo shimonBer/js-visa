@@ -7,6 +7,29 @@ function missing(data) {
   return calculateCompleteness(data).missingFields.map((item) => item.field)
 }
 
+test('a current high school student can leave past education as no', () => {
+  const fields = missing({
+    currentOccupation: 'STUDENT',
+    studentLevel: 'high_school',
+    studentInstitutionName: 'תיכון גליל',
+    studentDegree: 'תיכון',
+    studentStartDate: '2024-09-01',
+    studentInstitutionPhone: '040000000',
+    studentInstitutionCity: 'נהריה',
+    hasEducation: 'no',
+    educationRecords: [{ institutionName: '', courseOfStudy: '', dateFrom: '', dateTo: '' }],
+  })
+  for (const field of [
+    'studentLevel',
+    'educationRecords.0.institutionName',
+    'educationRecords.0.courseOfStudy',
+    'educationRecords.0.dateFrom',
+    'educationRecords.0.dateTo',
+  ]) {
+    assert.equal(fields.includes(field), false, field)
+  }
+})
+
 test('no exact lodging address and no US contact are not missing fields', () => {
   const fields = missing({
     specificTravelPlans: 'no',

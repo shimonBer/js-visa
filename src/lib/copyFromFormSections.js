@@ -219,6 +219,7 @@ export const COPYABLE_SECTIONS = {
       'monthlySalaryDoesNotApply',
       'jobDuties',
       'studentInstitutionName',
+      'studentLevel',
       'studentDegree',
       'studentStartDate',
       'studentInstitutionPhone',

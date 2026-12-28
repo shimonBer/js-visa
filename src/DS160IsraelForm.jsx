@@ -1210,7 +1210,7 @@ const SECTION_ROOTS = {
   'section-prior-visits': ['visitedUSBefore', 'previousUSVisits', 'hasUSDriversLicense', 'usDriversLicenses', 'hadUSVisa', 'visaNumber', 'lastVisaIssueDate', 'sameVisaType', 'tenPrinted'],
   'section-us-contact': ['contactSurnames', 'contactGivenNames', 'contactOrganization', 'contactRelationship', 'contactStreet', 'contactCity', 'contactState', 'contactZip', 'contactPhone', 'contactEmail', 'hasUSContact'],
   'section-family': ['fatherSurnames', 'fatherGivenNames', 'motherSurnames', 'motherGivenNames', 'fatherUSStatus', 'motherUSStatus', 'fatherInUS', 'motherInUS', 'hasCloseRelativesInUS', 'usRelatives', 'hasOtherRelativesInUS'],
-  'section-employment': ['currentOccupation', 'jobTitle', 'employerName', 'employerStreet', 'employerCity', 'employerPhone', 'employmentStartDate', 'previousEmployments', 'workedAnotherJobLast5Years', 'studentInstitutionName', 'studentDegree', 'studentStartDate', 'studentInstitutionPhone', 'studentInstitutionStreet', 'studentInstitutionCity'],
+  'section-employment': ['currentOccupation', 'jobTitle', 'employerName', 'employerStreet', 'employerCity', 'employerPhone', 'employmentStartDate', 'previousEmployments', 'workedAnotherJobLast5Years', 'studentLevel', 'studentInstitutionName', 'studentDegree', 'studentStartDate', 'studentInstitutionPhone', 'studentInstitutionStreet', 'studentInstitutionCity'],
   'section-education': ['hasEducation', 'educationRecords', 'languagesList', 'countriesVisited', 'organizations', 'visitedAbroadLast5Years', 'hasOrganizations', 'hasClanOrTribe', 'hasSpecializedSkills'],
   'section-military': ['servedInMilitary', 'militaryService', 'militaryCountry', 'militaryBranch', 'militaryRole', 'hasParamilitary'],
   'section-security': ['arrestedOrConvicted', 'illegalStayInUS', 'communicableDisease', 'mentalDisorder', 'drugAbuser', 'violatedControlledSubstances', 'engagedInProstitution', 'moneyLaundering', 'humanTrafficking', 'aidedHumanTrafficking', 'spouseOfTrafficker', 'espionage', 'terroristActivities', 'supportedTerrorists', 'terroristMember', 'spouseOfTerrorist', 'genocide', 'torture', 'extrajudicialKillings', 'childSoldiers', 'religiousFreedomViolations', 'populationControls', 'organTransplantation', 'immigrationFraud', 'deportedFromCountry', 'withheldCustody', 'votedIllegally', 'renouncedCitizenship'],
@@ -1777,6 +1777,7 @@ export default function DS160IsraelForm({
       departureFlight: '',
       departureFlightNA: true,
       jobDuties: '',
+      studentLevel: '',
       studentDegree: '',
       studentMonthlyIncome: '',
       studentMonthlyIncomeNA: true,
@@ -4103,6 +4104,7 @@ export default function DS160IsraelForm({
       req('jobDuties')
     }
     if (values.currentOccupation === 'STUDENT') {
+      req('studentLevel')
       req('studentInstitutionName')
       req('studentDegree')
       req('studentStartDate')
@@ -5296,6 +5298,7 @@ export default function DS160IsraelForm({
     otherEmailsLastFiveYears: watch('otherEmailsLastFiveYears'),
     hasWebsiteContent: watch('hasWebsiteContent'),
     currentOccupation: watch('currentOccupation'),
+    studentLevel: watch('studentLevel'),
     workedAnotherJobLast5Years: watch('workedAnotherJobLast5Years'),
     attendedHighSchool: watch('attendedHighSchool'),
     hasEducation: watch('hasEducation'),
@@ -7989,6 +7992,12 @@ export default function DS160IsraelForm({
             {w.currentOccupation === 'STUDENT' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-paper p-4 rounded-xl border border-line">
                 <h3 className="col-span-full font-bold text-lg">פרטי לימודים נוכחיים</h3>
+                <div className="col-span-full">
+                  <FormRadioGroup register={register} getFieldError={getFieldError}
+                    label="סוג הלימודים הנוכחיים"
+                    name="studentLevel"
+                    options={[{ label: 'תלמיד/ת תיכון', value: 'high_school' }, { label: 'לימודים על-תיכוניים', value: 'post_secondary' }]} />
+                </div>
                 <FormInput register={register} getFieldError={getFieldError} label="שם מוסד הלימודים" name="studentInstitutionName" />
                 <FormInput register={register} getFieldError={getFieldError} label="תחום לימוד / תואר" name="studentDegree" />
                 <DateSelectInput label="תאריך תחילת לימודים" name="studentStartDate" register={register} getFieldError={getFieldError} setValue={setValue} watch={watch} />
@@ -8114,8 +8123,11 @@ export default function DS160IsraelForm({
             />
 
             <FormRadioGroup register={register} getFieldError={getFieldError}
-              label="האם למדתם במוסד חינוכי ברמת תיכון ומעלה?"
+              label="האם למדתם בעבר במוסד חינוכי ברמת תיכון ומעלה?"
               name="hasEducation"
+              note={w.currentOccupation === 'STUDENT' && w.studentLevel === 'high_school'
+                ? 'בית הספר שבו אתם לומדים עכשיו כבר מולא בעיסוק, ואין לו תאריך סיום. אל תסמנו אותו כאן. אם אין בית ספר קודם שסיימתם, סמנו לא.'
+                : 'רק מוסדות שכבר סיימתם. לימודים נוכחיים מולאים בעיסוק, בלי תאריך סיום.'}
               options={[{ label: 'כן', value: 'yes' }, { label: 'לא', value: 'no' }]} />
 
             {w.hasEducation === 'yes' && (
