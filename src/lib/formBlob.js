@@ -121,6 +121,23 @@ export async function setApplicantStatus(formId, status, { restart = false } = {
   return json
 }
 
+export async function renameGroup(parentId, name) {
+  const res = await fetch('/api/form-blob', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ renameGroup: { parentId, name } }),
+  })
+  const text = await res.text()
+  let json
+  try {
+    json = text ? JSON.parse(text) : {}
+  } catch {
+    json = {}
+  }
+  if (!res.ok) throw new Error(json.error || apiFailureMessage(text, `Rename failed (${res.status})`))
+  return json
+}
+
 export async function deleteFormFromCloud(pathname) {
   const res = await fetch('/api/delete-form', {
     method: 'POST',

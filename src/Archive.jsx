@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Fuse from 'fuse.js'
 import { listFormBlobsFromApi, fetchFormBlobPayload } from './lib/formBlob.js'
+import { DeleteFormButton } from './GroupActions.jsx'
 import { resolveShownFillStatus } from '../lib/applicantFillStatus.js'
 import ErrorNotice from './ErrorNotice.jsx'
 
@@ -131,6 +132,7 @@ export default function Archive({ onOpenForm, onSaveBeforeLeave }) {
                 <th className="py-2.5 px-6 text-right font-semibold text-ink-secondary text-xs">מבקש</th>
                 <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs hidden md:table-cell">מצב</th>
                 <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs hidden md:table-cell">תאריך סיום</th>
+                <th className="py-2.5 pl-6 pr-3 text-left font-semibold text-ink-secondary text-xs"> </th>
               </tr>
             </thead>
             <tbody>
@@ -160,6 +162,16 @@ export default function Archive({ onOpenForm, onSaveBeforeLeave }) {
                     </td>
                     <td className="py-3 px-3 text-right hidden md:table-cell">
                       <span className="text-sm text-ink-secondary">{relativeDate(form.fillStatusAt || form.updatedAt)}</span>
+                    </td>
+                    <td className="py-3 pl-6 pr-3 text-left" onClick={(event) => event.stopPropagation()}>
+                      <DeleteFormButton
+                        form={form}
+                        busy={Boolean(openingPathname)}
+                        onDeleted={(deleted) => {
+                          setForms((prev) => prev.filter((item) => item.pathname !== deleted.pathname))
+                        }}
+                        onError={setError}
+                      />
                     </td>
                   </tr>
                 )

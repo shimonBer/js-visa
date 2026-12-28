@@ -81,13 +81,14 @@ export function buildFormRows(forms) {
     const members = membersOfGroup(key, forms)
     for (const member of members) consumed.add(member.pathname)
     const shell = members.find((member) => member.familyShell)
+    const parent = members.find((member) => member.formId === key)
     const people = applicantMembers(members)
     rows.push({
       type: 'group',
       key: `parent:${key}`,
       parentId: key,
       members,
-      familyName: shell?.displayName || '',
+      familyName: String(parent?.groupName || shell?.groupName || shell?.displayName || '').trim(),
       surname: sharedSurname(people),
       applicantCount: people.length,
       mondaySent: mondaySentCount(members),

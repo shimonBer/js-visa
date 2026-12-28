@@ -10,6 +10,7 @@ import {
   readStatusIndex as readSharedStatusIndex,
   resetApplicantSteps,
   setApplicantFillStatus,
+  setGroupName,
 } from '../lib/formStatusIndex.js'
 import { calculateCompleteness } from '../src/lib/formCompleteness.js'
 import { mondayItemIdForSave } from '../lib/mondayTarget.js'
@@ -376,6 +377,7 @@ export default async function handler(req, res) {
                   ds160FilledAt: keptDs160FilledAt(prev, payload.s3Documents, formKey, new Date().toISOString()),
                 }),
                 parentId: storedParentId(formData),
+                groupName: typeof prev.groupName === 'string' ? prev.groupName : '',
                 createdAt: resolveCreatedAt(prev, payload, null),
                 updatedAt: resolveUpdatedAt(prev, { uploadedAt: f.uploadedAt }),
                 ...storedName,
@@ -416,6 +418,7 @@ export default async function handler(req, res) {
           translationRunning: status?.translationRunning === true,
           hasTranslation: status?.hasTranslation === true,
           parentId: typeof status?.parentId === 'string' ? status.parentId : '',
+          groupName: typeof status?.groupName === 'string' ? status.groupName : '',
           createdAt: status?.createdAt ?? null,
           updatedAt: resolveUpdatedAt(status, { uploadedAt: f.uploadedAt }),
           ...assignmentFields(status),
@@ -463,6 +466,20 @@ export default async function handler(req, res) {
           return
         }
         res.status(200).json({ ok: true, fillStatus: saved.fillStatus, unchanged: Boolean(saved.unchanged) })
+        return
+      }
+      if (body?.renameGroup && typeof body.renameGroup === 'object' && body.payload == null) {
+        const renameAuth = await authorizeStaff(req, 'groupUpdate')
+        if (!renameAuth.ok) {
+          res.status(renameAuth.status).json({ error: renameAuth.error })
+          return
+        }
+        const saved = await setGroupName(body.renameGroup.parentId, body.renameGroup.name)
+        if (!saved.ok) {
+          res.status(saved.status || 500).json({ error: saved.error || 'Could not rename group' })
+          return
+        }
+        res.status(200).json({ ok: true, groupName: saved.groupName })
         return
       }
       const { payload, pathname: pathnameOverride } = body
@@ -536,6 +553,7 @@ export default async function handler(req, res) {
           }
         })(),
         parentId: storedParentId(formData),
+        groupName: typeof prev.groupName === 'string' ? prev.groupName : '',
         createdAt,
         updatedAt,
         ...nextStoredName(prev, formData),

@@ -65,6 +65,15 @@ test('a monday family shell names the group and is not an applicant', () => {
   assert.equal(assignGroupTab(forms[1], forms), 'completed')
 })
 
+test('a saved group name replaces the shell title', () => {
+  const forms = [
+    { pathname: 's', formId: 'shell', displayName: 'משפחת ארביט', groupName: 'משפחת לוי', parentId: '', familyShell: true, isComplete: false, fillStatus: 'draft' },
+    { pathname: 'a', formId: 'a', displayName: 'ספיר ארביט', parentId: 'shell', isComplete: true, fillStatus: 'draft' },
+  ]
+  const rows = buildFormRows(forms)
+  assert.equal(rows[0].familyName, 'משפחת לוי')
+})
+
 test('different surnames do not invent a family name', () => {
   assert.equal(sharedSurname([
     { displayName: 'מנאר אסלאן' },

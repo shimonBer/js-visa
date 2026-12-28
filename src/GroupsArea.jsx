@@ -4,7 +4,9 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Fuse from 'fuse.js'
-import { listFormBlobsFromApi, fetchFormBlobPayload } from './lib/formBlob.js'
+import { listFormBlobsFromApi, fetchFormBlobPayload, renameGroup } from './lib/formBlob.js'
+import { DeleteFormButton, GroupNameEditor } from './GroupActions.jsx'
+import { can } from './lib/auth.js'
 import { buildFormRows, membersOfGroup } from './lib/leadGroups.js'
 import { compareFormsByLastModifiedDesc, formLastModifiedMs } from '../lib/formTimestamps.js'
 import { resolveShownFillStatus } from '../lib/applicantFillStatus.js'
@@ -42,7 +44,7 @@ function memberStatus(form) {
 
 // ── Group detail view ─────────────────────────────────────────────────────────
 
-function GroupDetail({ groupKey, forms, onOpenForm, onBack, onSaveBeforeLeave }) {
+function GroupDetail({ groupKey, forms, onOpenForm, onBack, onSaveBeforeLeave, onRenameGroup, onFormDeleted, onError }) {
   const members = useMemo(() => membersOfGroup(groupKey, forms), [groupKey, forms])
   const shell = members.find((m) => m?.familyShell)
   const people = members.filter((m) => !m?.familyShell)
@@ -51,7 +53,8 @@ function GroupDetail({ groupKey, forms, onOpenForm, onBack, onSaveBeforeLeave })
   const [translating, setTranslating] = useState(false)
   const [openingPathname, setOpeningPathname] = useState('')
 
-  const groupName = shell?.displayName || people.map((p) => p.displayName?.split(' ').pop()).filter(Boolean)[0] || 'קבוצת נוסעים'
+  const parent = members.find((member) => member.formId === groupKey)
+  const groupName = parent?.groupName || shell?.displayName || people.map((p) => p.displayName?.split(' ').pop()).filter(Boolean)[0] || 'קבוצת נוסעים'
   const lastUpdate = Math.max(0, ...members.map(formLastModifiedMs))
   const readyForTranslation = groupAutofillTargets(members)
   const linkedMonday = shell?.mondayItemUrl || people[0]?.mondayParentItemUrl || people[0]?.mondayItemUrl || ''
@@ -115,7 +118,14 @@ function GroupDetail({ groupKey, forms, onOpenForm, onBack, onSaveBeforeLeave })
         </div>
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-xl font-bold text-ink">{groupName}</h2>
+            <h2 className="text-xl font-bold text-ink">
+              <GroupNameEditor
+                name={groupName}
+                canRename={can('groupUpdate')}
+                onSave={(name) => onRenameGroup(groupKey, name)}
+                className="text-xl font-bold text-ink"
+              />
+            </h2>
             <p className="mt-0.5 text-sm text-ink-secondary">
               {people.length} {people.length === 1 ? 'מבקש' : 'מבקשים'}
               {lastUpdate ? ` · עודכן ${relativeTime(new Date(lastUpdate).toISOString())}` : ''}
@@ -157,6 +167,7 @@ function GroupDetail({ groupKey, forms, onOpenForm, onBack, onSaveBeforeLeave })
               <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs">מצב הבקשה</th>
               <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs hidden md:table-cell">מה דורש טיפול</th>
               <th className="py-2.5 px-3 text-right font-semibold text-ink-secondary text-xs">מקור</th>
+              <th className="py-2.5 pl-6 pr-3 text-left font-semibold text-ink-secondary text-xs"> </th>
             </tr>
           </thead>
           <tbody>
@@ -187,6 +198,14 @@ function GroupDetail({ groupKey, forms, onOpenForm, onBack, onSaveBeforeLeave })
                   </td>
                   <td className="py-3 px-3 text-right">
                     <span className="text-xs text-ink-secondary">{source}</span>
+                  </td>
+                  <td className="py-3 pl-6 pr-3 text-left" onClick={(event) => event.stopPropagation()}>
+                    <DeleteFormButton
+                      form={member}
+                      busy={Boolean(openingPathname)}
+                      onDeleted={onFormDeleted}
+                      onError={onError}
+                    />
                   </td>
                 </tr>
               )
@@ -266,6 +285,23 @@ export default function GroupsArea({ onOpenForm, onSaveBeforeLeave, initialGroup
     return fuse.search(q).map((r) => r.item)
   }, [searchQuery, groupRows, fuse])
 
+  async function renameGroupById(parentId, name) {
+    try {
+      await renameGroup(parentId, name)
+      setForms((prev) => prev.map((form) => (
+        form.formId === parentId ? { ...form, groupName: name } : form
+      )))
+    } catch (e) {
+      setError(e?.message || 'שינוי השם נכשל')
+      throw e
+    }
+  }
+
+  function removeForm(form) {
+    setForms((prev) => prev.filter((item) => item.pathname !== form.pathname))
+    window.dispatchEvent(new CustomEvent('ds160-forms-changed'))
+  }
+
   if (selectedGroupKey) {
     return (
       <GroupDetail
@@ -274,6 +310,9 @@ export default function GroupsArea({ onOpenForm, onSaveBeforeLeave, initialGroup
         onOpenForm={onOpenForm}
         onBack={() => setSelectedGroupKey(null)}
         onSaveBeforeLeave={onSaveBeforeLeave}
+        onRenameGroup={renameGroupById}
+        onFormDeleted={removeForm}
+        onError={setError}
       />
     )
   }
@@ -331,7 +370,12 @@ export default function GroupsArea({ onOpenForm, onSaveBeforeLeave, initialGroup
                 return (
                   <tr key={row.key} className="border-t border-line hover:bg-slate-50 transition-colors cursor-pointer" onClick={() => setSelectedGroupKey(row.parentId)}>
                     <td className="py-3 px-6 text-right">
-                      <span className="font-semibold text-ink">{name}</span>
+                      <GroupNameEditor
+                        name={name}
+                        canRename={can('groupUpdate')}
+                        onSave={(next) => renameGroupById(row.parentId, next)}
+                        className="font-semibold text-ink"
+                      />
                       <div className="mt-1"><PerformingAgentTag {...groupAgentLabel(people)} compact /></div>
                     </td>
                     <td className="py-3 px-3 text-right">

@@ -6,13 +6,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Fuse from 'fuse.js'
 import ErrorNotice from './ErrorNotice.jsx'
-import { listFormBlobsFromApi, fetchFormBlobPayload, fetchPipelineStatuses } from './lib/formBlob.js'
+import { listFormBlobsFromApi, fetchFormBlobPayload, fetchPipelineStatuses, renameGroup } from './lib/formBlob.js'
+import { DeleteFormButton, GroupNameEditor } from './GroupActions.jsx'
 import { groupAutofillTargets, translateFormOnly } from './lib/groupAutofill.js'
 import { buildFormRows, groupKeyFor } from './lib/leadGroups.js'
 import { compareFormsByLastModifiedDesc, formLastModifiedMs } from '../lib/formTimestamps.js'
 import MondayLogo from './MondayLogo.jsx'
 import PerformingAgentTag, { groupAgentLabel } from './PerformingAgentTag.jsx'
-import { currentUserId } from './lib/auth.js'
+import { can, currentUserId } from './lib/auth.js'
 import { authHeaders } from './lib/auth.js'
 import { useFlowConfig } from './lib/useFlowConfig.js'
 import { workStageIssue, workStageOf, workStageTabs, workStageTag } from './lib/workQueueStages.js'
@@ -340,6 +341,23 @@ export default function WorkQueue({
     }
   }, [guestPanels])
 
+  const handleRenameGroup = useCallback(async (parentId, name) => {
+    try {
+      await renameGroup(parentId, name)
+      setForms((prev) => prev.map((form) => (
+        form.formId === parentId ? { ...form, groupName: name } : form
+      )))
+    } catch (e) {
+      setError(e?.message || 'שינוי השם נכשל')
+      throw e
+    }
+  }, [])
+
+  const handleFormDeleted = useCallback((form) => {
+    setForms((prev) => prev.filter((item) => item.pathname !== form.pathname))
+    window.dispatchEvent(new CustomEvent('ds160-forms-changed'))
+  }, [])
+
   const toggleGroup = useCallback((key) => {
     setExpandedGroups((prev) => {
       const next = new Set(prev)
@@ -440,6 +458,12 @@ export default function WorkQueue({
                 <MondayLogo size={14} />
               </a>
             )}
+            <DeleteFormButton
+              form={form}
+              busy={busy}
+              onDeleted={handleFormDeleted}
+              onError={(message) => setError(message)}
+            />
           </div>
         </td>
       </tr>
@@ -470,12 +494,18 @@ export default function WorkQueue({
                 type="button"
                 onClick={() => toggleGroup(row.key)}
                 aria-expanded={isExpanded}
-                className="flex items-center gap-1.5 min-w-0"
+                aria-label={isExpanded ? 'כווץ קבוצה' : 'הרחב קבוצה'}
+                className="flex shrink-0 items-center gap-1.5"
               >
                 <span className={`text-ink-secondary transition-transform ${isExpanded ? '' : '-rotate-90'}`} aria-hidden>▾</span>
                 <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand text-[10px] font-bold text-white" aria-hidden>👥</span>
-                <span className="font-semibold text-ink truncate max-w-[160px]">{groupName}</span>
               </button>
+              <GroupNameEditor
+                name={groupName}
+                canRename={can('groupUpdate')}
+                onSave={(name) => handleRenameGroup(row.parentId, name)}
+                className="min-w-0 truncate font-semibold text-ink max-w-[160px]"
+              />
               <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-xs text-ink-secondary">
                 {people.length} נוסעים
               </span>
