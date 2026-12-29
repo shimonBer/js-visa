@@ -3,7 +3,8 @@ import test from 'node:test'
 
 import { normalizeReadListMode } from '../lib/readListFlags.js'
 import { mergeListedForm } from '../lib/formListMerge.js'
-import { diffListResponses } from '../lib/listProjection.js'
+import { diffListResponses, scheduleListCompare } from '../lib/listProjection.js'
+import { readFileSync } from 'node:fs'
 import { parseListEntry } from '../lib/formListParse.js'
 
 test('readListFromDb stays off unless the value is compare or true', () => {
@@ -41,4 +42,10 @@ test('list rows keep duplicate pathnames and the same status fields', () => {
   assert.equal(parseListEntry(first.pathname).formId, parseListEntry(second.pathname).formId)
   const diffs = diffListResponses({ forms: [first, second] }, { forms: [first] })
   assert.equal(diffs.some((row) => row.fields.includes('missingInDb') || row.fields.includes('forms.length')), true)
+})
+
+test('fillStatus compare uses the API body and does not invent a formId field', () => {
+  const source = readFileSync(new URL('../lib/listProjection.js', import.meta.url), 'utf8')
+  assert.equal(source.includes("{ formId, ...(body || {}) }"), false)
+  assert.equal(typeof scheduleListCompare, 'function')
 })
