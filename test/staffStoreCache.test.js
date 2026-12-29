@@ -103,3 +103,20 @@ test('staff blob write matches the etag from the read and reports a conflict', a
   assert.equal(puts[0].options.ifMatch, 'etag-1')
   assert.equal(puts[0].options.allowOverwrite, true)
 })
+
+test('a real Blob ETag mismatch is a staff conflict, not a server error', async () => {
+  const store = blobStaffStore('test-token', {
+    async get() {
+      return {
+        statusCode: 200,
+        stream: jsonStream({ schemaVersion: 2, users: [], sessions: [] }),
+        blob: { etag: 'etag-1' },
+      }
+    },
+    async put() {
+      throw new Error('Vercel Blob: Precondition failed: ETag mismatch.')
+    },
+  })
+  const state = await store.read()
+  await assert.rejects(() => store.write(state), (error) => error.code === 'STAFF_CONFLICT')
+})
