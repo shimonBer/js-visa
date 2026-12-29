@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "regions": ["arn1"],
-  "buildCommand": "node scripts/fix-attended-high-school.js || true; vite build",
+  "buildCommand": "node scripts/fix-attended-high-school.js || true; node scripts/migrate.js || true; vite build",
   "outputDirectory": "dist",
   "functions": {
     "api/monday/webhook.js": {
@@ -19,8 +19,24 @@
     },
     "api/lookup-address.js": {
       "maxDuration": 60
+    },
+    "api/cron/reconcile.js": {
+      "maxDuration": 60
+    },
+    "api/cron/migrate.js": {
+      "maxDuration": 60
+    },
+    "api/queues/jvisa-bot-shadow.js": {
+      "maxDuration": 30,
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "jvisa-bot-shadow" }]
     }
   },
+  "crons": [
+    {
+      "path": "/api/cron/reconcile",
+      "schedule": "0 4 * * *"
+    }
+  ],
   "rewrites": [
     {
       "source": "/((?!api/).*)",

@@ -3,6 +3,7 @@ import { handleGrokFill, handleGrokI94, handleGrokI94Payload, handleGrokI94Resul
 import { isDs160SubmittedPdfFileName, siblingDs160SubmittedPdfFileName } from '../lib/ds160SubmittedPdfs.js'
 import { authorizeDocumentRequest, formIdFromObjectKey } from '../lib/documentAccess.js'
 import { recordSubmittedPdf, stampDs160FilledAt } from '../lib/formStatusIndex.js'
+import { shadowDocumentUpload } from '../lib/shadowWrite.js'
 
 const DEFAULT_BUCKET = 'jvisa-us'
 const DEFAULT_REGION = 'eu-north-1'
@@ -432,6 +433,14 @@ export async function storeFormUpload({ formId, fileName, contentType, body }) {
       }),
     )
     console.log('[upload] PutObject success', { key, bucket, sizeBytes: body.length })
+    await shadowDocumentUpload({
+      formId: safeFormId,
+      fileName: safeName,
+      contentType: safeType,
+      sizeBytes: body.length,
+      bucket,
+      key,
+    })
     if (isDs160SubmittedPdfFileName(safeName)) {
       try {
         const removed = await recordSubmittedPdf(safeFormId, { key, fileName: safeName, bucket })
