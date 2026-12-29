@@ -150,7 +150,7 @@ test('an enabled manual payment posts task payment and marks the stage as queryi
   assert.equal(res.statusCode, 200)
   assert.equal(posted.length, 1)
   assert.equal(posted[0].task, 'payment')
-  assert.deepEqual(Object.keys(posted[0]), ['task', 'formId', 'applicantName', 'paymentStatusUpdate', 'agent_email'])
+  assert.deepEqual(Object.keys(posted[0]), ['task', 'formId', 'applicantName', 'paymentStatusUpdate', 'operationId', 'attempt', 'agent_email'])
   assert.equal(posted[0].agent_email, null)
   assert.deepEqual(visaPaymentBotStart(posted[0]), { formId: 'form-1', applicantName: 'Dana Cohen' })
   assert.equal(statuses[0].status, 'querying_request')

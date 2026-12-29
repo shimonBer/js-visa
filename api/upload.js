@@ -1,5 +1,5 @@
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
-import { handleGrokFill, handleGrokI94, handleGrokI94Payload, handleGrokI94Result, handleGrokI94Status, handleGrokPayload, handleGrokResult, handleGrokSignup, handleGrokSignupStatus, handleGrokStatus, handleVisaAccount, handleVisaAccountPayload, handleVisaAccountStatus, handleVisaPayment, handleVisaPaymentStatus } from '../lib/grokBotRoutes.js'
+import { handleGrokFill, handleGrokI94, handleGrokI94Payload, handleGrokI94Result, handleGrokI94Status, handleGrokPayload, handleGrokResult, handleGrokSignup, handleGrokSignupStatus, handleGrokStatus, handleOperationStatus, handleVisaAccount, handleVisaAccountPayload, handleVisaAccountStatus, handleVisaPayment, handleVisaPaymentStatus } from '../lib/grokBotRoutes.js'
 import { isDs160SubmittedPdfFileName, siblingDs160SubmittedPdfFileName } from '../lib/ds160SubmittedPdfs.js'
 import { authorizeDocumentRequest, formIdFromObjectKey } from '../lib/documentAccess.js'
 import { recordSubmittedPdf, stampDs160FilledAt } from '../lib/formStatusIndex.js'
@@ -161,6 +161,7 @@ export default async function handler(req, res) {
   if (grokAction === 'visa-account-status') return handleVisaAccountStatus(req, res)
   if (grokAction === 'payment') return handleVisaPayment(req, res)
   if (grokAction === 'payment-status') return handleVisaPaymentStatus(req, res)
+  if (grokAction === 'operation-status') return handleOperationStatus(req, res)
 
   const accessKeyId = process.env.AWS_ACCESS_KEY_ID?.trim()
   const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY?.trim()
