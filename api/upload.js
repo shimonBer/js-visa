@@ -4,6 +4,7 @@ import { isDs160SubmittedPdfFileName, siblingDs160SubmittedPdfFileName } from '.
 import { authorizeDocumentRequest, formIdFromObjectKey } from '../lib/documentAccess.js'
 import { recordSubmittedPdf, stampDs160FilledAt } from '../lib/formStatusIndex.js'
 import { shadowDocumentUpload } from '../lib/shadowWrite.js'
+import { shadowDocumentVersion } from '../lib/shadowPhase2.js'
 
 const DEFAULT_BUCKET = 'jvisa-us'
 const DEFAULT_REGION = 'eu-north-1'
@@ -440,6 +441,14 @@ export async function storeFormUpload({ formId, fileName, contentType, body }) {
       sizeBytes: body.length,
       bucket,
       key,
+    })
+    await shadowDocumentVersion({
+      formId: safeFormId,
+      fileName: safeName,
+      contentType: safeType,
+      sizeBytes: body.length,
+      key,
+      bytes: body,
     })
     if (isDs160SubmittedPdfFileName(safeName)) {
       try {
