@@ -6030,7 +6030,7 @@ export default function DS160IsraelForm({
             })}
           </div>
         )}
-        {logicalWarnings.length > 0 && (
+        {logicalWarnings.length > 0 && !warningsConfirmed && (
           <div id="logical-warnings" role="status" className="border-t border-amber-300 bg-amber-50 px-4 py-3 text-right md:px-6">
             <p className="text-sm font-semibold text-amber-950">נמצאו אי-התאמות בתאריכים. אפשר להמשיך רק אחרי אישור.</p>
             <ul className="mt-2 max-h-36 list-disc space-y-1 overflow-y-auto pr-5 text-sm text-amber-950">
