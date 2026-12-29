@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { handleStaffApi } from '../lib/staffActions.js'
+import { authorizeDocumentRequest } from '../lib/documentAccess.js'
 import { authorizeStaff } from '../lib/staffAuthorize.js'
 import { matchMondayPeople } from '../lib/mondayPeople.js'
 import {
@@ -169,6 +170,18 @@ test('agent can treat cases and cannot manage users or delete documents', async 
   assert.equal(users.status, 403)
   const del = await authorizeStaff({ headers: { authorization: `Bearer ${agentToken}` } }, 'documentsDelete')
   assert.equal(del.status, 403)
+  const upload = await authorizeDocumentRequest(
+    { headers: { authorization: `Bearer ${agentToken}` } },
+    'documentsUpload',
+    '11111111-1111-4111-8111-111111111111',
+  )
+  assert.equal(upload.ok, true)
+  const remove = await authorizeDocumentRequest(
+    { headers: { authorization: `Bearer ${agentToken}` } },
+    'documentsDelete',
+    '11111111-1111-4111-8111-111111111111',
+  )
+  assert.equal(remove.status, 403)
   const adminUsers = await call('users', { method: 'GET', token: adminToken })
   assert.equal(adminUsers.status, 200)
 })
@@ -447,10 +460,54 @@ test('pending account sets a first password from email without a mail link', asy
   assert.equal(sharedAttempt.status, 400)
   assert.equal((await store.read()).users.find((user) => user.shared).passwordHash, sharedHash)
 
-  const dana = state.users.find((user) => user.email === 'dana@example.com')
+  const current = await store.read()
+  const dana = current.users.find((user) => user.email === 'dana@example.com')
   dana.status = 'disabled'
   dana.passwordHash = ''
-  await store.write(state)
+  await store.write(current)
   const disabled = await call('first-password-check', { body: { email: 'dana@example.com' } })
   assert.equal(disabled.status, 400)
+})
+
+test('a login write that overlaps disable keeps the account disabled', async () => {
+  const { store } = installEnv()
+  await bootstrapAdmin({ email: 'owner@example.com' })
+  lastMail = []
+  setStaffMailerForTests(async (message) => {
+    lastMail.push(message)
+    return { ok: true }
+  })
+  const adminToken = await loginAfterActivation('owner@example.com')
+  await call('users-create', {
+    token: adminToken,
+    body: { name: 'Dana', email: 'dana@example.com' },
+  })
+  await call('first-password', {
+    body: { email: 'dana@example.com', password: 'correct-horse-battery', confirm: 'correct-horse-battery' },
+  })
+
+  const originalWrite = store.write.bind(store)
+  let writes = 0
+  let release
+  const held = new Promise((resolve) => { release = resolve })
+  store.write = async (next) => {
+    writes += 1
+    if (writes === 1) await held
+    return originalWrite(next)
+  }
+
+  const agentLogin = call('login', { body: { email: 'dana@example.com', password: 'correct-horse-battery' } })
+  while (writes < 1) await new Promise((resolve) => setTimeout(resolve, 5))
+  const state = await store.read()
+  const dana = state.users.find((user) => user.email === 'dana@example.com')
+  const disabled = await call('users-update', {
+    token: adminToken,
+    body: { userId: dana.id, status: 'disabled' },
+  })
+  assert.equal(disabled.status, 200)
+  release()
+  const loggedIn = await agentLogin
+  assert.equal(loggedIn.status, 409)
+  const after = await store.read()
+  assert.equal(after.users.find((user) => user.email === 'dana@example.com').status, 'disabled')
 })

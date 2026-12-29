@@ -1,6 +1,7 @@
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { handleGrokFill, handleGrokI94, handleGrokI94Payload, handleGrokI94Result, handleGrokI94Status, handleGrokPayload, handleGrokResult, handleGrokSignup, handleGrokSignupStatus, handleGrokStatus, handleVisaAccount, handleVisaAccountPayload, handleVisaAccountStatus, handleVisaPayment, handleVisaPaymentStatus } from '../lib/grokBotRoutes.js'
 import { isDs160SubmittedPdfFileName, siblingDs160SubmittedPdfFileName } from '../lib/ds160SubmittedPdfs.js'
+import { authorizeDocumentRequest, formIdFromObjectKey } from '../lib/documentAccess.js'
 import { recordSubmittedPdf, stampDs160FilledAt } from '../lib/formStatusIndex.js'
 
 const DEFAULT_BUCKET = 'jvisa-us'
@@ -108,7 +109,7 @@ function applyUploadCors(req, res) {
     origin === 'https://js-visa.vercel.app'
   if (!allowed) return
   res.setHeader('Access-Control-Allow-Origin', origin)
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Form-Id, X-File-Name, Authorization')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Form-Id, X-File-Name, Authorization, X-Guest-Token')
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, DELETE, OPTIONS')
   res.setHeader('Vary', 'Origin')
 }
@@ -163,13 +164,7 @@ export default async function handler(req, res) {
   const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY?.trim()
   const sessionToken = process.env.AWS_SESSION_TOKEN?.trim()
 
-  const { authorizeStaffIfPresent } = await import('../lib/staffAuthorize.js')
   if (req.method === 'GET' || req.method === 'HEAD') {
-    const downloadAuth = await authorizeStaffIfPresent(req, 'documentsDownload')
-    if (!downloadAuth.ok) {
-      res.status(downloadAuth.status).json({ error: downloadAuth.error })
-      return
-    }
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
     const rawKeyParam = url.searchParams.get('key')
     const wantsDownload = rawKeyParam != null && String(rawKeyParam).trim() !== ''
@@ -177,6 +172,16 @@ export default async function handler(req, res) {
     const asAttachment = url.searchParams.get('download') === '1'
 
     if (wantsDownload) {
+      const keyForAuth = sanitizeS3ObjectKeyFromQuery(rawKeyParam)
+      const downloadAuth = await authorizeDocumentRequest(
+        req,
+        'documentsDownload',
+        formIdFromObjectKey(keyForAuth),
+      )
+      if (!downloadAuth.ok) {
+        res.status(downloadAuth.status).json({ error: downloadAuth.error })
+        return
+      }
       if (!accessKeyId || !secretAccessKey) {
         res.status(503).json({
           error: 'S3 upload not configured',
@@ -267,6 +272,12 @@ export default async function handler(req, res) {
       return
     }
 
+    const debugAuth = await authorizeDocumentRequest(req, 'documentsDownload', '')
+    if (!debugAuth.ok) {
+      res.status(debugAuth.status).json({ error: debugAuth.error })
+      return
+    }
+
     if (process.env.DEBUG_UPLOAD === '1') {
       const bucket = resolveBucket()
       const region = resolveS3Region()
@@ -292,11 +303,6 @@ export default async function handler(req, res) {
   }
 
   if (req.method === 'DELETE') {
-    const deleteAuth = await authorizeStaffIfPresent(req, 'documentsUpload')
-    if (!deleteAuth.ok) {
-      res.status(deleteAuth.status).json({ error: deleteAuth.error })
-      return
-    }
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
     let rawKey = url.searchParams.get('key')
     try {
@@ -305,6 +311,11 @@ export default async function handler(req, res) {
       rawKey = url.searchParams.get('key')
     }
     const key = sanitizeS3ObjectKeyFromQuery(rawKey)
+    const deleteAuth = await authorizeDocumentRequest(req, 'documentsUpload', formIdFromObjectKey(key))
+    if (!deleteAuth.ok) {
+      res.status(deleteAuth.status).json({ error: deleteAuth.error })
+      return
+    }
     if (!key) {
       res.status(400).json({ error: 'Invalid key' })
       return
@@ -340,14 +351,14 @@ export default async function handler(req, res) {
     return
   }
 
-  const uploadAuth = await authorizeStaffIfPresent(req, 'documentsUpload')
+  const formId = sanitizeFormId(req.headers['x-form-id'])
+  const fileName = sanitizeFileName(req.headers['x-file-name'])
+  const uploadAuth = await authorizeDocumentRequest(req, 'documentsUpload', formId)
   if (!uploadAuth.ok) {
     res.status(uploadAuth.status).json({ error: uploadAuth.error })
     return
   }
 
-  const formId = sanitizeFormId(req.headers['x-form-id'])
-  const fileName = sanitizeFileName(req.headers['x-file-name'])
   const contentType = sanitizeContentType(req.headers['content-type'])
 
   if (!formId || !fileName) {

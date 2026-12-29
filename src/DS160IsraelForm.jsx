@@ -2733,6 +2733,7 @@ export default function DS160IsraelForm({
     ;(async () => {
       const { restored } = await restoreS3DocumentsIntoForm(docs, setValue, {
         skipField: (field) => removedDocumentFieldsRef.current.has(field),
+        guestToken,
       })
       if (cancelled) return
       if (hydratingRef.current) captureCleanSnapshot()
@@ -2749,7 +2750,7 @@ export default function DS160IsraelForm({
     return () => {
       cancelled = true
     }
-  }, [initialBlobKey, initialBlob, setValue])
+  }, [initialBlobKey, initialBlob, setValue, guestToken])
 
   const pdfFirstName = watch('firstNameEnglish')
   const pdfLastName = watch('lastNameEnglish')
@@ -2896,7 +2897,7 @@ export default function DS160IsraelForm({
           { name: 'extraDocumentScan2', file: firstFile(latestValues.extraDocumentScan2) },
           { name: 'extraDocumentScan3', file: firstFile(latestValues.extraDocumentScan3) },
         ].filter((item) => !removedDocumentFieldsRef.current.has(item.name))
-        const { results: uploads, s3Disabled } = await uploadFormDocumentsToS3(storageFormId, uploadItems)
+        const { results: uploads, s3Disabled } = await uploadFormDocumentsToS3(storageFormId, uploadItems, { guestToken })
         const keptUploads = uploads.filter((item) => !removedDocumentFieldsRef.current.has(item.field))
         const hasFiles = uploadItems.some((item) => item.file instanceof File)
         if (s3Disabled && hasFiles) {
@@ -2981,6 +2982,7 @@ export default function DS160IsraelForm({
     removedDocumentFieldsRef.current = new Set()
     await restoreS3DocumentsIntoForm(snap.s3Documents, setValue, {
       skipField: (field) => removedDocumentFieldsRef.current.has(field),
+      guestToken,
     })
     if (Array.isArray(snap.s3Documents)) {
       s3DocumentsRef.current = mergeS3DocumentsByField([], snap.s3Documents)
@@ -3171,10 +3173,10 @@ export default function DS160IsraelForm({
 
   async function uploadDocumentImmediately(fieldName, file, epoch) {
     try {
-      const { results: uploads, s3Disabled } = await uploadFormDocumentsToS3(storageFormId, [{ name: fieldName, file }])
+      const { results: uploads, s3Disabled } = await uploadFormDocumentsToS3(storageFormId, [{ name: fieldName, file }], { guestToken })
       if (!documentEpochMatches(fieldName, epoch) || removedDocumentFieldsRef.current.has(fieldName)) {
         const staleKey = uploads[0]?.key
-        if (staleKey) void deleteFormDocumentFromS3(staleKey)
+        if (staleKey) void deleteFormDocumentFromS3(staleKey, { guestToken })
         return
       }
       if (s3Disabled) {
@@ -3245,7 +3247,7 @@ export default function DS160IsraelForm({
       void clearTranslationCache(storageFormId)
     }
     userEditedRef.current = true
-    if (storedKey) void deleteFormDocumentFromS3(storedKey)
+    if (storedKey) void deleteFormDocumentFromS3(storedKey, { guestToken })
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const saved = await onSaveDraftRef.current({ quiet: true, persistDocuments: true })
       if (saved) break

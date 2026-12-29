@@ -27,6 +27,7 @@ import { nextStoredName } from '../lib/applicantListName.js'
 import { fillStatusOnSave, i94StatusFields, paymentStatusFields, resolveShownFillStatus, signupStatusFields } from '../lib/applicantFillStatus.js'
 import { mondayIndexFields } from '../lib/mondayFormLink.js'
 import { mergeGuestPayload } from '../lib/guestFormSave.js'
+import { readStatusIndex as readSharedStatusIndex } from '../lib/formStatusIndex.js'
 import { syncAttendedHighSchool } from '../lib/syncAttendedHighSchool.js'
 
 const PREFIX = 'forms/'
@@ -51,13 +52,7 @@ async function streamToUtf8(stream) {
 }
 
 async function readStatusIndex() {
-  try {
-    const result = await getFormObject(STATUS_PATH)
-    if (!result || result.statusCode !== 200 || !result.stream) return {}
-    return JSON.parse(await streamToUtf8(result.stream))
-  } catch {
-    return {}
-  }
+  return readSharedStatusIndex()
 }
 
 async function writeStatusIndex(index) {

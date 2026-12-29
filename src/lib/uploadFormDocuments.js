@@ -20,6 +20,14 @@ function resolveUploadApiBase(opts) {
   return getS3UploadApiBase(opts)
 }
 
+function documentHeaders(opts = {}) {
+  const guestToken = String(opts.guestToken || '').trim()
+  return {
+    ...authHeaders(),
+    ...(guestToken ? { 'X-Guest-Token': guestToken } : {}),
+  }
+}
+
 /**
  * @param {FileList|File|null|undefined} value
  * @returns {File|null}
@@ -58,7 +66,7 @@ export async function uploadFormDocumentsToS3(formId, items, opts = {}) {
         'Content-Type': contentType,
         'X-Form-Id': formId,
         'X-File-Name': fileName,
-        ...authHeaders(),
+        ...documentHeaders(opts),
       },
       body: file,
     })
@@ -101,7 +109,7 @@ export async function deleteFormDocumentFromS3(key, opts = {}) {
   url.searchParams.set('key', objectKey)
   const res = await fetch(url.toString(), {
     method: 'DELETE',
-    headers: { ...authHeaders() },
+    headers: documentHeaders(opts),
   })
   if (res.status === 404 || res.ok) return true
   const text = await res.text()

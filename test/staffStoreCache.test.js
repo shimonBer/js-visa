@@ -19,6 +19,7 @@ test('staff blob reads bypass the CDN cache so a just-written session is visible
           users: [{ id: 'usr_1', status: 'active' }],
           sessions: [{ id: 'ses_1', userId: 'usr_1' }],
         }),
+        blob: { etag: 'etag-1' },
       }
     },
     async put() {
@@ -77,4 +78,28 @@ test('staff blob read throws on transient errors instead of returning empty stat
     },
   })
   await assert.rejects(() => store.read(), /network down/)
+})
+
+test('staff blob write matches the etag from the read and reports a conflict', async () => {
+  const puts = []
+  const store = blobStaffStore('test-token', {
+    async get() {
+      return {
+        statusCode: 200,
+        stream: jsonStream({ schemaVersion: 2, users: [], sessions: [] }),
+        blob: { etag: 'etag-1' },
+      }
+    },
+    async put(pathname, body, options) {
+      puts.push({ pathname, body, options })
+      const error = new Error('precondition failed')
+      error.statusCode = 412
+      error.name = 'BlobPreconditionFailedError'
+      throw error
+    },
+  })
+  const state = await store.read()
+  await assert.rejects(() => store.write(state), (error) => error.code === 'STAFF_CONFLICT')
+  assert.equal(puts[0].options.ifMatch, 'etag-1')
+  assert.equal(puts[0].options.allowOverwrite, true)
 })

@@ -1,3 +1,4 @@
+import { authHeaders } from './auth.js'
 import { getS3UploadApiBase } from './uploadFormDocuments.js'
 
 const DOCUMENT_FIELDS = new Set([
@@ -36,7 +37,14 @@ export async function restoreS3DocumentsIntoForm(s3Documents, setValue, opts = {
     try {
       const u = new URL(base, origin || 'http://localhost')
       u.searchParams.set('key', key)
-      const res = await fetch(u.toString(), { method: 'GET' })
+      const guestToken = String(opts.guestToken || '').trim()
+      const res = await fetch(u.toString(), {
+        method: 'GET',
+        headers: {
+          ...authHeaders(),
+          ...(guestToken ? { 'X-Guest-Token': guestToken } : {}),
+        },
+      })
       if (!res.ok) {
         failed += 1
         continue

@@ -151,16 +151,9 @@ async function streamToUtf8(stream) {
   return Buffer.from(buf).toString('utf8')
 }
 
-/** Read the forms-meta/status.json index. Returns {} on any error. */
+/** Same read as the shared index. A bad copy throws instead of looking empty. */
 async function readStatusIndex() {
-  try {
-    const result = await getFormObject(STATUS_PATH)
-    if (!result || result.statusCode !== 200 || !result.stream) return {}
-    const text = await streamToUtf8(result.stream)
-    return JSON.parse(text)
-  } catch {
-    return {}
-  }
+  return readSharedStatusIndex()
 }
 
 async function readPayload(pathname) {
