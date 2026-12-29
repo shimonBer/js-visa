@@ -6,6 +6,7 @@ import { hashPassword } from '../lib/staffPassword.js'
 import { resetPermissionsCacheForTests, setPermissionsReaderForTests } from '../lib/permissions.js'
 import { blobStaffStore, setStaffStoreForTests } from '../lib/staffStore.js'
 import { setAuthFromDbReaderForTests } from '../lib/authDb.js'
+import { flushAuthBackgroundForTests } from '../lib/authBackground.js'
 import { resetShadowDbForTests, setShadowDbQueryForTests } from '../lib/shadowDb.js'
 
 const PERMISSIONS = {
@@ -125,7 +126,7 @@ test('login in DB mode still succeeds when the Blob mirror hits an ETag mismatch
   resetShadowDbForTests()
   const passwordHash = await hashPassword('correct-horse-battery')
   setShadowDbQueryForTests(async (query) => {
-    if (query.includes('FROM staff_users WHERE user_id')) {
+    if (query.includes('FROM staff_users')) {
       return [{
         user_id: 'usr_1',
         email: 'dana@example.com',
@@ -136,6 +137,7 @@ test('login in DB mode still succeeds when the Blob mirror hits an ETag mismatch
         shared: false,
         password_hash: passwordHash,
         password_algo: 'argon2id',
+        migration: { sharedLoginEnabled: true },
       }]
     }
     if (query.includes('INSERT INTO sessions')) return [{ session_id: 'ses_1' }]
@@ -173,6 +175,7 @@ test('login in DB mode still succeeds when the Blob mirror hits an ETag mismatch
     const result = await login('dana@example.com', 'correct-horse-battery')
     assert.equal(result.status, 200)
     assert.ok(result.json.token)
+    await flushAuthBackgroundForTests()
   } finally {
     setStaffStoreForTests(null)
     setAuthFromDbReaderForTests(null)
