@@ -17,8 +17,11 @@ import { mondayItemIdForSave } from '../lib/mondayTarget.js'
 import { mondayIndexFields } from '../lib/mondayFormLink.js'
 import { hasDs160AutofillSuccess } from '../lib/ds160SubmittedPdfs.js'
 import { compareFormsByLastModifiedDesc, resolveCreatedAt, resolveUpdatedAt } from '../lib/formTimestamps.js'
-import { isHebrewFullName, isPlaceholderApplicantName, nextStoredName, shownApplicantName } from '../lib/applicantListName.js'
+import { isHebrewFullName, isPlaceholderApplicantName, nextStoredName } from '../lib/applicantListName.js'
 import { syncAttendedHighSchool } from '../lib/syncAttendedHighSchool.js'
+import { parseListEntry } from '../lib/formListParse.js'
+import { mergeListedForm } from '../lib/formListMerge.js'
+import { readListFromDbOrFallback } from '../lib/listProjection.js'
 
 const PREFIX = 'forms/'
 const STATUS_PATH = 'forms-meta/status.json'
@@ -57,80 +60,6 @@ function copyMondayItemToChildren(statusIndex, leaderFormId, mondayItemId, nowIs
       mondaySentAt: row.mondaySentAt || nowIso,
     }
   }
-}
-
-/** Parse new-style filename; returns null if not matched */
-function parseReadableFilename(inner) {
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(inner)) {
-    return { displayName: '', formId: inner }
-  }
-  if (inner.endsWith('_incomplete')) {
-    const namePart = inner.slice(0, -'_incomplete'.length)
-    return {
-      displayName: namePart.replace(/_/g, ' ').trim() || 'ללא שם',
-      formId: 'incomplete',
-    }
-  }
-
-  // UUID format: <name>_<uuid>  e.g. שם_משפחה_a1b2c3d4-e5f6-7890-abcd-ef1234567890
-  const uuidRe = /^(.+)_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
-  const um = inner.match(uuidRe)
-  if (um) {
-    return {
-      displayName: um[1].replace(/_/g, ' ').trim() || 'ללא שם',
-      formId: um[2],
-    }
-  }
-
-  const dateRe = /_(\d{4}-\d{2}-\d{2})$/
-  const dm = inner.match(dateRe)
-  if (!dm) return null
-
-  const date = dm[1]
-  const beforeDate = inner.slice(0, inner.length - dm[0].length)
-  const pm = beforeDate.match(/^(.*)_([A-Za-z0-9]+)$/)
-  if (!pm) return null
-
-  const namePart = pm[1]
-  const passport = pm[2]
-  const formId = `${passport}_${date}`
-  const displayName = namePart.replace(/_/g, ' ').trim() || 'ללא שם'
-  return { displayName, formId }
-}
-
-/** Legacy: encodeURIComponent(fullName)__formId.json */
-function parseLegacyFilename(inner) {
-  const sep = '__'
-  const idx = inner.indexOf(sep)
-  if (idx === -1) return null
-  const encodedName = inner.slice(0, idx)
-  const formId = inner.slice(idx + sep.length)
-  let displayName = encodedName
-  try {
-    displayName = decodeURIComponent(encodedName)
-  } catch {
-    /* keep */
-  }
-  return { displayName, formId }
-}
-
-function parseListEntry(pathname) {
-  if (!pathname.startsWith(PREFIX) || !pathname.endsWith('.json')) {
-    return { pathname, displayName: pathname, formId: '' }
-  }
-  const inner = pathname.slice(PREFIX.length, -'.json'.length)
-
-  const readable = parseReadableFilename(inner)
-  if (readable) {
-    return { pathname, displayName: readable.displayName, formId: readable.formId }
-  }
-
-  const legacy = parseLegacyFilename(inner)
-  if (legacy) {
-    return { pathname, displayName: legacy.displayName, formId: legacy.formId }
-  }
-
-  return { pathname, displayName: inner.replace(/_/g, ' '), formId: '' }
 }
 
 async function readBodyJson(req) {
@@ -233,18 +162,20 @@ export default async function handler(req, res) {
       const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
       const fillStatusId = String(url.searchParams.get('fillStatus') || '').trim()
       if (fillStatusId) {
-        const row = await readApplicantFillStatus(fillStatusId)
-        if (!row) {
+        const served = await readListFromDbOrFallback('fillStatus', async () => {
+          const row = await readApplicantFillStatus(fillStatusId)
           // The form editor polls this before a status row exists.
-          res.status(200).json({ found: false })
-          return
-        }
-        res.status(200).json(row)
+          return row || { found: false }
+        }, fillStatusId)
+        res.status(200).json(served.body == null ? { found: false } : served.body)
         return
       }
       if (url.searchParams.get('pipeline') === '1') {
-        const index = await readSharedStatusIndex()
-        res.status(200).json({ statuses: pipelineSnapshot(index) })
+        const served = await readListFromDbOrFallback('pipeline', async () => {
+          const index = await readSharedStatusIndex()
+          return { statuses: pipelineSnapshot(index) }
+        })
+        res.status(200).json(served.body)
         return
       }
       const rawPath = url.searchParams.get('pathname')
@@ -284,6 +215,21 @@ export default async function handler(req, res) {
       }
 
       // List all forms and merge completeness from status index
+      const listStarted = Date.now()
+      const { readListMode } = await import('../lib/readListFlags.js')
+      const listMode = await readListMode()
+      if (listMode === 'db') {
+        try {
+          const { readDbFormList } = await import('../lib/listProjection.js')
+          const { withShadowTimeout } = await import('../lib/shadowDb.js')
+          const body = await withShadowTimeout(() => readDbFormList(), 2000)
+          console.log('[jvisa-list-timing]', JSON.stringify({ kind: 'list', source: 'db', ms: Date.now() - listStarted, forms: body.forms.length }))
+          res.status(200).json(body)
+          return
+        } catch (err) {
+          console.warn('[jvisa-read-list] db read failed, serving store', { kind: 'list', message: err?.message || err })
+        }
+      }
       const [blobPage, statusIndex] = await Promise.all([
         (async () => {
           const out = []
@@ -389,38 +335,17 @@ export default async function handler(req, res) {
       if (await backfillCreatedAt(blobPage, statusIndex)) statusDirty = true
       if (statusDirty) await writeStatusIndex(statusIndex)
 
-      const forms = blobPage.map((f) => {
-        const status = statusIndex[f.pathname]
-        return {
-          ...f,
-          displayName: shownApplicantName(status?.displayName, f.displayName),
-          isComplete: status?.isComplete ?? null,
-          missingCount: status?.missingCount ?? null,
-          guestToken: status?.guestToken ?? null,
-          completedAt: status?.completedAt ?? null,
-          mondayItemId: status?.mondayItemId ?? null,
-          mondaySentAt: status?.mondaySentAt ?? null,
-          ...mondayIndexFields({}, status),
-          ds160FilledAt: status?.ds160FilledAt ?? null,
-          fillStatus: status ? fillStatusOnSave(status).fillStatus : 'draft',
-          fillStatusAt: status?.fillStatusAt ?? null,
-          fillDetail: status ? fillStatusOnSave(status).fillDetail : '',
-          ...signupStatusFields(status),
-          ...i94StatusFields(status),
-          ...paymentStatusFields(status),
-          translationRunning: status?.translationRunning === true,
-          hasTranslation: status?.hasTranslation === true,
-          parentId: typeof status?.parentId === 'string' ? status.parentId : '',
-          groupName: typeof status?.groupName === 'string' ? status.groupName : '',
-          createdAt: status?.createdAt ?? null,
-          updatedAt: resolveUpdatedAt(status, { uploadedAt: f.uploadedAt }),
-          ...assignmentFields(status),
-        }
-      })
+      const forms = blobPage.map((f) => mergeListedForm(f, statusIndex[f.pathname]))
 
       forms.sort(compareFormsByLastModifiedDesc)
 
-      res.status(200).json({ forms: await decorateFormsWithAgents(forms) })
+      const listBody = { forms: await decorateFormsWithAgents(forms) }
+      console.log('[jvisa-list-timing]', JSON.stringify({ kind: 'list', source: listMode === 'db' ? 'store-fallback' : 'store', ms: Date.now() - listStarted, forms: listBody.forms.length }))
+      if (listMode === 'compare') {
+        const { scheduleListCompare } = await import('../lib/listProjection.js')
+        scheduleListCompare('list', listBody)
+      }
+      res.status(200).json(listBody)
       return
     }
 
