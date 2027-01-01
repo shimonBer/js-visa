@@ -32,7 +32,8 @@ Set these in **Production, Preview, and Development**, then redeploy. This repos
 2. Edge Config key `jvisaPermissions` with the initial JSON from the product spec (`schemaVersion: 1`, `revision: 1`).  
    Keep `flowStages` and every other key. The portal only reads this key. If the key is missing or invalid, staff actions return 503: `לא ניתן לבדוק הרשאות כרגע. נסו שוב בעוד רגע`.
 3. Optional mail: `RESEND_API_KEY` and `STAFF_MAIL_FROM`. If mail is unset, an admin can issue a one-time link for private delivery. The public login form never shows that link.
-4. `JVISA_OWNER_EMAIL` only when the owner is ready to run bootstrap.
+4. Email-code login stays off until Edge Config key `emailCodeLogin` is `true`. Production also needs `RESEND_API_KEY`. Optional `EMAIL_FROM` defaults to `JVisa <login@jvisa.app>`. Password login stays available.
+5. `JVISA_OWNER_EMAIL` only when the owner is ready to run bootstrap.
 
 Monday token scopes needed for People matching: `boards:read` and `users:read`, in addition to the existing write scopes.
 

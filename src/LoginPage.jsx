@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import ErrorNotice from './ErrorNotice.jsx'
 import BrandMark from './BrandMark.jsx'
 import { setStaffSession, setToken } from './lib/auth.js'
@@ -6,22 +6,58 @@ import { numberedStageIndex, visibleFlowStageDefs } from './lib/flowStages.js'
 import { useFlowConfig } from './lib/useFlowConfig.js'
 import MondayLogo from './MondayLogo.jsx'
 
+const inputClass = 'min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-base text-right focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-50'
+
 export default function LoginPage({ onLogin }) {
   const { stages: flowStages } = useFlowConfig()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
+  const [code, setCode] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [mode, setMode] = useState('login')
   const [firstStep, setFirstStep] = useState('email')
   const [linkMessage, setLinkMessage] = useState('')
   const [doneMessage, setDoneMessage] = useState('')
+  const [emailCodeLogin, setEmailCodeLogin] = useState(false)
+  const [loginMethod, setLoginMethod] = useState('password')
+  const [codeStep, setCodeStep] = useState('email')
+  const [codeNotice, setCodeNotice] = useState('')
+  const [cooldown, setCooldown] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/staff?action=login-options')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || data?.emailCodeLogin !== true) return
+        setEmailCodeLogin(true)
+        setLoginMethod('code')
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (cooldown <= 0) return undefined
+    const timer = window.setTimeout(() => setCooldown((value) => value - 1), 1000)
+    return () => window.clearTimeout(timer)
+  }, [cooldown])
 
   function resetMessages() {
     setError('')
     setLinkMessage('')
     setDoneMessage('')
+    setCodeNotice('')
+  }
+
+  function finishLogin(json) {
+    setToken(json.token)
+    setStaffSession(json)
+    onLogin()
   }
 
   async function handleSubmit(e) {
@@ -40,9 +76,60 @@ export default function LoginPage({ onLogin }) {
         setError(json.error || 'שגיאת התחברות')
         return
       }
-      setToken(json.token)
-      setStaffSession(json)
-      onLogin()
+      finishLogin(json)
+    } catch (err) {
+      setError(err?.message || 'שגיאת רשת')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function sendEmailCode() {
+    resetMessages()
+    setLoading(true)
+    try {
+      const res = await fetch('/api/staff?action=request-email-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim() }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setError(json.error || 'לא ניתן לשלוח קוד')
+        return
+      }
+      setCodeNotice(json.message || 'אם הכתובת רשומה והחשבון זמין, נשלח קוד בן 6 ספרות')
+      setCooldown(Number(json.cooldownSeconds) || 60)
+      setCodeStep('code')
+    } catch (err) {
+      setError(err?.message || 'שגיאת רשת')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function handleEmailCodeRequest(e) {
+    e.preventDefault()
+    await sendEmailCode()
+  }
+
+  async function handleEmailCodeVerify(e) {
+    e.preventDefault()
+    resetMessages()
+    setLoading(true)
+    try {
+      const res = await fetch('/api/staff?action=verify-email-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email: email.trim(), code: code.trim() }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setError(json.error || 'הקוד שגוי או שפג תוקפו')
+        return
+      }
+      finishLogin(json)
     } catch (err) {
       setError(err?.message || 'שגיאת רשת')
     } finally {
@@ -123,13 +210,18 @@ export default function LoginPage({ onLogin }) {
     }
   }
 
+  const usingEmailCode = mode === 'login' && emailCodeLogin && loginMethod === 'code'
   const onSubmit = mode === 'forgot'
     ? handleRequestLink
     : mode === 'first' && firstStep === 'email'
       ? handleFirstEmail
       : mode === 'first'
         ? handleFirstPassword
-        : handleSubmit
+        : usingEmailCode && codeStep === 'email'
+          ? handleEmailCodeRequest
+          : usingEmailCode
+            ? handleEmailCodeVerify
+            : handleSubmit
 
   return (
     <div dir="rtl" className="flex min-h-screen flex-col-reverse bg-paper font-sans md:grid md:grid-cols-[minmax(0,22rem)_1fr]">
@@ -177,13 +269,34 @@ export default function LoginPage({ onLogin }) {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              disabled={loading || (mode === 'first' && firstStep === 'password')}
-              className="min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-base text-right focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-50"
+              disabled={loading || (mode === 'first' && firstStep === 'password') || (usingEmailCode && codeStep === 'code')}
+              className={inputClass}
               placeholder="agent@example.com"
             />
           </div>
 
-          {mode === 'login' && (
+          {usingEmailCode && codeStep === 'code' && (
+            <div>
+              <p className="mb-3 text-sm text-slate-700">הקלידו את הקוד בן 6 הספרות שנשלח לכתובת.</p>
+              <label htmlFor="login-code" className="mb-1 block text-sm font-medium text-slate-700">
+                קוד כניסה
+              </label>
+              <input
+                id="login-code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                required
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                disabled={loading}
+                className={`${inputClass} tracking-[0.4em]`}
+                dir="ltr"
+              />
+            </div>
+          )}
+
+          {mode === 'login' && !usingEmailCode && (
             <div>
               <label htmlFor="password" className="mb-1 block text-sm font-medium text-slate-700">
                 סיסמה
@@ -196,7 +309,7 @@ export default function LoginPage({ onLogin }) {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 disabled={loading}
-                className="min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-base text-right focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-50"
+                className={inputClass}
               />
             </div>
           )}
@@ -216,7 +329,7 @@ export default function LoginPage({ onLogin }) {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   disabled={loading}
-                  className="min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-base text-right focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-50"
+                  className={inputClass}
                 />
               </div>
               <div>
@@ -232,7 +345,7 @@ export default function LoginPage({ onLogin }) {
                   value={confirm}
                   onChange={(e) => setConfirm(e.target.value)}
                   disabled={loading}
-                  className="min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-base text-right focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-50"
+                  className={inputClass}
                 />
               </div>
             </>
@@ -240,6 +353,7 @@ export default function LoginPage({ onLogin }) {
 
           {linkMessage && <p className="text-sm text-ink">{linkMessage}</p>}
           {doneMessage && <p className="text-sm text-ink">{doneMessage}</p>}
+          {codeNotice && <p className="text-sm text-ink">{codeNotice}</p>}
 
           <button
             type="submit"
@@ -254,11 +368,66 @@ export default function LoginPage({ onLogin }) {
                   ? 'המשך'
                   : mode === 'first'
                     ? 'שמירת סיסמה'
-                    : 'כניסה'}
+                    : usingEmailCode && codeStep === 'email'
+                      ? 'שליחת קוד'
+                      : 'כניסה'}
           </button>
+
+          {usingEmailCode && codeStep === 'code' && (
+            <div className="space-y-2">
+              <button
+                type="button"
+                className="w-full text-sm font-semibold text-brand disabled:opacity-50"
+                disabled={loading || cooldown > 0}
+                onClick={() => { void sendEmailCode() }}
+              >
+                {cooldown > 0 ? `שלח שוב בעוד ${cooldown} שניות` : 'שלח שוב'}
+              </button>
+              <button
+                type="button"
+                className="w-full text-sm font-semibold text-brand"
+                onClick={() => {
+                  setCodeStep('email')
+                  setCode('')
+                  resetMessages()
+                }}
+              >
+                שינוי כתובת
+              </button>
+            </div>
+          )}
 
           {mode === 'login' ? (
             <div className="space-y-2">
+              {emailCodeLogin && loginMethod === 'code' ? (
+                <button
+                  type="button"
+                  className="w-full text-sm font-semibold text-brand"
+                  onClick={() => {
+                    setLoginMethod('password')
+                    setCode('')
+                    setCodeStep('email')
+                    resetMessages()
+                  }}
+                >
+                  כניסה עם סיסמה
+                </button>
+              ) : null}
+              {emailCodeLogin && loginMethod === 'password' ? (
+                <button
+                  type="button"
+                  className="w-full text-sm font-semibold text-brand"
+                  onClick={() => {
+                    setLoginMethod('code')
+                    setPassword('')
+                    setCode('')
+                    setCodeStep('email')
+                    resetMessages()
+                  }}
+                >
+                  כניסה עם קוד למייל
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="w-full text-sm font-semibold text-brand"
